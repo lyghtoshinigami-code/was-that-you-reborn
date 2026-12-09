@@ -3,6 +3,7 @@ import os
 import sys
 import json
 import math
+import re
 import struct
 from pathlib import Path
 
@@ -30,7 +31,24 @@ def strict_segment(segment):
     return (segment.avg_logprob >= -0.8 and segment.no_speech_prob <= 0.45
             and segment.compression_ratio <= 2.4)
 
+# Conservative rejection of common non-Portuguese short hallucinations.
+# This is not general language identification: preserve unfamiliar PT-BR words.
+ENGLISH_FILLERS = {"oh", "uh", "um", "well", "yeah", "okay"}
+ENGLISH_HALLUCINATIONS = {
+    ("thank", "you"), ("thanks", "for", "watching"), ("thank", "you", "for", "watching"),
+    ("see", "you"), ("you", "know"), ("subscribe", "to", "the", "channel"),
+    ("hello", "everyone"), ("good", "bye"),
+}
+
+def foreign_hallucination(text):
+    tokens = re.findall(r"[^\W\d_]+", text.casefold())
+    while tokens and tokens[0] in ENGLISH_FILLERS:
+        tokens.pop(0)
+    return tuple(tokens) in ENGLISH_HALLUCINATIONS
+
 def text_segment(segment):
+    if foreign_hallucination(segment.text):
+        return False
     # Admit a slightly weaker language-model score only with strong speech evidence.
     # Fragment alignment keeps the original, stricter segment and word requirements.
     return strict_segment(segment) or (
