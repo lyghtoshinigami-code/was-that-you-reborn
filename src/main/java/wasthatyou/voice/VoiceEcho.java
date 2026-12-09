@@ -77,6 +77,7 @@ public final class VoiceEcho {
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> importantCommands() {
         var root=Commands.literal("important")
                 .then(Commands.literal("status").executes(c->importantStatus(c.getSource().getPlayerOrException())))
+                .then(Commands.literal("list").executes(c->importantList(c.getSource().getPlayerOrException())))
                 .then(Commands.literal("clear").executes(c->{
                     var p=c.getSource().getPlayerOrException();
                     if(!ownerMatches(p)||!allowed(p))return 0;
@@ -484,6 +485,18 @@ public final class VoiceEcho {
         for(var section:LanguageLexicon.Purpose.values()){
             long count=memory.entries().stream().filter(e->e.section()==section).count();
             if(count>0)tell(p,section.name().toLowerCase(Locale.ROOT)+"="+count+"/"+ImportantSpeech.PER_SECTION);
+        }
+        return 1;
+    }
+    private static synchronized int importantList(ServerPlayer p){
+        if(!allowed(p)||!ownerMatches(p)||!VoiceConsent.importantAllowed(p))return 0;
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        tell(p,"Diagnóstico local: frases curtas reconhecidas, por seção. Podem aparecer no log do jogo.");
+        for(var purpose:LanguageLexicon.Purpose.values()){
+            var entries=repertoire.important.entries().stream().filter(e->e.section()==purpose).toList();
+            if(entries.isEmpty())continue;
+            tell(p,"["+purpose.name().toLowerCase(Locale.ROOT)+"]");
+            for(var entry:entries)tell(p,entry.phrase()+" | ouvida="+entry.heard()+" | reproduzida="+entry.used());
         }
         return 1;
     }
