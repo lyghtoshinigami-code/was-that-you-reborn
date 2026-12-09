@@ -33,6 +33,7 @@ final class LanguageMemory extends SavedData {
     static LanguageMemory load(CompoundTag tag, HolderLookup.Provider provider) {
         var result = new LanguageMemory();
         if (tag.getInt("version") != 1) { result.readOnly = true; return result; }
+        result.lexicon.restoreClock(tag.getLong("observations"));
         var rows = tag.getList("entries", Tag.TAG_COMPOUND);
         for (int i = 0; i < Math.min(rows.size(), LanguageLexicon.LIMIT); i++) {
             var row = rows.getCompound(i);
@@ -50,6 +51,8 @@ final class LanguageMemory extends SavedData {
             }
             result.lexicon.restore(new LanguageLexicon.Entry(row.getString("expression"),count,
                     Map.copyOf(purposes), Map.copyOf(contexts)));
+            if(row.contains("lastObserved",Tag.TAG_LONG))
+                result.lexicon.restoreLastObserved(row.getString("expression"),row.getLong("lastObserved"));
             if (row.contains("semantic",Tag.TAG_COMPOUND)) {
                 var m = row.getCompound("semantic");
                 try { result.lexicon.restoreMeaning(row.getString("expression"),new SemanticStudy.Hypothesis(
@@ -62,9 +65,11 @@ final class LanguageMemory extends SavedData {
     }
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
         tag.putInt("version",1);
+        tag.putLong("observations",lexicon.observationClock());
         var rows = new ListTag();
         for (var entry : lexicon.entries()) {
             var row = new CompoundTag(); row.putString("expression",entry.expression()); row.putInt("count",entry.count());
+            row.putLong("lastObserved",lexicon.lastObserved(entry.expression()));
             var purposes = new CompoundTag(); entry.purposes().forEach((p,n) -> purposes.putInt(p.name(),n));
             var contexts = new CompoundTag(); entry.contexts().forEach((c,n) -> contexts.putInt(c.name(),n));
             row.put("purposes",purposes); row.put("contexts",contexts);
