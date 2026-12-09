@@ -22,6 +22,9 @@ final class LanguageMemory extends SavedData {
         lexicon.observe(text, context);
         setDirty();
     }
+    void markUsed(String phrase) {
+        if(!readOnly && lexicon.markUsed(phrase))setDirty();
+    }
     boolean applyStudy(SemanticStudy.Candidate candidate, SemanticStudy.Answer answer) {
         if (readOnly || !lexicon.applyStudy(candidate,answer)) return false;
         setDirty(); return true;
