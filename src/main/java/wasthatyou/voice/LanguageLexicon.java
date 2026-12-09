@@ -90,6 +90,8 @@ final class LanguageLexicon {
     }
     /** A word inside a sentence is lexical evidence, not an utterance intent. */
     static Purpose lexicalPurpose(String word) {
+        var base = NativeDictionary.lookup(word);
+        if (base != null) return base.purpose();
         var p = classify(word,word);
         return Set.of(Purpose.OBJECT,Purpose.ACTION,Purpose.DESCRIPTION).contains(p) ? p : Purpose.OTHER;
     }
@@ -158,6 +160,7 @@ final class LanguageLexicon {
     }
     Optional<SemanticStudy.Candidate> nextStudy() {
         var candidates = entries.values().stream().filter(e -> e.count() >= 1)
+                .filter(e -> NativeDictionary.lookup(e.expression()) == null)
                 .filter(e -> { var old = meanings.get(e.expression()); return old == null
                         || e.count() - old.observations() >= 2; }).toList();
         boolean revise = studySequence % 3 == 2;
@@ -185,10 +188,14 @@ final class LanguageLexicon {
         return true;
     }
     int studied() { return meanings.size(); }
+    long dictionaryKnown() { return entries.keySet().stream().filter(s -> NativeDictionary.lookup(s) != null).count(); }
+    Set<String> familiarWords() { return entries.keySet().stream().filter(s -> !s.contains(" ") && NativeDictionary.lookup(s) != null).collect(java.util.stream.Collectors.toUnmodifiableSet()); }
     Purpose purposeFor(String transcript) {
         String clean = normalize(transcript).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").strip();
         var m = meanings.get(clean);
         if (m != null) return m.usable() ? m.purpose() : Purpose.OTHER;
+        var base = NativeDictionary.lookup(clean);
+        if (base != null && base.part() == NativeDictionary.Part.PHRASE) return base.purpose();
         return classify(transcript,clean);
     }
     private Purpose effectivePurpose(Entry e) {

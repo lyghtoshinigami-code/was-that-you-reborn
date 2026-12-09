@@ -169,7 +169,7 @@ class LanguageAcquisitionTest {
         var lexicon = new LanguageLexicon();
         for(int i=0;i<4;i++) {
             lexicon.observe("Vem aqui",LanguageLexicon.Context.IDLE);
-            lexicon.observe("Olha o celeiro",LanguageLexicon.Context.MOVING);
+            lexicon.observe("Olha o zarguito",LanguageLexicon.Context.MOVING);
         }
         var first=lexicon.nextStudy().orElseThrow();
         assertTrue(first.entry().expression().contains(" "));

@@ -167,13 +167,16 @@ public final class LanguageAcquisition {
                 + " | worker=" + (BUSY.get() ? "BUSY" : "IDLE")
                 + " | ASR=" + (parakeet() ? "parakeet" : "whisper")
                 + " | modelo="+LocalLanguageModel.MODEL
+                + " | dicionário=" + LanguageMemory.get(p).lexicon.dictionaryKnown()
                 + " | significados=" + LanguageMemory.get(p).lexicon.studied()
                 + " | estudos=" + studies + " | falhas semânticas=" + studyFailures + " | estudando=" + studying);
         if (show) tell(p,"As palavras exibidas podem aparecer no log local do Minecraft. Não compartilhe esse log se contiver dados pessoais.");
         if (show) entries.stream().sorted(Comparator.comparingInt(LanguageLexicon.Entry::count).reversed()).limit(20)
                 .forEach(e -> {
                     var m = LanguageMemory.get(p).lexicon.meaning(e.expression());
-                    String interpretation = m == null ? e.bestPurpose() + " | hipótese inicial"
+                    var base = NativeDictionary.lookup(e.expression());
+                    String interpretation = base != null ? base.part() + " | " + base.meaning() + " | dicionário"
+                            : m == null ? e.bestPurpose() + " | hipótese inicial"
                             : m.purpose() + " | " + m.gloss() + " | revisões=" + m.revisions()
                             + " | confiança estimada=" + Math.round(m.confidence()*100) + "%"
                             + (m.usable() ? " | utilizável" : " | em estudo");

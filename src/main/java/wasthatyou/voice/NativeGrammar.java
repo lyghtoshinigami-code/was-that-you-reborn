@@ -1,0 +1,52 @@
+package wasthatyou.voice;
+
+import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
+
+/** Small semantic-frame grammar. Only hypothetical goals, not fabricated observations. */
+final class NativeGrammar {
+    enum Intent { UNDERSTAND, EXPLORE, REFLECT }
+    private static String present(String lemma) {
+        var word = NativeDictionary.lookup(lemma);
+        if (word == null || word.part() != NativeDictionary.Part.VERB || word.firstPerson().isBlank())
+            throw new IllegalArgumentException("unknown verb");
+        return word.firstPerson();
+    }
+    static String nounPhrase(String lemma) {
+        var word = NativeDictionary.lookup(lemma);
+        if (word == null || word.part() != NativeDictionary.Part.NOUN)
+            throw new IllegalArgumentException("unknown noun");
+        return (word.gender() == NativeDictionary.Gender.F ? "esta " : "este ") + word.lemma();
+    }
+    static String compose(Intent intent,boolean underground,String previous,Set<String> familiar,Random random) {
+        var verbs = switch (intent) {
+            case UNDERSTAND -> List.of("entender","compreender","conhecer");
+            case EXPLORE -> List.of("explorar","examinar","observar");
+            case REFLECT -> List.of("entender","conhecer","examinar");
+        };
+        var nouns = underground ? List.of("ambiente","lugar","região","espaço") : List.of("lugar","ambiente","região");
+        var modal = List.of("querer","precisar","tentar");
+        var candidates = new ArrayList<String>();
+        for (String m : modal) for (String v : verbs) for (String n : nouns) {
+            if (NativeDictionary.lookup(v) == null) continue;
+            String object = nounPhrase(n);
+            String base = present(m) + " " + v + " " + object;
+            for (String phrase : List.of(base, "ainda " + base, present(m) + " " + v + " melhor " + object)) {
+                String line = Character.toUpperCase(phrase.charAt(0)) + phrase.substring(1) + ".";
+                if (!LanguageLexicon.normalize(line).equals(LanguageLexicon.normalize(previous))) candidates.add(line);
+            }
+        }
+        if (candidates.isEmpty()) return "";
+        // Favor learned words without treating unrecognized words as valid grammar.
+        var preferred = candidates.stream().filter(s -> Arrays.stream(LanguageLexicon.normalize(s)
+                .replace(".","").split(" ")).anyMatch(familiar::contains)).toList();
+        var pool = preferred.isEmpty() || random.nextInt(3) == 0 ? candidates : preferred;
+        return pool.get(random.nextInt(pool.size()));
+    }
+    static FreeExpression.Line generate(Intent intent, boolean underground, String previous, Set<String> familiar) {
+        String phrase = compose(intent,underground,previous,familiar,ThreadLocalRandom.current());
+        if (phrase.isBlank()) return null;
+        System.out.println("[WTY EXPRESSION] GENERATED | source=NATIVE | intent=" + intent);
+        return new FreeExpression.Line(FreeExpression.Intent.MONOLOGUE,FreeExpression.Tone.QUIET,phrase,FreeExpression.Topic.OWN_GOAL);
+    }
+}

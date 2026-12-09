@@ -3,6 +3,7 @@ package wasthatyou.voice;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.commands.Commands;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,6 +22,19 @@ public final class VoiceRuntime {
             FirstWords.setEnabled(true);
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> FirstWords.reset());
+        CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) -> dispatcher.register(
+            Commands.literal("wtydictionary")
+                .then(Commands.literal("status").executes(ctx -> {
+                    ctx.getSource().sendSuccess(() -> Component.literal("[WTY DICTIONARY] lemas=" + NativeDictionary.lemmas() + " | formas=" + NativeDictionary.size()), false);
+                    return 1;
+                }))
+                .then(Commands.literal("lookup").then(Commands.argument("expression",StringArgumentType.greedyString()).executes(ctx -> {
+                    var player = ctx.getSource().getPlayerOrException();
+                    if (!VoiceConsent.privateOwner(player)) return 0;
+                    var entry = NativeDictionary.lookup(StringArgumentType.getString(ctx,"expression"));
+                    player.sendSystemMessage(Component.literal(entry == null ? "[WTY DICTIONARY] Não encontrado." : "[WTY DICTIONARY] " + entry.lemma() + " | " + entry.part() + " | " + entry.meaning()));
+                    return entry == null ? 0 : 1;
+                })))));
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
             dispatcher.register(Commands.literal("wtyvoice")
                 .then(Commands.literal("status").executes(ctx -> {
@@ -35,8 +49,24 @@ public final class VoiceRuntime {
                     if (!VoiceConsent.privateOwner(ctx.getSource().getPlayerOrException())) return 0;
                     FirstWords.setEnabled(false); return 1;
                 }))
-                .then(Commands.literal("express").executes(ctx -> {
-                    var player = ctx.getSource().getPlayerOrException();
+                .then(Commands.literal("express")
+                    .executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.UNDERSTAND))
+                    .then(Commands.literal("native").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.UNDERSTAND)))
+                    .then(Commands.literal("explore").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.EXPLORE)))
+                    .then(Commands.literal("reflect").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.REFLECT)))
+                    .then(Commands.literal("qwen").executes(ctx -> express(ctx.getSource().getPlayerOrException(),true,NativeGrammar.Intent.UNDERSTAND))))
+                .then(Commands.literal("synth").executes(ctx -> {
+                    var player=ctx.getSource().getPlayerOrException();
+                    if (!VoiceConsent.privateOwner(player) || !FirstWords.enabled()) return 0;
+                    var origin=source(player);
+                    if (origin==null) return 0;
+                    FirstWords.request(player,origin,FirstWords.Intent.GREETING,true);
+                    return 1;
+                }))));
+    }
+
+    private static int express(ServerPlayer player, boolean qwen, NativeGrammar.Intent intent) {
+                    
                     if (!VoiceConsent.privateOwner(player) || !LanguageAcquisition.learningEnabled(player)
                             || !FirstWords.enabled()) {
                         player.sendSystemMessage(Component.literal("[WTY] Autorize o aprendizado no seu mundo privado."));
@@ -49,11 +79,13 @@ public final class VoiceRuntime {
                     }
                     boolean underground = !player.serverLevel().canSeeSky(player.blockPosition())
                             && player.getY() < player.serverLevel().getSeaLevel();
-                    String vocabulary = LanguageAcquisition.vocabulary(player,true);
+                    String vocabulary = qwen ? LanguageAcquisition.vocabulary(player,true) : "";
+                    var familiar = LanguageMemory.get(player).lexicon.familiarWords();
                     var server = player.getServer();
                     var id = player.getUUID();
                     var result = FirstWords.request(player,origin,FirstWords.Intent.GREETING,true,
-                            previous -> ExpressionEngine.generate(underground,vocabulary,previous),
+                            previous -> qwen ? ExpressionEngine.generate(underground,vocabulary,previous)
+                                    : NativeGrammar.generate(intent,underground,previous,familiar),
                             () -> FirstWords.enabled() && LanguageAcquisition.learningEnabled(player));
                     result.whenComplete((ok,error) -> server.execute(() -> {
                         var current = server.getPlayerList().getPlayer(id);
@@ -63,15 +95,7 @@ public final class VoiceRuntime {
                                     : "Não houve reprodução; consulte o log de expressão e CPU.")));
                     }));
                     return 1;
-                }))
-                .then(Commands.literal("synth").executes(ctx -> {
-                    var player=ctx.getSource().getPlayerOrException();
-                    if (!VoiceConsent.privateOwner(player) || !FirstWords.enabled()) return 0;
-                    var origin=source(player);
-                    if (origin==null) return 0;
-                    FirstWords.request(player,origin,FirstWords.Intent.GREETING,true);
-                    return 1;
-                }))));
+
     }
 
     private static Vec3 source(ServerPlayer player) {
