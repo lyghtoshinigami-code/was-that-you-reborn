@@ -171,7 +171,8 @@ final class GameVoiceWords {
             }
             return List.copyOf(lines);
         }
-        record TestLine(String phrase,short[] pcm) {}
+        record Composition(short[] pcm,List<short[]> sources) {}
+        record TestLine(String phrase,short[] pcm,List<short[]> sources) {}
         TestLine testLine(int variation,Set<String> previouslyRecorded) {
             return findTestLine(variation,previouslyRecorded,true);
         }
@@ -186,8 +187,8 @@ final class GameVoiceWords {
             for (int i=0;i<candidates.size();i++) {
                 String line=candidates.get(Math.floorMod(variation+i,candidates.size()));
                 if (previouslyRecorded.contains(line) || freshOnly && playedTestLines.contains(line)) continue;
-                short[] pcm=compose(line,variation+i);
-                if (pcm!=null) return new TestLine(line,pcm);
+                var result=composeDetailed(line,variation+i);
+                if (result!=null) return new TestLine(line,result.pcm(),result.sources());
             }
             return null;
         }
@@ -211,6 +212,10 @@ final class GameVoiceWords {
         // This is a short, audibly artificial in-game effect. All words must be present,
         // and at least two independently accepted source clips must contribute.
         short[] compose(String line,int variation) {
+            var result=composeDetailed(line,variation);
+            return result==null?null:result.pcm();
+        }
+        Composition composeDetailed(String line,int variation) {
             var tokens = phrase(line);
             if (tokens.isEmpty()) return null;
             var options = new ArrayList<List<Ref>>();
@@ -245,7 +250,8 @@ final class GameVoiceWords {
                 }
                 offset += length + GAP_SAMPLES;
             }
-            return result;
+            var sources=selection.stream().map(Ref::clip).distinct().toList();
+            return new Composition(result,sources);
         }
 
         private static int duration(Ref ref) { return ref.span().end() - ref.span().start(); }
