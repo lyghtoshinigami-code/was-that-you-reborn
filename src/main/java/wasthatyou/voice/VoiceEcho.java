@@ -451,6 +451,12 @@ public final class VoiceEcho {
         if (indexed > 0) System.out.println("[WTY ECHO] FRAGMENTS_INDEXED | spans=" + indexed
                 + " | vocabulary=" + repertoire.fragments.wordCount());
     }
+    private static void recordUse(ServerPlayer p,short[] pcm){
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        repertoire.markPlayed(pcm);
+        String phrase=repertoire.expressions.get(pcm);
+        if(phrase!=null && LanguageAcquisition.learningEnabled(p))LanguageMemory.get(p).markUsed(phrase);
+    }
     static synchronized boolean learnedCall(ServerPlayer p,Vec3 origin,String expression) {
         if (!FirstWords.enabled() || !allowed(p) || suspended || !ownerMatches(p)
                 || origin.distanceToSqr(p.position()) > 24*24 || !p.serverLevel().hasChunkAt(BlockPos.containing(origin))
@@ -458,7 +464,7 @@ public final class VoiceEcho {
         var clip = repertoire.exact(expression);
         if (clip == null || !VoicePlayback.play(p,origin,preparePlayback(clip), VoicePlayback.Scope.LEARNED_ECHO, null)) return false;
         if (capture != null) { capture.packets().clear(); capture = null; }
-        repertoire.markPlayed(clip); played++;
+        recordUse(p,clip); played++;
         suppressUntil = System.nanoTime() + 1_000_000_000L;
         System.out.println("[WTY ECHO] LEARNED_CALL_REPLAY | played=" + played);
         return true;
@@ -493,7 +499,7 @@ public final class VoiceEcho {
         if(!p.serverLevel().hasChunkAt(BlockPos.containing(origin))||!VoicePlayback.play(p,origin,preparePlayback(pcm),
                 VoicePlayback.Scope.LEARNED_ECHO,null))return 0;
         if(capture!=null){capture.packets().clear();capture=null;}
-        repertoire.markPlayed(pcm);played++;suppressUntil=System.nanoTime()+1_000_000_000L;
+        recordUse(p,pcm);played++;suppressUntil=System.nanoTime()+1_000_000_000L;
         tell(p,"Reprodução de fala importante: "+section.name().toLowerCase(Locale.ROOT)+".");
         return 1;
     }
@@ -523,6 +529,7 @@ public final class VoiceEcho {
         if (clip == null || !VoicePlayback.play(p,origin,preparePlayback(clip), VoicePlayback.Scope.COMPOSITION, null)) return false;
         if (capture != null) { capture.packets().clear(); capture = null; }
         repertoire.markCompositionUsed(sources);
+        if(LanguageAcquisition.learningEnabled(p))LanguageMemory.get(p).markUsed(phrase);
         played++; suppressUntil = System.nanoTime() + 1_000_000_000L;
         System.out.println("[WTY ECHO] FRAGMENT_COMPOSITION | words="+GameVoiceWords.phrase(phrase).size()+" | played="+played);
         return true;
@@ -656,7 +663,7 @@ public final class VoiceEcho {
         if (clip == null || !VoicePlayback.play(p, origin, preparePlayback(clip), VoicePlayback.Scope.ECHO,
                 clip.length >= STORED_RATE*2 ? movingSource : null)) return false;
         if (capture != null) { capture.packets().clear(); capture = null; }
-        repertoire.markPlayed(clip); played++;
+        recordUse(p,clip); played++;
         suppressUntil = System.nanoTime() + 1_000_000_000L;
         return true;
     }
