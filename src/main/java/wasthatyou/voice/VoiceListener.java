@@ -56,7 +56,7 @@ public final class VoiceListener {
         initialized = true;
 
         ServerTickEvents.END_SERVER_TICK.register(
-                server -> tick()
+                VoiceListener::tick
         );
 
         ServerPlayConnectionEvents.DISCONNECT.register(
@@ -142,6 +142,11 @@ public final class VoiceListener {
     private static synchronized int enable(
             ServerPlayer player
     ) {
+
+        if (!VoiceConsent.echoAllowed(player)) {
+            player.sendSystemMessage(Component.literal("[WTY] Autorize a voz neste mundo solo privado primeiro."));
+            return 0;
+        }
 
         var api = WTYVoicePlugin.getServerApi();
 
@@ -272,7 +277,11 @@ public final class VoiceListener {
         state.packets++;
     }
 
-    private static synchronized void tick() {
+    private static synchronized void tick(net.minecraft.server.MinecraftServer server) {
+        STATES.keySet().removeIf(id -> {
+            var player=server.getPlayerList().getPlayer(id);
+            return player==null || !VoiceConsent.echoAllowed(player);
+        });
 
         long now = System.nanoTime();
 
