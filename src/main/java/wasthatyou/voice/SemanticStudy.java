@@ -17,8 +17,9 @@ final class SemanticStudy {
         String evidence() {
             var data = new JsonObject();
             data.addProperty("expression", entry.expression());
+            data.addProperty("kind", entry.expression().contains(" ") ? "PHRASE" : "WORD");
             data.addProperty("occurrences", entry.count());
-            data.add("observed_purposes", new Gson().toJsonTree(entry.purposes()));
+            // Heuristic intent is deliberately omitted to avoid anchoring the model.
             data.add("observed_contexts", new Gson().toJsonTree(entry.contexts()));
             data.add("short_examples", new Gson().toJsonTree(examples));
             if (previous != null) {
@@ -57,7 +58,7 @@ final class SemanticStudy {
         String gloss = obj.get("meaning").getAsString().strip();
         if (!validGloss(gloss) || (purpose != LanguageLexicon.Purpose.OTHER && gloss.isBlank()))
             throw new IllegalArgumentException("semantic meaning bounds");
-        return new Answer(purpose == LanguageLexicon.Purpose.OTHER ? "" : gloss,purpose);
+        return new Answer(gloss,purpose);
     }
     static Hypothesis revise(Candidate candidate, Answer answer) {
         var previous = candidate.previous();

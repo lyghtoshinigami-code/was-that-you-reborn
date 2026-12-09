@@ -213,7 +213,9 @@ public final class LanguageAcquisition {
         future.whenComplete((raw,error) -> {
             SemanticStudy.Answer answer = null;
             if (error == null && raw != null) {
-                try { answer = SemanticStudy.parse(raw); } catch (RuntimeException ignored) {}
+                try { answer = SemanticStudy.parse(raw); } catch (RuntimeException ignored) {
+                    System.out.println("[WTY LANGUAGE] QWEN_RESULT | reason=INVALID_SEMANTIC_JSON");
+                }
             }
             final var result = answer;
             server.execute(() -> completeStudy(server,id,generation,candidate,result));

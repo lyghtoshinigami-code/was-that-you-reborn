@@ -35,7 +35,9 @@ final class LanguageMemory extends SavedData {
     }
     static LanguageMemory load(CompoundTag tag, HolderLookup.Provider provider) {
         var result = new LanguageMemory();
-        if (tag.getInt("version") != 1) { result.readOnly = true; return result; }
+        int version = tag.getInt("version");
+        if (version != 1 && version != 2) { result.readOnly = true; return result; }
+        boolean migrate = version == 1;
         result.lexicon.restoreClock(tag.getLong("observations"));
         var rows = tag.getList("entries", Tag.TAG_COMPOUND);
         for (int i = 0; i < Math.min(rows.size(), LanguageLexicon.LIMIT); i++) {
@@ -52,11 +54,18 @@ final class LanguageMemory extends SavedData {
                 int n = row.getCompound("contexts").getInt(c.name());
                 if (n > 0 && n <= count) contexts.put(c,n);
             }
+            if (migrate) {
+                // V1 mixed utterance intent into word counts; retain frequency and context only.
+                purposes.clear();
+                String expression = row.getString("expression");
+                purposes.put(expression.contains(" ") ? LanguageLexicon.Purpose.OTHER
+                        : LanguageLexicon.lexicalPurpose(expression),count);
+            }
             result.lexicon.restore(new LanguageLexicon.Entry(row.getString("expression"),count,
                     Map.copyOf(purposes), Map.copyOf(contexts)));
             if(row.contains("lastObserved",Tag.TAG_LONG))
                 result.lexicon.restoreLastObserved(row.getString("expression"),row.getLong("lastObserved"));
-            if (row.contains("semantic",Tag.TAG_COMPOUND)) {
+            if (!migrate && row.contains("semantic",Tag.TAG_COMPOUND)) {
                 var m = row.getCompound("semantic");
                 try { result.lexicon.restoreMeaning(row.getString("expression"),new SemanticStudy.Hypothesis(
                         m.getString("meaning"),LanguageLexicon.Purpose.valueOf(m.getString("purpose")),
@@ -64,10 +73,11 @@ final class LanguageMemory extends SavedData {
                 catch (IllegalArgumentException ignored) { }
             }
         }
+        if (migrate) result.setDirty();
         return result;
     }
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
-        tag.putInt("version",1);
+        tag.putInt("version",2);
         tag.putLong("observations",lexicon.observationClock());
         var rows = new ListTag();
         for (var entry : lexicon.entries()) {

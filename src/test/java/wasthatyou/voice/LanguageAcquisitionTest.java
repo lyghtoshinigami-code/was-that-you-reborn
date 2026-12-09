@@ -20,7 +20,31 @@ class LanguageAcquisitionTest {
         lexicon.observe("Onde está o amigo?",LanguageLexicon.Context.MOVING);
         var word = lexicon.entries().stream().filter(e -> e.expression().equals("amigo")).findFirst().orElseThrow();
         assertEquals(4,word.count());
-        assertEquals(1,word.purposes().get(LanguageLexicon.Purpose.QUESTION).intValue());
+        assertEquals(LanguageLexicon.Purpose.OTHER,word.bestPurpose());
+        assertFalse(word.purposes().containsKey(LanguageLexicon.Purpose.QUESTION));
+    }
+
+    @Test void sentenceIntentDoesNotContaminateWords() {
+        var lexicon = new LanguageLexicon();
+        lexicon.observe("Nossa achei uma caverna aqui!", LanguageLexicon.Context.IDLE);
+        var entries = lexicon.entries();
+        assertEquals(LanguageLexicon.Purpose.OBJECT, entries.stream().filter(e -> e.expression().equals("caverna")).findFirst().orElseThrow().bestPurpose());
+        assertEquals(LanguageLexicon.Purpose.DESCRIPTION, entries.stream().filter(e -> e.expression().equals("aqui")).findFirst().orElseThrow().bestPurpose());
+        assertEquals(LanguageLexicon.Purpose.OTHER, entries.stream().filter(e -> e.expression().equals("nossa")).findFirst().orElseThrow().bestPurpose());
+        assertEquals(LanguageLexicon.Purpose.CALL, lexicon.purposeFor("Vem aqui"));
+    }
+
+    @Test void legacyMemoryKeepsCountsButDropsInheritedIntent() {
+        var memory = new LanguageMemory();
+        memory.observe("Nossa achei uma caverna aqui!", LanguageLexicon.Context.IDLE);
+        var old = memory.save(new CompoundTag(),null);
+        old.putInt("version",1);
+        var restored = LanguageMemory.load(old,null);
+        assertEquals(memory.lexicon.entries().size(),restored.lexicon.entries().size());
+        var entry = restored.lexicon.entries().stream().filter(e -> e.expression().equals("aqui")).findFirst().orElseThrow();
+        assertEquals(1,entry.count());
+        assertEquals(LanguageLexicon.Purpose.DESCRIPTION,entry.bestPurpose());
+        assertEquals(2,restored.save(new CompoundTag(),null).getInt("version"));
     }
 
     @Test void memoryRoundTripPreservesAssociationsAndErase() {

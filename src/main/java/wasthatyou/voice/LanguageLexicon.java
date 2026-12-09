@@ -68,6 +68,7 @@ final class LanguageLexicon {
         String padded = " " + clean + " ";
         if (padded.contains(" pera ") || padded.contains(" espera ") || padded.contains(" aguarda ")) return Purpose.WAIT;
         if (padded.contains(" cuidado ") || padded.contains(" atenção ")) return Purpose.WARNING;
+        if (Set.of("vem aqui","vem cá","venha aqui","venha cá","chega aqui","chega cá").contains(clean)) return Purpose.CALL;
         if (padded.contains(" vem ") || padded.contains(" venha ") || padded.contains(" bora ")) return Purpose.INVITE;
         if (padded.contains(" olha ") || padded.contains(" achei ") || padded.contains(" encontrei ")) return Purpose.DISCOVERY;
         if (padded.contains(" que porra ") || padded.contains(" nossa ") || padded.contains(" caramba ")) return Purpose.SURPRISE;
@@ -86,6 +87,11 @@ final class LanguageLexicon {
         if (Set.of("volta","voltar","entra","entrar","sai","sair","anda","andar","pegar","guardar",
                 "minerar","construir","dormir","seguir","buscar","fica aqui","volta aqui").contains(clean)) return Purpose.ACTION;
         return Purpose.OTHER;
+    }
+    /** A word inside a sentence is lexical evidence, not an utterance intent. */
+    static Purpose lexicalPurpose(String word) {
+        var p = classify(word,word);
+        return Set.of(Purpose.OBJECT,Purpose.ACTION,Purpose.DESCRIPTION).contains(p) ? p : Purpose.OTHER;
     }
     static boolean safeInput(String transcript) {
         return transcript != null && transcript.length() <= 240 && !PRIVATE.matcher(transcript).find()
@@ -111,7 +117,8 @@ final class LanguageLexicon {
             observed.add(words[i]+" "+words[i+1]);
         }
         observed.stream().filter(LanguageLexicon::eligible).limit(18).forEach(s -> {
-            Purpose observedPurpose = s.equals(clean) || !s.contains(" ") ? purpose : classify(s,s);
+            Purpose observedPurpose = s.equals(clean) ? purpose
+                    : !s.contains(" ") ? lexicalPurpose(s) : Purpose.OTHER;
             add(s,observedPurpose,context);
         });
     }
@@ -144,13 +151,13 @@ final class LanguageLexicon {
     void restoreMeaning(String expression, SemanticStudy.Hypothesis value) {
         Entry entry = entries.get(expression);
         if (entry != null && value != null && SemanticStudy.validGloss(value.gloss())
-                && value.observations() >= 2 && value.observations() <= entry.count()
+                && value.observations() >= 1 && value.observations() <= entry.count()
                 && value.agreements() >= 1 && value.agreements() <= 100
                 && value.revisions() >= value.agreements() && value.revisions() <= 100000)
             meanings.put(expression,value);
     }
     Optional<SemanticStudy.Candidate> nextStudy() {
-        var candidates = entries.values().stream().filter(e -> e.count() >= 2)
+        var candidates = entries.values().stream().filter(e -> e.count() >= 1)
                 .filter(e -> { var old = meanings.get(e.expression()); return old == null
                         || e.count() - old.observations() >= 2; }).toList();
         boolean revise = studySequence % 3 == 2;
@@ -171,7 +178,9 @@ final class LanguageLexicon {
         Entry current = entries.get(candidate.entry().expression());
         if (current == null || current.count() < candidate.entry().count()
                 || !Objects.equals(meanings.get(current.expression()),candidate.previous())) return false;
-        restoreMeaning(current.expression(),SemanticStudy.revise(candidate,answer));
+        var revised = SemanticStudy.revise(candidate,answer);
+        restoreMeaning(current.expression(),revised);
+        if (!Objects.equals(meanings.get(current.expression()),revised)) return false;
         studySequence++;
         return true;
     }
