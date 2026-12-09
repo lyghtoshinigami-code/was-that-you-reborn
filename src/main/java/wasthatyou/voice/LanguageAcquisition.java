@@ -25,6 +25,9 @@ public final class LanguageAcquisition {
     static { WATCHDOG.setRemoveOnCancelPolicy(true); }
     private static final Set<String> RECOGNITION_REASONS = Set.of(
             "ACCEPTED", "NO_SEGMENTS", "NO_SPEECH", "LOW_CONFIDENCE", "BLANK_TEXT");
+    private static boolean parakeet() {
+        return "parakeet".equals(System.getProperty("wasthatyou.voice.recognizer", "whisper"));
+    }
     private static final AtomicBoolean BUSY = new AtomicBoolean();
     private static UUID owner;
     private static MinecraftServer world;
@@ -161,6 +164,7 @@ public final class LanguageAcquisition {
                 + " | CPU=" + skippedCpu + " | tentativas=" + attempts + " | vazias=" + emptyResults + " | filtradas=" + filteredResults
                 + " | alinhamentos validados=" + alignedWords + " | última ms=" + lastRecognitionMs
                 + " | worker=" + (BUSY.get() ? "BUSY" : "IDLE")
+                + " | ASR=" + (parakeet() ? "parakeet" : "whisper")
                 + " | modelo="+LocalLanguageModel.MODEL
                 + " | significados=" + LanguageMemory.get(p).lexicon.studied()
                 + " | estudos=" + studies + " | falhas semânticas=" + studyFailures + " | estudando=" + studying);
@@ -237,13 +241,13 @@ public final class LanguageAcquisition {
         if (BUSY.get()) { skippedBusy++; return; }
         if (replyToken == 0 && now < nextSample) { skippedCadence++; return; }
         if (!BUSY.compareAndSet(false, true)) { skippedBusy++; return; }
-        nextSample = now + TimeUnit.SECONDS.toNanos(5);
+        nextSample = now + TimeUnit.SECONDS.toNanos(parakeet() ? 2 : 5);
         attempts++;
         if (replyToken != 0) replyTokenInFlight = replyToken;
         long generation = epoch;
         var server = p.getServer(); var id = p.getUUID(); var observed = context(p);
         short[] sample = pcm.clone();
-        boolean align = VoiceConsent.fragmentsAllowed(p);
+        boolean align = !parakeet() && VoiceConsent.fragmentsAllowed(p);
         long fragmentRevision = VoiceConsent.fragmentRevision();
         try {
             WORKER.execute(() -> recognize(server,id,generation,observed,sample,tag,replyToken,align,fragmentRevision));
@@ -317,7 +321,7 @@ public final class LanguageAcquisition {
                 var authorizedSpans = !wordSpans.isEmpty() && p != null && fragmentRevision == VoiceConsent.fragmentRevision()
                         && VoiceConsent.fragmentsAllowed(p) ? wordSpans : List.<GameVoiceWords.Span>of();
                 var purpose = finish(server,id,generation,observed,result,replyToken,elapsed,authorizedSpans.size());
-                if (purpose != null) {
+                if (purpose != null && !parakeet()) {
                     String expression = LanguageLexicon.normalize(result).replaceAll("[^\\p{L} ]"," ").replaceAll("\\s+"," ").strip();
                     tag.accept(purpose, LanguageLexicon.eligible(expression) ? expression : "", authorizedSpans);
                 }
@@ -348,9 +352,10 @@ public final class LanguageAcquisition {
         }
         Path engine = Path.of("voice-engine").toAbsolutePath().normalize();
         if (!Files.isDirectory(engine)) engine = Path.of("..","voice-engine").toAbsolutePath().normalize();
-        Path python = engine.resolve(".venv/Scripts/python.exe");
-        if (!Files.isRegularFile(python)) python = engine.resolve(".venv/bin/python");
-        Path script = engine.resolve("language_worker.py");
+        String env = parakeet() ? "whisper-models/onnx-env" : ".venv";
+        Path python = engine.resolve(env + "/Scripts/python.exe");
+        if (!Files.isRegularFile(python)) python = engine.resolve(env + "/bin/python");
+        Path script = engine.resolve(parakeet() ? "parakeet_worker.py" : "language_worker.py");
         if (!Files.isRegularFile(python) || !Files.isRegularFile(script)) throw new IOException("local model setup unavailable");
         String model = System.getProperty("wasthatyou.voice.whisperModel", "base");
         if (!model.equals("base") && !model.equals("small")) model = "base";

@@ -42,6 +42,11 @@ if (!(wtyWhisperModel in ["base", "small"])) {
     throw new GradleException("wtyWhisperModel must be base or small")
 }
 
+def wtyRecognizer = providers.gradleProperty("wtyRecognizer").orElse("whisper").get()
+if (!(wtyRecognizer in ["whisper", "parakeet"])) {
+    throw new GradleException("wtyRecognizer must be whisper or parakeet")
+}
+
 loom {
 
 	runs {
@@ -50,6 +55,7 @@ loom {
 			runDirectory = file("run")
 			programArguments.addAll(["--username", wtyDevUsername, "--uuid", wtyDevUuid])
 			vmArg("-Dwasthatyou.voice.whisperModel=" + wtyWhisperModel)
+			vmArg("-Dwasthatyou.voice.recognizer=" + wtyRecognizer)
 		}
 	}
 
