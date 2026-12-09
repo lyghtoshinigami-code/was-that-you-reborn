@@ -3,10 +3,9 @@ import argparse
 import io
 import json
 import sys
-import time
 import wave
 
-from compare_whisper import ROOT, pcm_from_audio, measure
+from compare_whisper import ROOT, pcm_from_audio
 from diagnose_whisper import inspect_case, summarize
 
 PHRASES = (
@@ -35,6 +34,11 @@ def record(sd, device):
         audio.fill(0)
 
 
+def ask(prompt):
+    print(prompt, file=sys.stderr, flush=True)
+    return input().strip().casefold()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", type=int)
@@ -48,19 +52,19 @@ def main():
           file=sys.stderr)
     print("O microfone só grava 4 segundos após cada Enter. Áudio em RAM; "
           "relatório contém apenas métricas. Ctrl+C cancela.", file=sys.stderr)
-    if input("Autorizar este teste? Digite SIM: ").strip().casefold() != "sim":
+    if ask("Autorizar este teste? Digite SIM:") != "sim":
         return
     samples = []
     try:
         for i, expected in enumerate(PHRASES, 1):
             while True:
                 print(f"\n{i}/{len(PHRASES)}: {expected or 'Fique em silêncio.'}", file=sys.stderr)
-                if input("Enter para gravar, ou q para sair: ").strip().casefold() == "q":
+                if ask("Enter para gravar, ou q para sair:") == "q":
                     return
                 print("GRAVANDO AGORA", file=sys.stderr, flush=True)
                 pcm = record(sd, args.device)
                 print("Gravação encerrada.", file=sys.stderr)
-                choice = input("Enter para aceitar; r para repetir; q para sair: ").strip().casefold()
+                choice = ask("Enter para aceitar; r para repetir; q para sair:")
                 if choice == "q":
                     return
                 if choice == "r":
