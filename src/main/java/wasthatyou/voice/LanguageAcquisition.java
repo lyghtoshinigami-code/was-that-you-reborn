@@ -2,6 +2,7 @@ package wasthatyou.voice;
 
 import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -43,11 +44,13 @@ public final class LanguageAcquisition {
 
     public static synchronized void initialize() {
         if (initialized) return; initialized = true;
+        ServerTickEvents.END_SERVER_TICK.register(LanguageAcquisition::tickStudy);
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
                 dispatcher.register(Commands.literal("wtylanguage")
                         .then(Commands.literal("on").executes(c -> enable(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("off").executes(c -> disable(c.getSource().getPlayerOrException(),false)))
                         .then(Commands.literal("forget").executes(c -> disable(c.getSource().getPlayerOrException(),true)))
+                        .then(Commands.literal("study").executes(c -> requestStudy(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("status").executes(c -> status(c.getSource().getPlayerOrException(),false)))
                         .then(Commands.literal("words").executes(c -> status(c.getSource().getPlayerOrException(),true)))));
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
@@ -58,6 +61,23 @@ public final class LanguageAcquisition {
                             var p = c.getSource().getPlayerOrException();
                             tell(p,"Conversa " + (conversationEnabled(p) ? "ON" : "OFF") + " | escutando=" + (listeningToken != 0)); return 1;
                         }))));
+    }
+    /** Study when recognition has been idle for a few seconds. Never triggers speech. */
+    private static synchronized void tickStudy(MinecraftServer server) {
+        if (owner == null || world != server || BUSY.get() || studying
+                || server.overworld().getGameTime()%100 != 0
+                || System.nanoTime() < nextSample + TimeUnit.SECONDS.toNanos(3)) return;
+        var p = server.getPlayerList().getPlayer(owner);
+        if (p != null && usable(p)) study(p,LocalLanguageModel::submit);
+    }
+    private static synchronized int requestStudy(ServerPlayer p) {
+        if (!ownerMatches(p) || !usable(p)) { tell(p,"Autorize o aprendizado de voz primeiro."); return 0; }
+        if (BUSY.get() || studying) { tell(p,"Reconhecimento ou estudo em andamento."); return 0; }
+        if (System.nanoTime()<nextStudy) { tell(p,"Estudo em intervalo de recuperação; consulte o status."); return 0; }
+        study(p,LocalLanguageModel::submit);
+        tell(p,studying?"Estudo local solicitado: "+LocalLanguageModel.MODEL
+                :"Sem expressão elegível ou recurso disponível neste momento.");
+        return studying?1:0;
     }
     private static boolean usable(ServerPlayer p) {
         if (!VoiceConsent.privateOwner(p) || !p.isAlive() || p.isSpectator()) return false;
@@ -141,6 +161,7 @@ public final class LanguageAcquisition {
                 + " | CPU=" + skippedCpu + " | tentativas=" + attempts + " | vazias=" + emptyResults + " | filtradas=" + filteredResults
                 + " | alinhamentos validados=" + alignedWords + " | última ms=" + lastRecognitionMs
                 + " | worker=" + (BUSY.get() ? "BUSY" : "IDLE")
+                + " | modelo="+LocalLanguageModel.MODEL
                 + " | significados=" + LanguageMemory.get(p).lexicon.studied()
                 + " | estudos=" + studies + " | falhas semânticas=" + studyFailures + " | estudando=" + studying);
         if (show) tell(p,"As palavras exibidas podem aparecer no log local do Minecraft. Não compartilhe esse log se contiver dados pessoais.");
@@ -170,11 +191,11 @@ public final class LanguageAcquisition {
         if (!ownerMatches(p) || !usable(p)) return "";
         return LanguageMemory.get(p).lexicon.prompt(alone,context(p));
     }
-    /** Low-priority request through the same local model slot as planning and speech.
+    /** Low-priority local semantic request sharing CPU admission with Whisper.
      * Captures bounded lexical evidence on the server thread, not raw audio/transcripts. */
     public static synchronized void study(ServerPlayer p,
             java.util.function.BiFunction<String,com.google.gson.JsonObject,CompletableFuture<String>> submit) {
-        if (!ownerMatches(p) || !usable(p) || studying) return;
+        if (!ownerMatches(p) || !usable(p) || studying || BUSY.get()) return;
         long now = System.nanoTime();
         if (now < nextStudy) return;
         var candidate = LanguageMemory.get(p).lexicon.nextStudy().orElse(null);
