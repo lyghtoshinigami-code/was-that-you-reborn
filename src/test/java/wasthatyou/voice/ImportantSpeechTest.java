@@ -53,11 +53,14 @@ class ImportantSpeechTest {
     }
     @Test void clearingArchiveKeepsOnlyTemporaryClips(){
         var r=new VoiceEcho.Repertoire(4000);var a=new short[4000];var b=new short[4000];
-        r.add(a);r.rememberImportant(a,CALL,"ei",0,1);
+        r.add(a);r.rememberImportant(a,INVITE,"vem aqui",0,1);
         r.add(b);r.tagExpression(b,"vem aqui");
         r.rememberImportant(b,INVITE,"vem aqui",0,2);
-        r.add(new short[4000]);r.clearImportant();
+        var temp=new short[4000];r.add(temp);
+        assertSame(b,r.exact("vem aqui"));
+        r.clearImportant();
         assertEquals(1,r.size());assertEquals(0,r.important.size());
+        assertNull(r.exact("vem aqui"));assertSame(temp,r.choose(0));
     }
     @Test void vocabularyRecencySurvivesSaveAndUnusedEntriesExpire(){
         var m=new LanguageMemory();
