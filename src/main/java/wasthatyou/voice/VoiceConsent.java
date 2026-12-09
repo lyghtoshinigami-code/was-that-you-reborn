@@ -129,6 +129,8 @@ final class VoiceConsent extends SavedData {
         if (!allow) {
             fragmentRevision++;
             VoiceEcho.clear();
+            FirstWords.clearLanguageContext();
+            VoicePlayback.stopAll();
             LanguageAcquisition.clear();
             VoiceListener.forget(p.getUUID());
             VoiceTranscription.cancel(p.getUUID());
