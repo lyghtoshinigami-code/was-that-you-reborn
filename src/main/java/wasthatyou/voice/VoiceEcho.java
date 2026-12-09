@@ -515,11 +515,14 @@ public final class VoiceEcho {
                 || !VoiceConsent.fragmentsAllowed(p) || !LanguageAcquisition.learningEnabled(p)
                 || VoicePlayback.isPlaying(p.getUUID()) || origin.distanceToSqr(p.position()) > 24*24
                 || !p.serverLevel().hasChunkAt(BlockPos.containing(origin))) return false;
-        return playComposition(p,origin,phrase,repertoire.fragments.compose(phrase,p.getRandom().nextInt()));
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        var composed=repertoire.fragments.composeDetailed(phrase,p.getRandom().nextInt());
+        return composed!=null && playComposition(p,origin,phrase,composed.pcm(),composed.sources());
     }
-    private static boolean playComposition(ServerPlayer p,Vec3 origin,String phrase,short[] clip) {
+    private static boolean playComposition(ServerPlayer p,Vec3 origin,String phrase,short[] clip,List<short[]> sources) {
         if (clip == null || !VoicePlayback.play(p,origin,preparePlayback(clip), VoicePlayback.Scope.COMPOSITION, null)) return false;
         if (capture != null) { capture.packets().clear(); capture = null; }
+        repertoire.markCompositionUsed(sources);
         played++; suppressUntil = System.nanoTime() + 1_000_000_000L;
         System.out.println("[WTY ECHO] FRAGMENT_COMPOSITION | words="+GameVoiceWords.phrase(phrase).size()+" | played="+played);
         return true;
@@ -545,7 +548,8 @@ public final class VoiceEcho {
             tell(p,"Origem de teste indisponível."); return 0;
         }
         int variation=p.getRandom().nextInt();
-        var recorded=new HashSet<>(repertoire.expressions.values());
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        var recorded=repertoire.recordedExpressions();
         var candidate=repertoire.fragments.testLine(variation,recorded);
         if (candidate==null) {
             if (repertoire.fragments.testExhausted(variation,recorded)) {
@@ -562,7 +566,7 @@ public final class VoiceEcho {
                     +(complete ? "SOURCE_OR_NOVELTY" : "WORD_COVERAGE")+" | words="+repertoire.fragments.wordCount());
             return 0;
         }
-        if (!playComposition(p,origin,candidate.phrase(),candidate.pcm())) {
+        if (!playComposition(p,origin,candidate.phrase(),candidate.pcm(),candidate.sources())) {
             tell(p,"Composição disponível, mas reprodução indisponível."); return 0;
         }
         repertoire.fragments.markTestPlayed(candidate.phrase());
