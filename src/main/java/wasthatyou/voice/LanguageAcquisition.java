@@ -34,7 +34,7 @@ public final class LanguageAcquisition {
     private static Process process;
     private static BufferedReader reader;
     private static DataOutputStream writer;
-    private static long epoch, nextSample, nextStudy;
+    private static long epoch, nextSample, nextStudy, lastAudioOffer;
     private static boolean studying;
     private static int studies, studyFailures;
     private static int recognized, failed, skippedCadence, skippedBusy, attempts, emptyResults, filteredResults, alignedWords, skippedCpu;
@@ -67,7 +67,8 @@ public final class LanguageAcquisition {
     }
     /** Study when recognition has been idle for a few seconds. Never triggers speech. */
     private static synchronized void tickStudy(MinecraftServer server) {
-        if (owner == null || world != server || BUSY.get() || studying
+        if (owner == null || world != server || BUSY.get() || studying || FirstWords.busy()
+                || lastAudioOffer == 0 || System.nanoTime() - lastAudioOffer < TimeUnit.SECONDS.toNanos(15)
                 || server.overworld().getGameTime()%100 != 0
                 || System.nanoTime() < nextSample + TimeUnit.SECONDS.toNanos(3)) return;
         var p = server.getPlayerList().getPlayer(owner);
@@ -228,7 +229,7 @@ public final class LanguageAcquisition {
         var p = server.getPlayerList().getPlayer(id);
         if (p == null || !usable(p)) return;
         if (answer == null || !LanguageMemory.get(p).applyStudy(candidate,answer)) {
-            studyFailures++; System.out.println("[WTY LANGUAGE] STUDY_UNAVAILABLE"); return;
+            studyFailures++; System.out.println("[WTY LANGUAGE] STUDY_UNAVAILABLE | reason=" + (answer == null ? "NO_VALID_ANSWER" : "STALE_OR_INVALID_HYPOTHESIS")); return;
         }
         studies++;
         System.out.println("[WTY LANGUAGE] STUDY_COMPLETED | studies=" + studies
@@ -238,6 +239,7 @@ public final class LanguageAcquisition {
     static synchronized void offer(ServerPlayer p, short[] pcm, long capturedAt, ClipTag tag) {
         if (!ownerMatches(p) || !usable(p) || pcm == null || pcm.length < 3200 || pcm.length > 96000) return;
         long now = System.nanoTime();
+        lastAudioOffer = now;
         long replyToken = talkAllowed && listeningToken != 0 && heard == null
                 && capturedAt >= listenFrom && capturedAt <= listenUntil ? listeningToken : 0;
         if (BUSY.get()) { skippedBusy++; return; }
@@ -404,7 +406,7 @@ public final class LanguageAcquisition {
     }
     static synchronized void clear() {
         if (owner != null) FirstWords.clearLanguageContext();
-        epoch++; owner = null; world = null; nextSample = nextStudy = 0;
+        epoch++; owner = null; world = null; nextSample = nextStudy = lastAudioOffer = 0;
         studying = false; studies = studyFailures = 0;
         talkAllowed = false; closeListening(0);
         recognized = failed = skippedCadence = skippedBusy = attempts = emptyResults = filteredResults = alignedWords = skippedCpu = 0; lastRecognitionMs=0; stopProcess();

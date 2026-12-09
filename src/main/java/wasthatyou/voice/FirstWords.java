@@ -180,7 +180,8 @@ public final class FirstWords {
                         boolean sessionValid = !result.isDone() && SPEECH.current(job) && (enabled || test)
                                 && current != null && current.isAlive() && !current.isSpectator()
                                 && current.serverLevel() == level
-                                && server.overworld().getGameTime() - now <= 600 && stillValid.getAsBoolean();
+                                && server.overworld().getGameTime() - now <= (test && generator != null ? 1200 : 600)
+                                && stillValid.getAsBoolean();
                         Vec3 source = sessionValid && !silent ? liveSource.apply(generated) : null;
                         boolean sourceValid = source != null && source.distanceToSqr(current.position()) <= 24 * 24
                                 && level.hasChunkAt(BlockPos.containing(source));

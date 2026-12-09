@@ -51,7 +51,7 @@ final class ExpressionEngine {
                 System.out.println("[WTY EXPRESSION] CPU_BUSY");
                 return null;
             }
-            var raw = future.get(22,TimeUnit.SECONDS);
+            var raw = future.get(LocalLanguageModel.REQUEST_TIMEOUT_SECONDS + 2L,TimeUnit.SECONDS);
             if (raw == null) {
                 System.out.println("[WTY EXPRESSION] MODEL_UNAVAILABLE");
                 return null;
