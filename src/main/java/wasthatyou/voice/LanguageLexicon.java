@@ -8,6 +8,26 @@ import java.util.regex.Pattern;
 final class LanguageLexicon {
     static final int LIMIT = 512;
     private int studySequence, promptCursor;
+    // Logical clock advances only on recognized, valid observations, not idle time.
+    private long observations;
+    private static final long STALE_OBSERVATIONS=256;
+    private final Map<String,Long> lastObserved=new HashMap<>();
+    long observationClock(){return observations;}
+    long lastObserved(String expression){return lastObserved.getOrDefault(expression,observations);}
+    void restoreClock(long clock){observations=Math.max(0,Math.min(clock,Long.MAX_VALUE-1000000));}
+    void restoreLastObserved(String expression,long at){
+        if(entries.containsKey(expression))lastObserved.put(expression,Math.max(0,Math.min(at,observations)));
+    }
+    private double retention(Entry e){
+        double freshness=Math.max(0,1-(observations-lastObserved(e.expression()))/(double)STALE_OBSERVATIONS);
+        return freshness*(Math.log1p(Math.min(32,e.count()))
+                +(meanings.containsKey(e.expression())&&meanings.get(e.expression()).usable()?1.25:0));
+    }
+    private void discard(String expression){entries.remove(expression);meanings.remove(expression);lastObserved.remove(expression);}
+    private void expire(){
+        entries.values().stream().filter(e->observations-lastObserved(e.expression())>=STALE_OBSERVATIONS)
+                .map(Entry::expression).toList().forEach(this::discard);
+    }
     enum Purpose { CALL, INVITE, SURPRISE, QUESTION, WAIT, DISCOVERY, GREETING, FAREWELL, AGREEMENT, REFUSAL, WARNING, DESCRIPTION, OBJECT, ACTION, OTHER }
     enum Context { MOVING, MINING, IDLE, UNDERGROUND, OTHER }
     record Entry(String expression, int count, Map<Purpose,Integer> purposes, Map<Context,Integer> contexts) {
@@ -59,6 +79,8 @@ final class LanguageLexicon {
         if (clean.isBlank()) return;
         String[] words = clean.split(" ");
         if (words.length > 20 || Arrays.stream(words).anyMatch(w -> !WORD.matcher(w).matches())) return;
+        observations++;
+        expire();
         Purpose purpose = classify(transcript, clean);
         Set<String> observed = new LinkedHashSet<>();
         // Short utterances and words are distinct observations; long transcripts never persist.
@@ -79,25 +101,27 @@ final class LanguageLexicon {
         Entry old = entries.get(word);
         if (old == null && entries.size() >= LIMIT) {
             // A validated meaning deserves some protection, but frequency alone is not permanent immunity.
-            String victim = entries.values().stream().min(Comparator.comparingDouble(e ->
-                    Math.log1p(e.count()) + (meanings.containsKey(e.expression()) && meanings.get(e.expression()).usable() ? 1.25 : 0)))
+            String victim = entries.values().stream().min(Comparator.comparingDouble(this::retention))
                     .orElseThrow().expression();
-            entries.remove(victim); meanings.remove(victim);
+            discard(victim);
         }
         EnumMap<Purpose,Integer> purposes = new EnumMap<>(Purpose.class);
         EnumMap<Context,Integer> contexts = new EnumMap<>(Context.class);
         if (old != null) { purposes.putAll(old.purposes()); contexts.putAll(old.contexts()); }
         purposes.merge(purpose, 1, (a,b) -> Math.min(100000, a+b));
         contexts.merge(context, 1, (a,b) -> Math.min(100000, a+b));
+        lastObserved.put(word,observations);
         entries.put(word, new Entry(word, old == null ? 1 : Math.min(100000, old.count()+1),
                 Map.copyOf(purposes), Map.copyOf(contexts)));
     }
     List<Entry> entries() { return List.copyOf(entries.values()); }
     void restore(Entry entry) {
-        if (entries.size() < LIMIT && eligible(entry.expression()) && entry.count() > 0 && entry.count() <= 100000)
+        if (entries.size() < LIMIT && eligible(entry.expression()) && entry.count() > 0 && entry.count() <= 100000) {
             entries.put(entry.expression(), entry);
+            lastObserved.put(entry.expression(),observations);
+        }
     }
-    void clear() { entries.clear(); meanings.clear(); studySequence = promptCursor = 0; }
+    void clear() { entries.clear(); meanings.clear(); lastObserved.clear(); observations=0; studySequence = promptCursor = 0; }
     SemanticStudy.Hypothesis meaning(String expression) { return meanings.get(expression); }
     void restoreMeaning(String expression, SemanticStudy.Hypothesis value) {
         Entry entry = entries.get(expression);
