@@ -1,0 +1,121 @@
+plugins {
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+	id 'maven-publish'
+}
+
+repositories {
+	mavenCentral()
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
+
+
+	// Simple Voice Chat
+	maven {
+		name = "MaxHenkel"
+		url = "https://maven.maxhenkel.de/repository/public"
+	}
+}
+
+// Stable, offline identity for development launches only.
+// Use a distinct -PwtyDevUsername=WTYDev2 for a second test client.
+def wtyDevUsername = providers.gradleProperty("wtyDevUsername").orElse("WTYDev").get()
+if (!(wtyDevUsername ==~ /[A-Za-z0-9_]{3,16}/)) {
+	throw new GradleException("wtyDevUsername must be 3-16 letters, digits or underscores")
+}
+def wtyDevUuid = java.util.UUID.nameUUIDFromBytes(
+		("OfflinePlayer:" + wtyDevUsername).getBytes(java.nio.charset.StandardCharsets.UTF_8)
+).toString().replace("-", "")
+
+loom {
+
+	runs {
+		client {
+			// Preserve the existing run/saves directory across launches.
+			runDirectory = file("run")
+			programArguments.addAll(["--username", wtyDevUsername, "--uuid", wtyDevUuid])
+		}
+	}
+
+	mods {
+		"was-that-you" {
+			sourceSet sourceSets.main
+		}
+	}
+}
+
+dependencies {
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+
+	// Minecraft
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings loom.officialMojangMappings()
+
+	// Fabric
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+
+	// Simple Voice Chat API
+	implementation "de.maxhenkel.voicechat:voicechat-api:2.6.0"
+
+	// Simple Voice Chat Runtime
+	modRuntimeOnly "maven.modrinth:simple-voice-chat:fabric-1.21.1-2.6.20"
+
+	// Simple Voice Chat Fabric Stub
+	modRuntimeOnly "de.maxhenkel.voicechat:voicechat-api:2.6.0:fabric-stub"
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+jar {
+	def projectName = project.name
+
+	inputs.property "projectName", projectName
+
+	from("LICENSE") {
+		rename { "${it}_$projectName" }
+	}
+}
+
+publishing {
+	publications {
+		create("mavenJava", MavenPublication) {
+			from components.java
+		}
+	}
+
+	repositories {
+	}
+}
+
+tasks.named('test', Test) {
+	useJUnitPlatform()
+}

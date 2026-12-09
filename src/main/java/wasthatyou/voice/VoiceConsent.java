@@ -1,0 +1,198 @@
+package wasthatyou.voice;
+
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.saveddata.SavedData;
+import java.util.UUID;
+
+/** No capture before explicit owner consent. Preferences are scoped to this private save. */
+final class VoiceConsent extends SavedData {
+    enum Feature { ECHO, LANGUAGE, TALK }
+    private boolean echo, language, talk, decided, readOnly, fragments, fragmentsDecided;
+    private static MinecraftServer promptedWorld;
+    private static UUID promptedOwner;
+    private static boolean restored, fragmentsPrompted;
+    private static boolean initialized;
+    private static long fragmentRevision;
+    static long fragmentRevision() { return fragmentRevision; }
+    static VoiceConsent get(ServerPlayer p) {
+        return p.getServer().overworld().getDataStorage().computeIfAbsent(
+                new Factory<>(VoiceConsent::new,VoiceConsent::load,null),"wty_voice_consent_"+p.getUUID());
+    }
+    static VoiceConsent load(CompoundTag tag, HolderLookup.Provider provider) {
+        var result = new VoiceConsent();
+        if (tag.getInt("version") != 1) { result.readOnly = true; return result; }
+        result.decided = tag.getBoolean("decided");
+        result.echo = result.decided && tag.getBoolean("echo");
+        result.language = result.echo && tag.getBoolean("language");
+        result.talk = result.language && tag.getBoolean("talk");
+        // Consent to gameplay-only phrases does not authorize the broader vocabulary.
+        boolean oldDecision = tag.getBoolean("fragmentsDecided");
+        boolean oldAllowed = tag.getBoolean("fragments");
+        boolean currentScope = tag.getInt("fragmentScope") == 2;
+        result.fragmentsDecided = oldDecision && (currentScope || !oldAllowed);
+        result.fragments = result.language && result.fragmentsDecided && currentScope && oldAllowed;
+        return result;
+    }
+    @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
+        tag.putInt("version",1); tag.putBoolean("decided",decided);
+        tag.putBoolean("echo",echo); tag.putBoolean("language",language); tag.putBoolean("talk",talk);
+        if (fragmentsDecided) { tag.putBoolean("fragmentsDecided",true); tag.putBoolean("fragments",fragments); tag.putInt("fragmentScope",2); }
+        return tag;
+    }
+    static boolean privateOwner(ServerPlayer p) {
+        var s = p.getServer();
+        return s != null && !s.isDedicatedServer() && !s.isPublished()
+                && s.getPlayerList().getPlayerCount() == 1 && s.isSingleplayerOwner(p.getGameProfile());
+    }
+    static void initialize() {
+        if (initialized) return;
+        initialized = true;
+        ServerTickEvents.END_SERVER_TICK.register(VoiceConsent::tick);
+        CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
+                dispatcher.register(Commands.literal("wtyvoiceconsent")
+                        .then(Commands.literal("allow").executes(c -> choose(c.getSource().getPlayerOrException(),true)))
+                        .then(Commands.literal("deny").executes(c -> choose(c.getSource().getPlayerOrException(),false)))
+                        .then(Commands.literal("fragments_on").executes(c -> chooseFragments(c.getSource().getPlayerOrException(),true)))
+                        .then(Commands.literal("fragments_off").executes(c -> chooseFragments(c.getSource().getPlayerOrException(),false)))
+                        .then(Commands.literal("fragments_notice").executes(c -> { var p=c.getSource().getPlayerOrException(); if (!privateOwner(p)) return 0; fragmentsNotice(p); return 1; }))
+                        .then(Commands.literal("notice").executes(c -> {
+                            var p = c.getSource().getPlayerOrException();
+                            if (!privateOwner(p)) return 0; notice(p); return 1;
+                        }))));
+    }
+    private static void notice(ServerPlayer p) {
+        p.sendSystemMessage(Component.literal("[WTY] Autorizar escuta, aprendizado e conversas neste mundo privado?").withStyle(ChatFormatting.GOLD));
+        p.sendSystemMessage(Component.literal("Apenas sua voz transmitida pelo Simple Voice Chat. Áudio temporário em RAM, palavras curtas salvas no mundo, processamento local. Evite dados pessoais. Pode revogar quando quiser."));
+        p.sendSystemMessage(Component.literal("[AUTORIZAR]").withStyle(s -> s.withColor(ChatFormatting.GREEN)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent allow")))
+                .append(Component.literal("   "))
+                .append(Component.literal("[NÃO AUTORIZAR]").withStyle(s -> s.withColor(ChatFormatting.RED)
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent deny")))));
+    }
+    private static void fragmentsNotice(ServerPlayer p) {
+        p.sendSystemMessage(Component.literal("[WTY] Permitir que a criatura junte pequenos trechos da sua própria voz em frases novas de português cotidiano, além de expressões do Minecraft?").withStyle(ChatFormatting.GOLD));
+        p.sendSystemMessage(Component.literal("Somente você ouve, neste mundo solo privado; trechos ficam em RAM e nunca são exportados. A voz terá efeito perceptível de criatura. Opção separada da gravação normal."));
+        p.sendSystemMessage(Component.literal("[AUTORIZAR MONTAGEM]").withStyle(st -> st.withColor(ChatFormatting.GREEN)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent fragments_on")))
+                .append(Component.literal("   "))
+                .append(Component.literal("[NÃO AUTORIZAR]").withStyle(st -> st.withColor(ChatFormatting.RED)
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent fragments_off")))));
+    }
+    static boolean echoAllowed(ServerPlayer p) {
+        if (!privateOwner(p)) return false;
+        var data=get(p);
+        return !data.readOnly && data.decided && data.echo;
+    }
+    static boolean fragmentsAllowed(ServerPlayer p) {
+        if (!privateOwner(p)) return false;
+        var data = get(p);
+        return !data.readOnly && data.language && data.fragmentsDecided && data.fragments;
+    }
+    boolean updateFragments(boolean allow) {
+        if (readOnly || allow && !language) return false;
+        fragmentsDecided = true; fragments = allow; setDirty(); return true;
+    }
+    private static int chooseFragments(ServerPlayer p,boolean allow) {
+        if (!privateOwner(p)) return 0;
+        if (!get(p).updateFragments(allow)) {
+            p.sendSystemMessage(Component.literal("[WTY] Autorize primeiro o aprendizado linguístico.")); return 0;
+        }
+        fragmentRevision++;
+        if (!allow) {
+            VoiceEcho.clearFragments(); FirstWords.clearLanguageContext();
+        }
+        fragmentsPrompted = true;
+        p.sendSystemMessage(Component.literal(allow ? "[WTY] Montagem de falas autorizada neste mundo. /wtyvoiceconsent fragments_off revoga."
+                : "[WTY] Montagem de falas desligada. Os demais sistemas de voz não foram alterados."));
+        return 1;
+    }
+
+    private static int choose(ServerPlayer p,boolean allow) {
+        if (!privateOwner(p)) return 0;
+        var data = get(p);
+        if (allow && data.readOnly) return 0;
+        if (!data.readOnly) {
+            data.decided = true;
+            data.echo = data.language = data.talk = allow;
+            if (!allow) data.fragments = false;
+            data.setDirty();
+        }
+        if (!allow) {
+            fragmentRevision++;
+            VoiceEcho.clear();
+            LanguageAcquisition.clear();
+            VoiceListener.forget(p.getUUID());
+            VoiceTranscription.cancel(p.getUUID());
+        }
+        restored = !allow;
+        p.sendSystemMessage(Component.literal(allow
+                ? "[WTY] Autorização salva neste mundo. Aguardando conexão de voz, se necessário. /wtyvoiceconsent deny revoga."
+                : data.readOnly
+                    ? "[WTY] Escuta desligada nesta sessão. O formato da preferência salva é incompatível."
+                    : "[WTY] Escuta, aprendizado e conversa desligados. /wtyvoiceconsent notice reabre a escolha."));
+        return 1;
+    }
+
+    /** Apply a manual choice before granting the corresponding runtime session. */
+    static boolean preference(ServerPlayer p, Feature feature, boolean on) {
+        if (!privateOwner(p)) return false;
+        boolean changed = get(p).updatePreference(feature,on);
+        if (!on && (feature==Feature.ECHO || feature==Feature.LANGUAGE)) fragmentRevision++;
+        return changed;
+    }
+
+    boolean updatePreference(Feature feature, boolean on) {
+        if (readOnly || on && (feature == Feature.LANGUAGE && !echo || feature == Feature.TALK && !language)) {
+            return false;
+        }
+        decided = true;
+        switch (feature) {
+            case ECHO -> {
+                echo = on;
+                if (!on) { language = false; talk = false; fragments = false; }
+            }
+            case LANGUAGE -> {
+                language = on;
+                if (!on) { talk = false; fragments = false; }
+            }
+            case TALK -> talk = on;
+        }
+        setDirty();
+        return true;
+    }
+
+    private static void tick(MinecraftServer server) {
+        if (server != promptedWorld) { promptedWorld = server; promptedOwner = null; restored = false; fragmentsPrompted = false; }
+        if (server.isDedicatedServer() || server.isPublished() || server.getPlayerList().getPlayerCount() != 1) return;
+        var p = server.getPlayerList().getPlayers().getFirst();
+        if (!privateOwner(p) || !p.isAlive() || p.isSpectator()) return;
+        if (!p.getUUID().equals(promptedOwner)) {
+            promptedOwner = p.getUUID(); restored = false; fragmentsPrompted = false;
+            var data = get(p);
+            if (data.readOnly) return;
+            if (!data.decided) notice(p);
+            else if (data.echo) p.sendSystemMessage(Component.literal("[WTY] Preferência de voz deste mundo autorizada. /wtyvoiceconsent deny para revogar."));
+        }
+        var data = get(p);
+        if (!data.readOnly && data.language && !data.fragmentsDecided && !fragmentsPrompted) {
+            fragmentsPrompted = true; fragmentsNotice(p);
+        }
+        // Restore is idempotent; the runtime owners can be cleared by disconnect,
+        // a Voice Chat state change or leaving a group after the original consent.
+        if (server.overworld().getGameTime()%20 != 0) return;
+        if (data.readOnly || !data.decided || !data.echo) return;
+        if (!VoiceEcho.restoreAuthorized(p)) { restored=false; return; }
+        if (data.language && !LanguageAcquisition.restoreAuthorized(p,data.talk)) { restored=false; return; }
+        restored = true;
+    }
+    static void reset() { promptedWorld = null; promptedOwner = null; restored = false; fragmentsPrompted = false; fragmentRevision++; }
+}

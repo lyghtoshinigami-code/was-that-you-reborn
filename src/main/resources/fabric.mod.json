@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "was-that-you",
+  "version": "${version}",
+  "name": "Was That You? — Reborn",
+  "description": "THE VOICE: local spatial voice experiment for Minecraft.",
+  "authors": [
+    "lyghtoshinigami-code"
+  ],
+  "contact": {
+    "sources": "https://github.com/lyghtoshinigami-code/was-that-you-reborn"
+  },
+  "license": "CC0-1.0",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "wasthatyou.WasThatYou"
+    ],
+    "voicechat": [
+      "wasthatyou.voice.WTYVoicePlugin"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "voicechat": "*"
+  }
+}

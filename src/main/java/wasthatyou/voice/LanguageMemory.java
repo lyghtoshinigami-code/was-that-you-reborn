@@ -1,0 +1,82 @@
+package wasthatyou.voice;
+
+import java.util.*;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.saveddata.SavedData;
+
+/** World-local, owner-specific data. Never stores PCM, audio paths or full transcripts. */
+final class LanguageMemory extends SavedData {
+    final LanguageLexicon lexicon = new LanguageLexicon();
+    private boolean readOnly;
+    static LanguageMemory get(ServerPlayer player) {
+        return player.getServer().overworld().getDataStorage().computeIfAbsent(
+                new Factory<>(LanguageMemory::new, LanguageMemory::load, null),
+                "wty_language_" + player.getUUID());
+    }
+    void observe(String text, LanguageLexicon.Context context) {
+        if (readOnly) return;
+        lexicon.observe(text, context);
+        setDirty();
+    }
+    boolean applyStudy(SemanticStudy.Candidate candidate, SemanticStudy.Answer answer) {
+        if (readOnly || !lexicon.applyStudy(candidate,answer)) return false;
+        setDirty(); return true;
+    }
+    boolean erase() {
+        if (readOnly) return false;
+        lexicon.clear(); setDirty(); return true;
+    }
+    static LanguageMemory load(CompoundTag tag, HolderLookup.Provider provider) {
+        var result = new LanguageMemory();
+        if (tag.getInt("version") != 1) { result.readOnly = true; return result; }
+        var rows = tag.getList("entries", Tag.TAG_COMPOUND);
+        for (int i = 0; i < Math.min(rows.size(), LanguageLexicon.LIMIT); i++) {
+            var row = rows.getCompound(i);
+            int count = row.getInt("count");
+            if (count < 1 || count > 100000) continue;
+            var purposes = new EnumMap<LanguageLexicon.Purpose,Integer>(LanguageLexicon.Purpose.class);
+            var contexts = new EnumMap<LanguageLexicon.Context,Integer>(LanguageLexicon.Context.class);
+            for (var p : LanguageLexicon.Purpose.values()) {
+                int n = row.getCompound("purposes").getInt(p.name());
+                if (n > 0 && n <= count) purposes.put(p,n);
+            }
+            for (var c : LanguageLexicon.Context.values()) {
+                int n = row.getCompound("contexts").getInt(c.name());
+                if (n > 0 && n <= count) contexts.put(c,n);
+            }
+            result.lexicon.restore(new LanguageLexicon.Entry(row.getString("expression"),count,
+                    Map.copyOf(purposes), Map.copyOf(contexts)));
+            if (row.contains("semantic",Tag.TAG_COMPOUND)) {
+                var m = row.getCompound("semantic");
+                try { result.lexicon.restoreMeaning(row.getString("expression"),new SemanticStudy.Hypothesis(
+                        m.getString("meaning"),LanguageLexicon.Purpose.valueOf(m.getString("purpose")),
+                        m.getInt("observations"),m.getInt("agreements"),m.getInt("revisions"))); }
+                catch (IllegalArgumentException ignored) { }
+            }
+        }
+        return result;
+    }
+    @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
+        tag.putInt("version",1);
+        var rows = new ListTag();
+        for (var entry : lexicon.entries()) {
+            var row = new CompoundTag(); row.putString("expression",entry.expression()); row.putInt("count",entry.count());
+            var purposes = new CompoundTag(); entry.purposes().forEach((p,n) -> purposes.putInt(p.name(),n));
+            var contexts = new CompoundTag(); entry.contexts().forEach((c,n) -> contexts.putInt(c.name(),n));
+            row.put("purposes",purposes); row.put("contexts",contexts);
+            var hypothesis = lexicon.meaning(entry.expression());
+            if (hypothesis != null) {
+                var m = new CompoundTag(); m.putString("meaning",hypothesis.gloss()); m.putString("purpose",hypothesis.purpose().name());
+                m.putInt("observations",hypothesis.observations()); m.putInt("agreements",hypothesis.agreements());
+                m.putInt("revisions",hypothesis.revisions()); row.put("semantic",m);
+            }
+            rows.add(row);
+        }
+        tag.put("entries",rows);
+        return tag;
+    }
+}

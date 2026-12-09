@@ -1,0 +1,193 @@
+package wasthatyou.voice;
+
+import java.text.Normalizer;
+import java.util.*;
+import java.util.regex.Pattern;
+
+/** Counts observations, not meanings proven by a single utterance. No audio or long transcripts. */
+final class LanguageLexicon {
+    static final int LIMIT = 512;
+    private int studySequence, promptCursor;
+    enum Purpose { CALL, INVITE, SURPRISE, QUESTION, WAIT, DISCOVERY, GREETING, FAREWELL, AGREEMENT, REFUSAL, WARNING, DESCRIPTION, OBJECT, ACTION, OTHER }
+    enum Context { MOVING, MINING, IDLE, UNDERGROUND, OTHER }
+    record Entry(String expression, int count, Map<Purpose,Integer> purposes, Map<Context,Integer> contexts) {
+        Purpose bestPurpose() {
+            return purposes.entrySet().stream().filter(e -> e.getKey() != Purpose.OTHER)
+                    .max(Comparator.<Map.Entry<Purpose,Integer>>comparingInt(Map.Entry::getValue)
+                            .thenComparing(e -> e.getKey().name())).map(Map.Entry::getKey).orElse(Purpose.OTHER);
+        }
+        double confidence() {
+            return purposes.getOrDefault(bestPurpose(), 0) / (double)Math.max(3, count);
+        }
+    }
+    private final LinkedHashMap<String, Entry> entries = new LinkedHashMap<>();
+    private final Map<String, SemanticStudy.Hypothesis> meanings = new HashMap<>();
+    private static final Pattern WORD = Pattern.compile("[\\p{L}]{1,24}");
+    private static final Set<String> STOP = Set.of("a","o","as","os","de","da","do","das","dos","um","uma","e","é","em","no","na","nos","nas","por","pra","para","que","se","eu","me","te","ele","ela","isso","esse","essa");
+    private static final Pattern PRIVATE = Pattern.compile("(?iu)\\b(senha|telefone|celular|cpf|endereço|email|e-mail|rg|pix|meu nome|moro em|conta|login)\\b");
+    static String normalize(String s) {
+        return Normalizer.normalize(s == null ? "" : s, Normalizer.Form.NFC).strip().toLowerCase(Locale.ROOT);
+    }
+    static boolean eligible(String s) {
+        return s != null && !s.isBlank() && s.length() <= 64 && s.split(" ").length <= 5
+                && Arrays.stream(s.split(" ")).allMatch(w -> WORD.matcher(w).matches())
+                && !PRIVATE.matcher(s).find();
+    }
+    static Purpose classify(String original, String clean) {
+        String padded = " " + clean + " ";
+        if (padded.contains(" pera ") || padded.contains(" espera ") || padded.contains(" aguarda ")) return Purpose.WAIT;
+        if (padded.contains(" vem ") || padded.contains(" venha ") || padded.contains(" bora ")) return Purpose.INVITE;
+        if (padded.contains(" olha ") || padded.contains(" achei ") || padded.contains(" encontrei ")) return Purpose.DISCOVERY;
+        if (padded.contains(" que porra ") || padded.contains(" nossa ") || padded.contains(" caramba ")) return Purpose.SURPRISE;
+        if (padded.startsWith(" ô ") || padded.startsWith(" ei ") || padded.startsWith(" opa ") || padded.startsWith(" alô ")) return Purpose.CALL;
+        if (original.contains("?") || padded.contains(" cadê ") || padded.contains(" onde ") || padded.contains(" como ")) return Purpose.QUESTION;
+        // Recognize whole everyday utterances without requiring a game-object noun.
+        if (Set.of("bom dia","boa tarde","boa noite","e aí","fala aí","oi","olá").contains(clean)) return Purpose.GREETING;
+        if (Set.of("até mais","até logo","falou","tchau").contains(clean)) return Purpose.FAREWELL;
+        if (Set.of("beleza","faz sentido","pode ser","entendi","ah entendi","fechou","é verdade").contains(clean)) return Purpose.AGREEMENT;
+        if (Set.of("nem pensar","não quero","deixa pra lá","não obrigado").contains(clean)) return Purpose.REFUSAL;
+        if (Set.of("que estranho","que legal","que coisa","não entendi","sei lá","tanto faz").contains(clean)) return Purpose.DESCRIPTION;
+        return Purpose.OTHER;
+    }
+    static boolean safeInput(String transcript) {
+        return transcript != null && transcript.length() <= 240 && !PRIVATE.matcher(transcript).find()
+                && !transcript.matches("(?s).*[0-9@:/\\\\].*");
+    }
+    void observe(String transcript, Context context) {
+        if (!safeInput(transcript)) return;
+        String clean = normalize(transcript).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").strip();
+        if (clean.isBlank()) return;
+        String[] words = clean.split(" ");
+        if (words.length > 20 || Arrays.stream(words).anyMatch(w -> !WORD.matcher(w).matches())) return;
+        Purpose purpose = classify(transcript, clean);
+        Set<String> observed = new LinkedHashSet<>();
+        // Short utterances and words are distinct observations; long transcripts never persist.
+        if (words.length <= 5 && (words.length > 1 || !STOP.contains(clean))) observed.add(clean);
+        for (String word : words) if (word.length() >= 2 && !STOP.contains(word)) observed.add(word);
+        // Preserve short local contexts as separate evidence, even inside a longer sentence.
+        // The function of a full sentence must not be assigned to every shorter expression.
+        for (int i=0;i+1<words.length && observed.size()<18;i++) {
+            if (STOP.contains(words[i]) && STOP.contains(words[i+1])) continue;
+            observed.add(words[i]+" "+words[i+1]);
+        }
+        observed.stream().filter(LanguageLexicon::eligible).limit(18).forEach(s -> {
+            Purpose observedPurpose = s.equals(clean) || !s.contains(" ") ? purpose : classify(s,s);
+            add(s,observedPurpose,context);
+        });
+    }
+    private void add(String word, Purpose purpose, Context context) {
+        Entry old = entries.get(word);
+        if (old == null && entries.size() >= LIMIT) {
+            // A validated meaning deserves some protection, but frequency alone is not permanent immunity.
+            String victim = entries.values().stream().min(Comparator.comparingDouble(e ->
+                    Math.log1p(e.count()) + (meanings.containsKey(e.expression()) && meanings.get(e.expression()).usable() ? 1.25 : 0)))
+                    .orElseThrow().expression();
+            entries.remove(victim); meanings.remove(victim);
+        }
+        EnumMap<Purpose,Integer> purposes = new EnumMap<>(Purpose.class);
+        EnumMap<Context,Integer> contexts = new EnumMap<>(Context.class);
+        if (old != null) { purposes.putAll(old.purposes()); contexts.putAll(old.contexts()); }
+        purposes.merge(purpose, 1, (a,b) -> Math.min(100000, a+b));
+        contexts.merge(context, 1, (a,b) -> Math.min(100000, a+b));
+        entries.put(word, new Entry(word, old == null ? 1 : Math.min(100000, old.count()+1),
+                Map.copyOf(purposes), Map.copyOf(contexts)));
+    }
+    List<Entry> entries() { return List.copyOf(entries.values()); }
+    void restore(Entry entry) {
+        if (entries.size() < LIMIT && eligible(entry.expression()) && entry.count() > 0 && entry.count() <= 100000)
+            entries.put(entry.expression(), entry);
+    }
+    void clear() { entries.clear(); meanings.clear(); studySequence = promptCursor = 0; }
+    SemanticStudy.Hypothesis meaning(String expression) { return meanings.get(expression); }
+    void restoreMeaning(String expression, SemanticStudy.Hypothesis value) {
+        Entry entry = entries.get(expression);
+        if (entry != null && value != null && SemanticStudy.validGloss(value.gloss())
+                && value.observations() >= 2 && value.observations() <= entry.count()
+                && value.agreements() >= 1 && value.agreements() <= 100
+                && value.revisions() >= value.agreements() && value.revisions() <= 100000)
+            meanings.put(expression,value);
+    }
+    Optional<SemanticStudy.Candidate> nextStudy() {
+        var candidates = entries.values().stream().filter(e -> e.count() >= 2)
+                .filter(e -> { var old = meanings.get(e.expression()); return old == null
+                        || e.count() - old.observations() >= 2; }).toList();
+        boolean revise = studySequence % 3 == 2;
+        boolean preferWord = studySequence % 2 == 1;
+        var selected = candidates.stream().sorted(Comparator
+                .<Entry>comparingInt(e -> (meanings.containsKey(e.expression()) == revise) ? 0 : 1)
+                .thenComparingInt(e -> (!e.expression().contains(" ") == preferWord) ? 0 : 1)
+                .thenComparing(Comparator.comparingInt((Entry e) -> Math.min(8,e.count())).reversed()))
+                .findFirst();
+        return selected.map(e -> new SemanticStudy.Candidate(e, meanings.get(e.expression()),
+                        entries.values().stream().filter(x -> !x.expression().equals(e.expression())
+                                && x.expression().contains(" ")
+                                && (" " + x.expression() + " ").contains(" " + e.expression() + " "))
+                                .sorted(Comparator.comparingInt(Entry::count).reversed())
+                                .limit(3).map(Entry::expression).toList()));
+    }
+    boolean applyStudy(SemanticStudy.Candidate candidate, SemanticStudy.Answer answer) {
+        Entry current = entries.get(candidate.entry().expression());
+        if (current == null || current.count() < candidate.entry().count()
+                || !Objects.equals(meanings.get(current.expression()),candidate.previous())) return false;
+        restoreMeaning(current.expression(),SemanticStudy.revise(candidate,answer));
+        studySequence++;
+        return true;
+    }
+    int studied() { return meanings.size(); }
+    Purpose purposeFor(String transcript) {
+        String clean = normalize(transcript).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").strip();
+        var m = meanings.get(clean);
+        if (m != null) return m.usable() ? m.purpose() : Purpose.OTHER;
+        return classify(transcript,clean);
+    }
+    private Purpose effectivePurpose(Entry e) {
+        var m = meanings.get(e.expression());
+        return m != null && m.usable() ? m.purpose() : e.bestPurpose();
+    }
+    private boolean usable(Entry e) {
+        var m = meanings.get(e.expression());
+        // A disputed model interpretation must not silently override observed uncertainty.
+        if (m != null) return m.usable();
+        return e.expression().contains(" ") && e.count() >= 3 && e.confidence() >= .65;
+    }
+    List<String> callingPhrases() {
+        return entries.values().stream().filter(this::usable)
+                .filter(e -> Set.of(Purpose.CALL,Purpose.INVITE,Purpose.GREETING).contains(effectivePurpose(e)))
+                .filter(e -> eligible(e.expression()))
+                .sorted(Comparator.comparingInt(Entry::count).reversed().thenComparing(Entry::expression))
+                .map(Entry::expression).distinct().toList();
+    }
+    String prompt(boolean alone, Context context) {
+        // Repeated observations only. Do not include personal identifiers deliberately; lexical filters are imperfect.
+        var ranked = entries.values().stream().filter(this::usable)
+                .filter(e -> !alone || Set.of(Purpose.SURPRISE,Purpose.DISCOVERY,Purpose.DESCRIPTION,
+                        Purpose.OBJECT,Purpose.ACTION).contains(effectivePurpose(e)))
+                .sorted(Comparator.<Entry>comparingDouble(e ->
+                        (double)e.contexts().getOrDefault(context,0)/Math.max(1,e.count())
+                        + .15*Math.log1p(Math.min(12,e.count()))).reversed()).toList();
+        if (ranked.isEmpty()) return "";
+        // Rotate a short, contextual vocabulary deck and avoid filling it with one purpose.
+        int offset = Math.floorMod(promptCursor++,ranked.size());
+        var rotated = new ArrayList<Entry>(ranked.size());
+        rotated.addAll(ranked.subList(offset,ranked.size())); rotated.addAll(ranked.subList(0,offset));
+        var result = new StringJoiner("; ");
+        var included = new HashSet<String>();
+        var purposes = EnumSet.noneOf(Purpose.class);
+        for (int pass=0;pass<2;pass++) {
+            for (var e : rotated) {
+                Purpose purpose = effectivePurpose(e);
+                if (included.contains(e.expression()) || pass==0 && purposes.contains(purpose)) continue;
+                // Avoid near-identical phrases crowding out other learned words.
+                if (included.stream().anyMatch(x -> (" "+x+" ").contains(" "+e.expression()+" ")
+                        || (" "+e.expression()+" ").contains(" "+x+" "))) continue;
+                var m = meanings.get(e.expression());
+                String item = e.expression() + " (" + purpose
+                        + (m != null && m.usable() ? ": " + m.gloss() : "") + ")";
+                if (result.length()+item.length()+2>400) continue;
+                result.add(item); included.add(e.expression()); purposes.add(purpose);
+                if (included.size()>=8) return result.toString();
+            }
+        }
+        return result.toString();
+    }
+}

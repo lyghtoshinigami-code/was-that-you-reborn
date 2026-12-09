@@ -1,0 +1,57 @@
+# gradle
+
+.gradle/
+build/
+out/
+classes/
+
+# eclipse
+
+*.launch
+
+# idea
+
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# vscode
+
+.settings/
+.vscode/
+bin/
+.classpath
+.project
+
+# macos
+
+*.DS_Store
+
+# fabric
+
+run/
+
+# java
+
+hs_err_*.log
+replay_*.log
+*.hprof
+*.jfr
+
+.gradle/
+.idea/
+build/
+run/
+**/was-that-you/diagnostics/
+out/
+*.log
+*.bak
+*.zip
+.env
+.env.*
+voice-engine/.venv/
+voice-engine/whisper-models/
+voice-engine/vosk-model*/
+voice-engine/__pycache__/
+voice-engine/*.wav

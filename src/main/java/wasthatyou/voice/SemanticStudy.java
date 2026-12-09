@@ -1,0 +1,70 @@
+package wasthatyou.voice;
+
+import com.google.gson.*;
+import java.util.*;
+
+/** Model interpretations are revisable hypotheses, never new observations or proof of meaning. */
+final class SemanticStudy {
+    record Hypothesis(String gloss, LanguageLexicon.Purpose purpose, int observations,
+                      int agreements, int revisions) {
+        double confidence() {
+            if (purpose == LanguageLexicon.Purpose.OTHER || gloss.isBlank()) return 0;
+            return Math.min(.85, .20 + .08 * Math.min(6, observations) + .08 * Math.min(3, agreements));
+        }
+        boolean usable() { return observations >= 3 && agreements >= 2 && confidence() >= .60; }
+    }
+    record Candidate(LanguageLexicon.Entry entry, Hypothesis previous, List<String> examples) {
+        String evidence() {
+            var data = new JsonObject();
+            data.addProperty("expression", entry.expression());
+            data.addProperty("occurrences", entry.count());
+            data.add("observed_purposes", new Gson().toJsonTree(entry.purposes()));
+            data.add("observed_contexts", new Gson().toJsonTree(entry.contexts()));
+            data.add("short_examples", new Gson().toJsonTree(examples));
+            if (previous != null) {
+                data.addProperty("previous_hypothesis", previous.gloss());
+                data.addProperty("previous_purpose", previous.purpose().name());
+            }
+            return data.toString();
+        }
+    }
+    record Answer(String gloss, LanguageLexicon.Purpose purpose) {}
+    static JsonObject schema() {
+        var root = new JsonObject(); root.addProperty("type","object");
+        root.addProperty("additionalProperties",false);
+        var fields = new JsonObject();
+        var purpose = new JsonObject(); purpose.addProperty("type","string");
+        var options = new JsonArray();
+        for (var p : LanguageLexicon.Purpose.values()) options.add(p.name());
+        purpose.add("enum",options); fields.add("purpose",purpose);
+        var gloss = new JsonObject(); gloss.addProperty("type","string"); gloss.addProperty("maxLength",80);
+        fields.add("meaning",gloss); root.add("properties",fields);
+        var required = new JsonArray(); required.add("purpose"); required.add("meaning"); root.add("required",required);
+        return root;
+    }
+    static boolean validGloss(String value) {
+        return value != null && value.length() <= 80 && LanguageLexicon.safeInput(value)
+                && value.matches("[\\p{L} ,.!?'-]*");
+    }
+    static Answer parse(String raw) {
+        if (raw == null || raw.length() > 1000) throw new IllegalArgumentException("semantic response size");
+        var obj = JsonParser.parseString(raw).getAsJsonObject();
+        if (!obj.keySet().equals(Set.of("purpose","meaning"))
+                || !obj.get("meaning").isJsonPrimitive() || !obj.get("meaning").getAsJsonPrimitive().isString()
+                || !obj.get("purpose").isJsonPrimitive() || !obj.get("purpose").getAsJsonPrimitive().isString())
+            throw new IllegalArgumentException("semantic response fields");
+        var purpose = LanguageLexicon.Purpose.valueOf(obj.get("purpose").getAsString().strip().toUpperCase(Locale.ROOT));
+        String gloss = obj.get("meaning").getAsString().strip();
+        if (!validGloss(gloss) || (purpose != LanguageLexicon.Purpose.OTHER && gloss.isBlank()))
+            throw new IllegalArgumentException("semantic meaning bounds");
+        return new Answer(purpose == LanguageLexicon.Purpose.OTHER ? "" : gloss,purpose);
+    }
+    static Hypothesis revise(Candidate candidate, Answer answer) {
+        var previous = candidate.previous();
+        boolean agrees = previous != null && previous.purpose() == answer.purpose()
+                && previous.purpose() != LanguageLexicon.Purpose.OTHER;
+        return new Hypothesis(answer.gloss(),answer.purpose(),candidate.entry().count(),
+                agrees ? Math.min(100,previous.agreements()+1) : 1,
+                previous == null ? 1 : Math.min(100000,previous.revisions()+1));
+    }
+}
