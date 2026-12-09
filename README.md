@@ -21,6 +21,17 @@ Install eSpeak NG locally and make `espeak-ng` available on PATH. Faster Whisper
 
 Enter a private survival world, connect Simple Voice Chat and use the clickable consent choices. Declining does not record voice. Consent to fragment assembly is separate. The manual voice engine is enabled at startup, but remains silent until a playback command is issued. Authorized recording and learning may continue in the background. No raw recordings are migrated from the old project.
 
+### Recognition model comparison
+
+After installing Python dependencies, explicitly download the selected local model before opening the game:
+
+```powershell
+.\voice-engine\.venv\Scripts\python.exe -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8', download_root='voice-engine/whisper-models'); print('WHISPER SMALL OK')"
+.\gradlew.bat runClient -PwtyWhisperModel=small
+```
+
+The default remains `base`; the property selects `small` only for that development launch. The larger model may improve recognition but requires an in-game comparison and can be slower. Recognition remains offline after setup. A targeted filter rejects common English filler hallucinations; it is not a general language detector.
+
 ### Local language model
 
 Install/update Ollama and download `qwen3.5:2b` using `ollama pull qwen3.5:2b`. Confirm the new model works before optionally removing the old one using `ollama rm qwen3:1.7b`. Removing that model also affects any older project that still requires it.
