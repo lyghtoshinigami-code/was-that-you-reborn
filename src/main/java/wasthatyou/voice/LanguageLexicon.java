@@ -23,6 +23,17 @@ final class LanguageLexicon {
         return freshness*(Math.log1p(Math.min(32,e.count()))
                 +(meanings.containsKey(e.expression())&&meanings.get(e.expression()).usable()?1.25:0));
     }
+    boolean markUsed(String phrase){
+        if(!safeInput(phrase))return false;
+        String clean=normalize(phrase).replaceAll("[^\\p{L} ]"," ").replaceAll("\\s+"," ").strip();
+        var tokens=new LinkedHashSet<>(Arrays.asList(clean.split(" ")));
+        tokens.add(clean);
+        boolean changed=false;
+        for(String expression:tokens)if(entries.containsKey(expression)){
+            lastObserved.put(expression,observations);changed=true;
+        }
+        return changed;
+    }
     private void discard(String expression){entries.remove(expression);meanings.remove(expression);lastObserved.remove(expression);}
     private void expire(){
         entries.values().stream().filter(e->observations-lastObserved(e.expression())>=STALE_OBSERVATIONS)
@@ -56,6 +67,7 @@ final class LanguageLexicon {
     static Purpose classify(String original, String clean) {
         String padded = " " + clean + " ";
         if (padded.contains(" pera ") || padded.contains(" espera ") || padded.contains(" aguarda ")) return Purpose.WAIT;
+        if (padded.contains(" cuidado ") || padded.contains(" atenção ")) return Purpose.WARNING;
         if (padded.contains(" vem ") || padded.contains(" venha ") || padded.contains(" bora ")) return Purpose.INVITE;
         if (padded.contains(" olha ") || padded.contains(" achei ") || padded.contains(" encontrei ")) return Purpose.DISCOVERY;
         if (padded.contains(" que porra ") || padded.contains(" nossa ") || padded.contains(" caramba ")) return Purpose.SURPRISE;
@@ -66,7 +78,13 @@ final class LanguageLexicon {
         if (Set.of("até mais","até logo","falou","tchau").contains(clean)) return Purpose.FAREWELL;
         if (Set.of("beleza","faz sentido","pode ser","entendi","ah entendi","fechou","é verdade").contains(clean)) return Purpose.AGREEMENT;
         if (Set.of("nem pensar","não quero","deixa pra lá","não obrigado").contains(clean)) return Purpose.REFUSAL;
-        if (Set.of("que estranho","que legal","que coisa","não entendi","sei lá","tanto faz").contains(clean)) return Purpose.DESCRIPTION;
+        if (Set.of("que estranho","que legal","que coisa","não entendi","sei lá","tanto faz",
+                "isso é estranho","está diferente","tá diferente","que barulho").contains(clean)) return Purpose.DESCRIPTION;
+        if (Set.of("aqui","ali","lá","perto","longe","dentro","fora","atrás","na frente").contains(clean)) return Purpose.DESCRIPTION;
+        if (Set.of("casa","baú","porta","cama","madeira","pedra","ferro","água","caverna","vila","tocha",
+                "celeiro","ponte","rio","árvore","ovelhas","picareta").contains(clean)) return Purpose.OBJECT;
+        if (Set.of("volta","voltar","entra","entrar","sai","sair","anda","andar","pegar","guardar",
+                "minerar","construir","dormir","seguir","buscar","fica aqui","volta aqui").contains(clean)) return Purpose.ACTION;
         return Purpose.OTHER;
     }
     static boolean safeInput(String transcript) {
