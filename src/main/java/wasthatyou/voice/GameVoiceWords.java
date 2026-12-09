@@ -26,6 +26,7 @@ final class GameVoiceWords {
             "ver","dormir","andar","seguir","espera","esperar","pergunta","quer","quero","queria","porquê","porque","ser","era","muito");
     private static final Set<String> EVERYDAY = Set.of(
             "ah","éh","ô","opa","oi","olá","nossa","caramba","ué","uai","ixi","eita","poxa","vixe",
+            "ei","alô","atenção","aguarda","aguarde","entra","sai","anda","mano","rapaz",
             "bom","boa","bem","beleza","legal","bacana","massa","top","daora","maneiro","tranquilo","suave",
             "certo","certeza","errado","verdade","mentira","estranho","estranha","esquisito","esquisita","engraçado","engraçada",
             "interessante","curioso","curiosa","confuso","confusa","diferente","igual","normal","difícil","fácil",
