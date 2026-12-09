@@ -125,7 +125,7 @@ public final class VoiceTranscription {
     }
 
     private static boolean eligible(ServerPlayer player) {
-        return player != null && VoiceConsent.privateOwner(player)
+        return player != null && VoiceConsent.echoAllowed(player)
                 && player.isAlive() && !player.isSpectator();
     }
 
@@ -136,7 +136,7 @@ public final class VoiceTranscription {
         if (!eligible(player)) {
 
             tell(player,
-                    "This test requires singleplayer.");
+                    "Este teste exige um mundo solo privado e autorização de voz.");
 
             return 0;
         }
