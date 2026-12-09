@@ -39,9 +39,26 @@ def ask(prompt):
     return input().strip().casefold()
 
 
+class CandidateDecoder:
+    """Benchmark-only configuration; live worker remains unchanged."""
+    def __init__(self, model, fast=False):
+        self.model = model
+        self.fast = fast
+
+    def transcribe(self, audio, **options):
+        options.update(vad_filter=True, vad_parameters={
+            "threshold": 0.5, "min_speech_duration_ms": 100,
+            "min_silence_duration_ms": 300, "speech_pad_ms": 250,
+        })
+        if self.fast:
+            options["beam_size"] = 1
+        return self.model.transcribe(audio, **options)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", type=int)
+    parser.add_argument("--optimize", action="store_true", help="Compare Small baseline, VAD, and VAD with beam 1.")
     parser.add_argument("--list-devices", action="store_true")
     args = parser.parse_args()
     import sounddevice as sd
@@ -76,17 +93,24 @@ def main():
                   "notes": ["Same microphone PCM for both models.",
                             "No raw transcripts or recordings in this report.",
                             "No Simple Voice Chat capture or fragment accuracy validation."]}
-        for name in ("base", "small"):
-            print(f"Testando {name}...", file=sys.stderr, flush=True)
+        for name in (("small",) if args.optimize else ("base", "small")):
+            print(f"Carregando {name}...", file=sys.stderr, flush=True)
             model = WhisperModel(name, device="cpu", compute_type="int8",
                                  cpu_threads=2, num_workers=1,
                                  download_root=str(ROOT / "whisper-models"),
                                  local_files_only=True)
-            report[name] = summarize([
-                inspect_case(model, label, expected, pcm, "aligned", False)
-                for label, expected, pcm in samples
-            ])
-            del model
+            modes = [(name, model)]
+            if args.optimize:
+                modes += [("small_vad", CandidateDecoder(model)),
+                          ("small_vad_fast", CandidateDecoder(model, fast=True))]
+            for label, decoder in modes:
+                print(f"Testando {label}...", file=sys.stderr, flush=True)
+                rows = []
+                for case, expected, pcm in samples:
+                    print(f"  {case}/{len(samples)}", file=sys.stderr, flush=True)
+                    rows.append(inspect_case(decoder, case, expected, pcm, "aligned", False))
+                report[label] = summarize(rows)
+            del modes, decoder, model
         print(json.dumps(report, ensure_ascii=True, indent=2))
     finally:
         sd.stop()
