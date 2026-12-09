@@ -36,6 +36,12 @@ def wtyDevUuid = java.util.UUID.nameUUIDFromBytes(
 		("OfflinePlayer:" + wtyDevUsername).getBytes(java.nio.charset.StandardCharsets.UTF_8)
 ).toString().replace("-", "")
 
+// Explicit choice for local speech recognition experiments.
+def wtyWhisperModel = providers.gradleProperty("wtyWhisperModel").orElse("base").get()
+if (!(wtyWhisperModel in ["base", "small"])) {
+    throw new GradleException("wtyWhisperModel must be base or small")
+}
+
 loom {
 
 	runs {
@@ -43,6 +49,7 @@ loom {
 			// Preserve the existing run/saves directory across launches.
 			runDirectory = file("run")
 			programArguments.addAll(["--username", wtyDevUsername, "--uuid", wtyDevUuid])
+			vmArg("-Dwasthatyou.voice.whisperModel=" + wtyWhisperModel)
 		}
 	}
 
