@@ -33,6 +33,23 @@ Enter a private survival world, connect Simple Voice Chat and use the clickable 
 - `/wtyvoice off` — disable the synthesis engine and stop active playback.
 - `/wtyvoiceconsent notice` — reopen consent choices.
 
+### Useful speech memory
+
+The original temporary FIFO remains capped at 20 minutes of captured audio. An optional, separately authorized session archive has a limit of 48 distinct short expressions, six per functional section and 120 seconds of additional PCM. Promotion requires two accepted recognitions of the same eligible phrase (or spoken word) and uses the existing private-world consent and restricted Portuguese vocabulary. Sections include calls, invitations, questions, warnings, discovery, waiting, reactions, greetings, agreement, refusals, descriptions, objects, actions and unclassified vocabulary. The classification is a heuristic, not proof of meaning.
+
+The archive survives FIFO eviction and can preserve aligned word fragments for composition if fragment consent is enabled. Only actual successful playback starts refresh usage, including the exact source clips used in successful compositions. Frequency, usage and recency determine replacements. Thirty minutes without hearing or using an archived expression expires its retained audio. The persistent text lexicon forgets items after 256 subsequent accepted observations without hearing or using them; old save formats remain compatible. The archive is RAM-only and clears on disconnect or revocation. No automatic speech, no raw audio on disk, no multiplayer voice replay. Long recordings are not promoted as independent audio words; isolated words can be promoted and validated fragments can survive within useful retained phrases.
+
+- `/wtyvoiceconsent important_notice` — show consent choices (automatically offered in a private world after language authorization).
+- `/wtyecho important status` — counts and categories.
+- `/wtyecho important list` — explicitly inspect recognized retained short phrases; the game may log them, so do not share logs containing private speech.
+- `/wtyecho important play invite` — manually play a useful invitation; replace `invite` with another category such as `question`, `description`, `wait`, `object`, or `other`.
+- `/wtyecho important clear` — clear this archive without deleting the temporary FIFO.
+- `/wtyvoiceconsent important_off` — revoke archive permission and clear it.
+
+### Archive test
+
+Authorize language and the new archive, then say a short phrase such as “vem aqui” at least twice in distinct accepted captures (leave enough time for the five-second recognition cadence and the local worker). Inspect status and list; play the invitation manually. Confirm old recordings leave the temporary FIFO while important ones remain, expiration releases unused entries, and revocation stops archive playback. No guarantee of a promotion until the recognizer actually accepts both samples. The new tests cover these policies at source level; full Gradle and in-game verification remain required.
+
 ### Verification gate
 
 All migrated Java tests and Python worker tests must pass. Confirm silence without playback commands, spatial playback, manual synthesis, actual recognition and authorized fragment quality in the client before adding a body. Restart and test consent persistence, refusal, disconnect, revocation and missing dependencies. Source migration is not proof of compilation or gameplay. No raw clips or transcripts should be shared in reports.
