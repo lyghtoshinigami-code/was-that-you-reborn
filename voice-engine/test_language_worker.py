@@ -48,6 +48,19 @@ class LanguageWorkerTest(unittest.TestCase):
         self.assertEqual(infer(model, self.pcm, False)["spans"], [])
         self.assertFalse(model.options["word_timestamps"])
 
+    def test_common_english_hallucinations_are_not_learned(self):
+        for phrase in ("Oh, thank you!", "Thanks for watching."):
+            sample = segment()
+            sample.text = phrase
+            result = infer(Model(sample), self.pcm, True)
+            self.assertEqual(result["text"], "")
+            self.assertEqual(result["spans"], [])
+        for phrase in ("Vem cá!", "Um pouco.", "Obrigado.", "Vemki"):
+            sample = segment()
+            sample.text = phrase
+            result = infer(Model(sample), self.pcm, True)
+            self.assertEqual(result["text"], phrase)
+
     def test_normalization_keeps_original_sample_offsets(self):
         pcm = b"\x00\x00" * 3200 + struct.pack("<h", 3000) + b"\x00\x00" * 3199
         audio, _, length = prepare_audio(pcm)
