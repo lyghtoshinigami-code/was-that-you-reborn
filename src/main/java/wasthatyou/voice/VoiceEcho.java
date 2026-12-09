@@ -66,12 +66,28 @@ public final class VoiceEcho {
                         .then(Commands.literal("test").executes(c -> test(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("compose")
                                 .then(Commands.literal("test").executes(c -> testComposition(c.getSource().getPlayerOrException()))))
+                        .then(importantCommands())
                         .then(Commands.literal("status").executes(c -> status(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("off").executes(c -> {
                             var p = c.getSource().getPlayerOrException();
                             VoiceConsent.preference(p, VoiceConsent.Feature.ECHO, false);
                             forget(p.getUUID()); tell(p, "Amostras apagadas. Escuta automática desativada."); return 1;
                         }))));
+    }
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> importantCommands() {
+        var root=Commands.literal("important")
+                .then(Commands.literal("status").executes(c->importantStatus(c.getSource().getPlayerOrException())))
+                .then(Commands.literal("clear").executes(c->{
+                    var p=c.getSource().getPlayerOrException();
+                    if(!ownerMatches(p)||!allowed(p))return 0;
+                    clearImportant();tell(p,"Repertório importante limpo; temporário preservado.");return 1;
+                }));
+        var play=Commands.literal("play");
+        for(var purpose:LanguageLexicon.Purpose.values())
+            play.then(Commands.literal(purpose.name().toLowerCase(Locale.ROOT))
+                    .executes(c->testImportant(c.getSource().getPlayerOrException(),purpose)));
+        root.then(play);
+        return root;
     }
     public static void registerEvents(EventRegistration registration) {
         registration.registerEvent(MicrophonePacketEvent.class, VoiceEcho::receive);
@@ -166,6 +182,10 @@ public final class VoiceEcho {
             return;
         }
         suspended = false;
+        if (server.overworld().getGameTime()%20==0) {
+            repertoire.advance(server.overworld().getGameTime());
+            if(!VoiceConsent.importantAllowed(p) && repertoire.important.size()>0)clearImportant();
+        }
         long now = System.nanoTime();
         if (VoicePlayback.isPlaying(owner)) {
             capture = null; suppressUntil = now + 1_000_000_000L; return;
@@ -322,20 +342,38 @@ public final class VoiceEcho {
         private final IdentityHashMap<short[], String> expressions = new IdentityHashMap<>();
         private final GameVoiceWords.Index fragments = new GameVoiceWords.Index();
         private final Deque<String> recentExpressions = new ArrayDeque<>();
+        final ImportantSpeech important=new ImportantSpeech();
+        private long clock;
+        private boolean retains(short[] pcm){return clips.contains(pcm)||important.contains(pcm);}
+        private void forgetUnretained(short[] pcm){
+            if(retains(pcm))return;
+            tags.remove(pcm);expressions.remove(pcm);fragments.remove(pcm);
+            if(previous==pcm)previous=null;
+        }
+        void advance(long now){clock=now;important.expire(now).forEach(this::forgetUnretained);}
+        void rememberImportant(short[] pcm,LanguageLexicon.Purpose purpose,String expression,int aligned,long now){
+            advance(now);
+            if(!clips.contains(pcm))return;
+            important.observe(expression,purpose,pcm,aligned,clock).forEach(this::forgetUnretained);
+        }
+        void clearImportant(){important.clear().forEach(this::forgetUnretained);}
+        Set<String> recordedExpressions(){return new HashSet<>(expressions.values());}
+        void markCompositionUsed(List<short[]> sources){
+            sources.forEach(pcm->important.used(pcm,clock));
+        }
         Repertoire(int capacity) { this.capacity = capacity; }
         void add(short[] pcm) {
             if (pcm.length == 0 || pcm.length > capacity) return;
             while (samples + pcm.length > capacity && !clips.isEmpty()) {
                 var oldest = clips.removeFirst();
                 samples -= oldest.length;
-                tags.remove(oldest); expressions.remove(oldest); fragments.remove(oldest);
-                if (previous == oldest) previous = null;
+                forgetUnretained(oldest);
             }
             clips.addLast(pcm); samples += pcm.length;
         }
         int size() { return clips.size(); }
         int samples() { return samples; }
-        int choices() { return clips.size() - (previous != null && clips.size() > 1 ? 1 : 0); }
+        int choices() { return clips.size() - (previous != null && clips.contains(previous) && clips.size() > 1 ? 1 : 0); }
         short[] choose(int index) {
             for (short[] clip : clips) {
                 if (clip == previous && clips.size() > 1) continue;
@@ -345,6 +383,7 @@ public final class VoiceEcho {
         }
         void markPlayed(short[] pcm) {
             previous = pcm;
+            important.used(pcm,clock);
             String phrase = expressions.get(pcm);
             if (phrase != null && !phrase.isBlank()) {
                 recentExpressions.remove(phrase); recentExpressions.addLast(phrase);
@@ -365,6 +404,8 @@ public final class VoiceEcho {
             if (purpose != LanguageLexicon.Purpose.OTHER && clips.contains(pcm)) tags.put(pcm,purpose);
         }
         short[] chooseContextual(Set<LanguageLexicon.Purpose> purposes, int random) {
+            var retained=important.choose(purposes,previous,clock,random);
+            if(retained!=null && freshExpression(retained))return retained;
             var suitable = clips.stream().filter(c -> c != previous && freshExpression(c)
                     && tags.containsKey(c) && purposes.contains(tags.get(c))).toList();
             return suitable.isEmpty() ? null : suitable.get(Math.floorMod(random,suitable.size()));
@@ -373,6 +414,8 @@ public final class VoiceEcho {
             if (!expression.isBlank() && clips.contains(pcm)) expressions.put(pcm,expression);
         }
         short[] exact(String expression) {
+            var retained=important.exact(expression);
+            if(retained!=null)return retained;
             return clips.stream().filter(c -> expression.equals(expressions.get(c)) && c != previous)
                     .findFirst().orElseGet(() -> clips.stream()
                             .filter(c -> expression.equals(expressions.get(c))).findFirst().orElse(null));
@@ -380,8 +423,8 @@ public final class VoiceEcho {
         int tagFragments(short[] pcm,List<GameVoiceWords.Span> spans) {
             return clips.contains(pcm) ? fragments.add(pcm, spans) : 0;
         }
-        void clearTags() { tags.clear(); expressions.clear(); fragments.clear(); recentExpressions.clear(); }
-        void clear() { clips.clear(); clearTags(); previous = null; samples = 0; }
+        void clearTags() { clearImportant(); tags.clear(); expressions.clear(); fragments.clear(); recentExpressions.clear(); }
+        void clear() { clips.clear(); clearTags(); previous = null; samples = 0; clock=0; }
     }
     private static synchronized void accept(MinecraftServer server, UUID id, long generation, short[] pcm,long capturedAt,int invalidCount) {
         if (generation != epoch || server != ownerWorld || !id.equals(owner)) return;
@@ -401,6 +444,10 @@ public final class VoiceEcho {
         repertoire.tag(pcm, purpose);
         repertoire.tagExpression(pcm, expression);
         int indexed = repertoire.tagFragments(pcm, spans);
+        var player=ownerWorld==null?null:ownerWorld.getPlayerList().getPlayer(id);
+        if(player!=null && allowed(player) && VoiceConsent.importantAllowed(player)
+                && LanguageAcquisition.learningEnabled(player))
+            repertoire.rememberImportant(pcm,purpose,expression,indexed,ownerWorld.overworld().getGameTime());
         if (indexed > 0) System.out.println("[WTY ECHO] FRAGMENTS_INDEXED | spans=" + indexed
                 + " | vocabulary=" + repertoire.fragments.wordCount());
     }
@@ -415,6 +462,40 @@ public final class VoiceEcho {
         suppressUntil = System.nanoTime() + 1_000_000_000L;
         System.out.println("[WTY ECHO] LEARNED_CALL_REPLAY | played=" + played);
         return true;
+    }
+    static synchronized void clearImportant(){
+        repertoire.clearImportant();
+        if(owner!=null){VoicePlayback.stopScope(owner,VoicePlayback.Scope.LEARNED_ECHO);
+            VoicePlayback.stopScope(owner,VoicePlayback.Scope.COMPOSITION);}
+    }
+    private static synchronized int importantStatus(ServerPlayer p){
+        if(!allowed(p)||!ownerMatches(p))return 0;
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        if(!VoiceConsent.importantAllowed(p)){tell(p,"Repertório importante não autorizado. /wtyvoiceconsent important_notice");return 0;}
+        var memory=repertoire.important;
+        tell(p,"Importantes="+memory.size()+"/"+ImportantSpeech.LIMIT+" | segundos="+memory.samples()/STORED_RATE
+                +"/120 | promoções="+memory.promotions()+" | descartes="+memory.evictions());
+        for(var section:LanguageLexicon.Purpose.values()){
+            long count=memory.entries().stream().filter(e->e.section()==section).count();
+            if(count>0)tell(p,section.name().toLowerCase(Locale.ROOT)+"="+count+"/"+ImportantSpeech.PER_SECTION);
+        }
+        return 1;
+    }
+    private static synchronized int testImportant(ServerPlayer p,LanguageLexicon.Purpose section){
+        if(!allowed(p)||!ownerMatches(p)||suspended||!FirstWords.enabled()
+                ||!VoiceConsent.importantAllowed(p)||!LanguageAcquisition.learningEnabled(p))return 0;
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        var memory=repertoire.important;
+        var pcm=memory.choose(Set.of(section),repertoire.previous,repertoire.clock,p.getRandom().nextInt());
+        if(pcm==null)pcm=memory.choose(Set.of(section),null,repertoire.clock,0);
+        if(pcm==null){tell(p,"Nenhuma fala útil reconhecida nesta seção ainda.");return 0;}
+        Vec3 origin=p.position().subtract(p.getLookAngle().scale(3)).add(0,1,0);
+        if(!p.serverLevel().hasChunkAt(BlockPos.containing(origin))||!VoicePlayback.play(p,origin,preparePlayback(pcm),
+                VoicePlayback.Scope.LEARNED_ECHO,null))return 0;
+        if(capture!=null){capture.packets().clear();capture=null;}
+        repertoire.markPlayed(pcm);played++;suppressUntil=System.nanoTime()+1_000_000_000L;
+        tell(p,"Reprodução de fala importante: "+section.name().toLowerCase(Locale.ROOT)+".");
+        return 1;
     }
     static synchronized void clearFragments() {
         repertoire.fragments.clear();
@@ -598,7 +679,8 @@ public final class VoiceEcho {
                 + "/1200 | PCM=" + bytes / 1024 + " KiB | aceitas=" + accepted
                 + " | descartadas=" + rejected + " | fila=" + pending.size()
                 + " | sobrecarga=" + overloaded + " | quadros inválidos=" + invalidFrames + " | reproduções=" + played
-                + " | palavras de áudio=" + repertoire.fragments.wordCount() : "Eco OFF.");
+                + " | palavras de áudio=" + repertoire.fragments.wordCount()
+                + " | importantes="+repertoire.important.size()+" | segundos importantes="+repertoire.important.samples()/STORED_RATE : "Eco OFF.");
         return 1;
     }
     private static void tell(ServerPlayer p, String s) { p.sendSystemMessage(Component.literal("[WTY ECHO] " + s)); }
