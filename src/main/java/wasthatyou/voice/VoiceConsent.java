@@ -17,9 +17,10 @@ import java.util.UUID;
 final class VoiceConsent extends SavedData {
     enum Feature { ECHO, LANGUAGE, TALK }
     private boolean echo, language, talk, decided, readOnly, fragments, fragmentsDecided;
+    private boolean important, importantDecided;
     private static MinecraftServer promptedWorld;
     private static UUID promptedOwner;
-    private static boolean restored, fragmentsPrompted;
+    private static boolean restored, fragmentsPrompted, importantPrompted;
     private static boolean initialized;
     private static long fragmentRevision;
     static long fragmentRevision() { return fragmentRevision; }
@@ -40,12 +41,15 @@ final class VoiceConsent extends SavedData {
         boolean currentScope = tag.getInt("fragmentScope") == 2;
         result.fragmentsDecided = oldDecision && (currentScope || !oldAllowed);
         result.fragments = result.language && result.fragmentsDecided && currentScope && oldAllowed;
+        result.importantDecided=tag.getBoolean("importantDecided");
+        result.important=result.language && result.importantDecided && tag.getBoolean("important");
         return result;
     }
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
         tag.putInt("version",1); tag.putBoolean("decided",decided);
         tag.putBoolean("echo",echo); tag.putBoolean("language",language); tag.putBoolean("talk",talk);
         if (fragmentsDecided) { tag.putBoolean("fragmentsDecided",true); tag.putBoolean("fragments",fragments); tag.putInt("fragmentScope",2); }
+        if(importantDecided){tag.putBoolean("importantDecided",true);tag.putBoolean("important",important);}
         return tag;
     }
     static boolean privateOwner(ServerPlayer p) {
@@ -64,6 +68,11 @@ final class VoiceConsent extends SavedData {
                         .then(Commands.literal("fragments_on").executes(c -> chooseFragments(c.getSource().getPlayerOrException(),true)))
                         .then(Commands.literal("fragments_off").executes(c -> chooseFragments(c.getSource().getPlayerOrException(),false)))
                         .then(Commands.literal("fragments_notice").executes(c -> { var p=c.getSource().getPlayerOrException(); if (!privateOwner(p)) return 0; fragmentsNotice(p); return 1; }))
+                        .then(Commands.literal("important_on").executes(c -> chooseImportant(c.getSource().getPlayerOrException(),true)))
+                        .then(Commands.literal("important_off").executes(c -> chooseImportant(c.getSource().getPlayerOrException(),false)))
+                        .then(Commands.literal("important_notice").executes(c -> {
+                            var p=c.getSource().getPlayerOrException();if(!privateOwner(p))return 0;importantNotice(p);return 1;
+                        }))
                         .then(Commands.literal("notice").executes(c -> {
                             var p = c.getSource().getPlayerOrException();
                             if (!privateOwner(p)) return 0; notice(p); return 1;
@@ -86,6 +95,30 @@ final class VoiceConsent extends SavedData {
                 .append(Component.literal("   "))
                 .append(Component.literal("[NÃO AUTORIZAR]").withStyle(st -> st.withColor(ChatFormatting.RED)
                         .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent fragments_off")))));
+    }
+    private static void importantNotice(ServerPlayer p) {
+        p.sendSystemMessage(Component.literal("[WTY] Autorizar repertório separado de falas úteis? Até 2 minutos adicionais de áudio em RAM, descartado por desuso ou ao sair. Apenas sua voz, neste mundo privado.").withStyle(ChatFormatting.GOLD));
+        p.sendSystemMessage(Component.literal("[AUTORIZAR]").withStyle(s->s.withColor(ChatFormatting.GREEN)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent important_on")))
+                .append(Component.literal("   "))
+                .append(Component.literal("[NÃO AUTORIZAR]").withStyle(s->s.withColor(ChatFormatting.RED)
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent important_off")))));
+    }
+    static boolean importantAllowed(ServerPlayer p) {
+        if(!privateOwner(p))return false;
+        var d=get(p);return !d.readOnly&&d.language&&d.importantDecided&&d.important;
+    }
+    boolean updateImportant(boolean allow){
+        if(readOnly||allow&&!language)return false;
+        importantDecided=true;important=allow;setDirty();return true;
+    }
+    private static int chooseImportant(ServerPlayer p,boolean allow) {
+        if(!privateOwner(p)||!get(p).updateImportant(allow))return 0;
+        importantPrompted=true;
+        if(!allow)VoiceEcho.clearImportant();
+        p.sendSystemMessage(Component.literal(allow?"[WTY] Repertório importante autorizado. /wtyvoiceconsent important_off revoga."
+                :"[WTY] Repertório importante apagado e desativado."));
+        return 1;
     }
     static boolean echoAllowed(ServerPlayer p) {
         if (!privateOwner(p)) return false;
@@ -123,7 +156,7 @@ final class VoiceConsent extends SavedData {
         if (!data.readOnly) {
             data.decided = true;
             data.echo = data.language = data.talk = allow;
-            if (!allow) data.fragments = false;
+            if (!allow) {data.fragments = false;data.important=false;}
             data.setDirty();
         }
         if (!allow) {
@@ -160,11 +193,11 @@ final class VoiceConsent extends SavedData {
         switch (feature) {
             case ECHO -> {
                 echo = on;
-                if (!on) { language = false; talk = false; fragments = false; }
+                if (!on) { language = false; talk = false; fragments = false; important=false; }
             }
             case LANGUAGE -> {
                 language = on;
-                if (!on) { talk = false; fragments = false; }
+                if (!on) { talk = false; fragments = false; important=false; }
             }
             case TALK -> talk = on;
         }
@@ -173,12 +206,12 @@ final class VoiceConsent extends SavedData {
     }
 
     private static void tick(MinecraftServer server) {
-        if (server != promptedWorld) { promptedWorld = server; promptedOwner = null; restored = false; fragmentsPrompted = false; }
+        if (server != promptedWorld) { promptedWorld = server; promptedOwner = null; restored = false; fragmentsPrompted = false; importantPrompted=false; }
         if (server.isDedicatedServer() || server.isPublished() || server.getPlayerList().getPlayerCount() != 1) return;
         var p = server.getPlayerList().getPlayers().getFirst();
         if (!privateOwner(p) || !p.isAlive() || p.isSpectator()) return;
         if (!p.getUUID().equals(promptedOwner)) {
-            promptedOwner = p.getUUID(); restored = false; fragmentsPrompted = false;
+            promptedOwner = p.getUUID(); restored = false; fragmentsPrompted = false; importantPrompted=false;
             var data = get(p);
             if (data.readOnly) return;
             if (!data.decided) notice(p);
@@ -188,6 +221,9 @@ final class VoiceConsent extends SavedData {
         if (!data.readOnly && data.language && !data.fragmentsDecided && !fragmentsPrompted) {
             fragmentsPrompted = true; fragmentsNotice(p);
         }
+        if(!data.readOnly && data.language && !data.importantDecided && !importantPrompted){
+            importantPrompted=true;importantNotice(p);
+        }
         // Restore is idempotent; the runtime owners can be cleared by disconnect,
         // a Voice Chat state change or leaving a group after the original consent.
         if (server.overworld().getGameTime()%20 != 0) return;
@@ -196,5 +232,5 @@ final class VoiceConsent extends SavedData {
         if (data.language && !LanguageAcquisition.restoreAuthorized(p,data.talk)) { restored=false; return; }
         restored = true;
     }
-    static void reset() { promptedWorld = null; promptedOwner = null; restored = false; fragmentsPrompted = false; fragmentRevision++; }
+    static void reset() { promptedWorld = null; promptedOwner = null; restored = false; fragmentsPrompted = false; importantPrompted=false; fragmentRevision++; }
 }
