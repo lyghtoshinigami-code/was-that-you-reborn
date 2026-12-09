@@ -35,6 +35,35 @@ public final class VoiceRuntime {
                     if (!VoiceConsent.privateOwner(ctx.getSource().getPlayerOrException())) return 0;
                     FirstWords.setEnabled(false); return 1;
                 }))
+                .then(Commands.literal("express").executes(ctx -> {
+                    var player = ctx.getSource().getPlayerOrException();
+                    if (!VoiceConsent.privateOwner(player) || !LanguageAcquisition.learningEnabled(player)
+                            || !FirstWords.enabled()) {
+                        player.sendSystemMessage(Component.literal("[WTY] Autorize o aprendizado no seu mundo privado."));
+                        return 0;
+                    }
+                    var origin = source(player);
+                    if (origin == null || FirstWords.busy()) {
+                        player.sendSystemMessage(Component.literal("[WTY] Voz ocupada ou origem indisponível."));
+                        return 0;
+                    }
+                    boolean underground = !player.serverLevel().canSeeSky(player.blockPosition())
+                            && player.getY() < player.serverLevel().getSeaLevel();
+                    String vocabulary = LanguageAcquisition.vocabulary(player,true);
+                    var server = player.getServer();
+                    var id = player.getUUID();
+                    var result = FirstWords.request(player,origin,FirstWords.Intent.GREETING,true,
+                            previous -> ExpressionEngine.generate(underground,vocabulary,previous),
+                            () -> FirstWords.enabled() && LanguageAcquisition.learningEnabled(player));
+                    result.whenComplete((ok,error) -> server.execute(() -> {
+                        var current = server.getPlayerList().getPlayer(id);
+                        if (current == player)
+                            current.sendSystemMessage(Component.literal("[WTY EXPRESSION] "
+                                    + (Boolean.TRUE.equals(ok) ? "Fala gerada e reprodução iniciada."
+                                    : "Não houve reprodução; consulte o log de expressão e CPU.")));
+                    }));
+                    return 1;
+                }))
                 .then(Commands.literal("synth").executes(ctx -> {
                     var player=ctx.getSource().getPlayerOrException();
                     if (!VoiceConsent.privateOwner(player) || !FirstWords.enabled()) return 0;
