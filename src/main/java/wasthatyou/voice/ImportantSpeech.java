@@ -20,6 +20,8 @@ final class ImportantSpeech {
     private record Evidence(int count,long at) {}
     private final LinkedHashMap<String,Entry> entries=new LinkedHashMap<>();
     private final LinkedHashMap<String,Evidence> evidence=new LinkedHashMap<>();
+    // Arrays have identity equality. Weak keys avoid retaining PCM after eviction.
+    private final Map<short[],Boolean> observedClips=new WeakHashMap<>();
     private int samples;
     private long promotions,evictions;
 
@@ -48,6 +50,8 @@ final class ImportantSpeech {
     List<short[]> observe(String phrase,LanguageLexicon.Purpose purpose,short[] pcm,int aligned,long now) {
         var removed=expire(now);
         if(purpose==null || !eligible(phrase)||pcm==null||pcm.length<3200||pcm.length>96000||now<0) return removed;
+        // Retrying a recognition on the same captured clip is not fresh evidence.
+        if(observedClips.putIfAbsent(pcm,Boolean.TRUE)!=null)return removed;
         var old=entries.get(phrase);
         var prior=evidence.remove(phrase);
         int heard=Math.min(100,old!=null?old.heard()+1:prior==null?1:prior.count()+1);
@@ -91,7 +95,7 @@ final class ImportantSpeech {
     }
     List<short[]> clear() {
         var removed=entries.values().stream().map(Entry::pcm).toList();
-        entries.clear();evidence.clear();samples=0;promotions=evictions=0;
+        entries.clear();evidence.clear();observedClips.clear();samples=0;promotions=evictions=0;
         return removed;
     }
 }

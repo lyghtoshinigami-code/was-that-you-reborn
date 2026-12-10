@@ -25,6 +25,19 @@ class ImportantSpeechTest {
         assertEquals(0,r.important.size());
         assertNull(r.exact("vem aqui"));
     }
+    @Test void sameRecordingCannotPromoteOrInflateEvidence(){
+        var m=new ImportantSpeech();
+        var first=new short[4000];var second=new short[4000];
+        m.observe("vem aqui",INVITE,first,0,1);
+        m.observe("vem aqui",INVITE,first,0,2);
+        assertEquals(0,m.size());
+        m.observe("vem aqui",INVITE,second,0,3);
+        assertEquals(1,m.size());
+        assertEquals(2,m.entries().getFirst().heard());
+        m.observe("vem aqui",INVITE,first,0,4);
+        m.observe("vem aqui",INVITE,second,0,5);
+        assertEquals(2,m.entries().getFirst().heard());
+    }
     @Test void usageExtendsRetentionButDoesNotMakeAudioImmortal(){
         var m=new ImportantSpeech();var clip=new short[4000];
         m.observe("que estranho",DESCRIPTION,new short[4000],0,1);
