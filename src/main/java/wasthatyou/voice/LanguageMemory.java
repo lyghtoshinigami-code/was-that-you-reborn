@@ -30,6 +30,10 @@ final class LanguageMemory extends SavedData {
         if (readOnly || !lexicon.applyStudy(candidate,answer)) return false;
         setDirty(); return true;
     }
+    boolean applyContextStudy(ContextualKnowledge.Candidate candidate, SemanticStudy.Answer answer) {
+        if(readOnly || !lexicon.contextual.apply(lexicon,candidate,answer))return false;
+        setDirty();return true;
+    }
     boolean erase() {
         if (readOnly) return false;
         lexicon.clear(); setDirty(); return true;
@@ -74,6 +78,17 @@ final class LanguageMemory extends SavedData {
                 catch (IllegalArgumentException ignored) { }
             }
         }
+        var senses=tag.getList("contextual",Tag.TAG_COMPOUND);
+        for(int i=0;i<Math.min(senses.size(),ContextualKnowledge.LIMIT);i++){
+            var row=senses.getCompound(i);
+            try{
+                result.lexicon.contextual.restore(result.lexicon,
+                    new ContextualKnowledge.Key(row.getString("word"),row.getString("example")),
+                    new SemanticStudy.Hypothesis(row.getString("meaning"),
+                        LanguageLexicon.Purpose.valueOf(row.getString("purpose")),
+                        row.getInt("observations"),row.getInt("agreements"),row.getInt("revisions")));
+            }catch(IllegalArgumentException ignored){}
+        }
         if (migrate) result.setDirty();
         return result;
     }
@@ -96,6 +111,15 @@ final class LanguageMemory extends SavedData {
             rows.add(row);
         }
         tag.put("entries",rows);
+        var senses=new ListTag();
+        for(var s:lexicon.contextual.all()){
+            var row=new CompoundTag();var h=s.hypothesis();
+            row.putString("word",s.key().word());row.putString("example",s.key().example());
+            row.putString("meaning",h.gloss());row.putString("purpose",h.purpose().name());
+            row.putInt("observations",h.observations());row.putInt("agreements",h.agreements());
+            row.putInt("revisions",h.revisions());senses.add(row);
+        }
+        tag.put("contextual",senses);
         return tag;
     }
 }
