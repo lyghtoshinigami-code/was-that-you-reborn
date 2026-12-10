@@ -12,6 +12,7 @@ import net.minecraft.world.phys.Vec3;
 /** Voice diagnostics and opt-in fictional ambient expression. No body or world mutations. */
 public final class VoiceRuntime {
     private static boolean initialized;
+    private static boolean preferOriginalDiagnostic;
     private VoiceRuntime() {}
 
     public static void initialize() {
@@ -19,9 +20,10 @@ public final class VoiceRuntime {
         initialized=true;
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             FirstWords.reset();
+            preferOriginalDiagnostic=false;
             FirstWords.setEnabled(true);
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> { FirstWords.reset(); AmbientExpression.reset(); });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> { FirstWords.reset(); AmbientExpression.reset(); preferOriginalDiagnostic=false; });
         ServerTickEvents.END_SERVER_TICK.register(AmbientExpression::tick);
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
             dispatcher.register(Commands.literal("wty")
@@ -69,12 +71,30 @@ public final class VoiceRuntime {
         if (!VoiceConsent.privateOwner(player)) return 0;
         boolean underground = !player.serverLevel().canSeeSky(player.blockPosition())
                 && player.getY() < player.serverLevel().getSeaLevel();
+        if(!VoiceConsent.fragmentsAllowed(player) || !LanguageAcquisition.conversationEnabled(player)
+                || !FirstWords.enabled() || FirstWords.busy() || VoicePlayback.isPlaying(player.getUUID())) {
+            player.sendSystemMessage(Component.literal("[WTY] Teste indisponível: confira autorizações e reprodução."));
+            return 0;
+        }
+        // Alternate entire, independently identified expressions. Never fill
+        // missing words with another speaker or concatenate both sources.
+        if(preferOriginalDiagnostic) {
+            int requested=originalDiagnostic(player,intent,false);
+            if(requested>0)preferOriginalDiagnostic=false;
+            return requested;
+        }
         int result=VoiceEcho.nativeExpression(player,source(player),intent,underground);
+        if(result>0)preferOriginalDiagnostic=true;
         if(result>=0)return result;
+        return originalDiagnostic(player,intent,true);
+    }
+
+    private static int originalDiagnostic(ServerPlayer player,NativeGrammar.Intent intent,boolean fallback) {
         if(!VoiceConsent.privateOwner(player) || !VoiceConsent.fragmentsAllowed(player)
                 || !LanguageAcquisition.conversationEnabled(player))return 0;
-        player.sendSystemMessage(Component.literal("[WTY — VOZ FICTÍCIA ORIGINAL] Sem montagem disponível; expressão sintetizada integral."));
-        System.out.println("[WTY EXPRESSION] FALLBACK | kind=ORIGINAL_SYNTHETIC");
+        player.sendSystemMessage(Component.literal("[WTY — VOZ FICTÍCIA ORIGINAL] "
+                +(fallback?"Sem montagem disponível; expressão sintetizada integral.":"Alternância: expressão sintetizada integral.")));
+        System.out.println("[WTY EXPRESSION] ORIGINAL_DIAGNOSTIC | reason="+(fallback?"NO_COVERAGE":"ALTERNATION"));
         return express(player,false,intent);
     }
 

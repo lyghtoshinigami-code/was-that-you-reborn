@@ -121,3 +121,7 @@ New recognized text occurrences update frequency and observed context. Unknown l
 ### Expression fallback
 
 `/wty test` no longer automatically replays the player's recordings. When the private montage has no eligible complete expression, and the required permissions remain active, it requests a separately identified, entirely original synthesized line. No hybrid of player fragments and TTS. `/wty test echo` remains the explicit self-replay diagnostic. Blocked or busy montage requests do not trigger fallback. Existing per-world saved consent and ambient preferences remain unchanged.
+
+### Alternating diagnostic expressions
+
+Repeated `/wty test` invocations alternate an existing labeled artificial montage and a separately labeled complete original synthesized expression. After a montage starts, the next eligible invocation requests a synthesized line; unavailable montage coverage also falls back to original synthesis. No automatic whole-recording echo, hybrid word-level synthesis, new capture, expanded vocabulary, or new commands. Alternation resets on world lifecycle boundaries. Busy and permission checks remain active. `/wty test echo` is still a separate explicit replay.
