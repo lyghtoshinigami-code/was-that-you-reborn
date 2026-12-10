@@ -41,6 +41,8 @@ public final class VoiceRuntime {
                     .then(Commands.literal("echo").executes(ctx -> VoiceEcho.testRecognized(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("dialogue").executes(ctx -> LanguageAcquisition.startDialogueTest(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
+                    .then(Commands.literal("meaning").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                        .executes(ctx -> meaning(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
                     .then(Commands.literal("original").executes(ctx -> synthesisPaused(ctx.getSource().getPlayerOrException()))))
                 .then(Commands.literal("cancel").executes(ctx -> {
                     var p=ctx.getSource().getPlayerOrException();
@@ -102,7 +104,7 @@ public final class VoiceRuntime {
     }
 
     private static int help(ServerPlayer p) {
-        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [echo/dialogue/preview/original] | /wty cancel"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [echo/dialogue/preview/original/meaning] | /wty cancel"));
         p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
@@ -116,12 +118,32 @@ public final class VoiceRuntime {
             player.sendSystemMessage(Component.literal("[WTY] Teste indisponível: confira autorizações e reprodução."));
             return 0;
         }
-        int result=VoiceEcho.nativeExpression(player,source(player),intent,underground);
+        int result=VoiceCopy.test(player,source(player),intent,underground);
         if(result<0) {
             player.sendSystemMessage(Component.literal("[WTY] Sem expressão disponível. Síntese suspensa; nenhum eco automático."));
             return 0;
         }
         return result;
+    }
+
+    /** Text-only diagnostic; does not observe, save or play the input. */
+    private static int meaning(ServerPlayer p,String phrase) {
+        if(!VoiceConsent.privateOwner(p) || !LanguageAcquisition.learningEnabled(p))return 0;
+        var lex=LanguageMemory.get(p).lexicon;
+        var frame=VoiceMind.analyze(phrase,lex,null);
+        if(!frame.valid()){
+            p.sendSystemMessage(Component.literal("[WTY MEANING] Entrada rejeitada; use uma frase curta sobre o jogo."));
+            return 0;
+        }
+        var variants=VoiceMind.realize(frame);
+        var decision=VoiceEcho.planExpression(p,variants,lex.familiarWords());
+        p.sendSystemMessage(Component.literal("[WTY MEANING] intent="+frame.understanding().purpose()
+                +" | certainty="+frame.understanding().certainty()+" | sense="+frame.sense()));
+        p.sendSystemMessage(Component.literal("[WTY MEANING] Texto: "+decision.intended()));
+        p.sendSystemMessage(Component.literal("[WTY MEANING] Plano (sem áudio): "+decision.route()+" | "+decision.reason()));
+        if(!decision.realized().isBlank())
+            p.sendSystemMessage(Component.literal("[WTY MEANING] Variante disponível: "+decision.realized()));
+        return 1;
     }
 
     private static int synthesisPaused(ServerPlayer p) {
