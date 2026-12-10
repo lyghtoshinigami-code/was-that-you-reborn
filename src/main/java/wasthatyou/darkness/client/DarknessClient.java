@@ -1,0 +1,85 @@
+package wasthatyou.darkness.client;
+
+import java.nio.file.Files;
+import java.util.Properties;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.world.level.Level;
+import wasthatyou.darkness.DarknessPayload;
+import wasthatyou.darkness.DarknessRules;
+
+public final class DarknessClient implements ClientModInitializer {
+    private static boolean active;
+    private static int exposure;
+    private static double shownExposure;
+    private static String visualMode = "full";
+
+    @Override public void onInitializeClient() {
+        loadOptions();
+        ClientPlayNetworking.registerGlobalReceiver(DarknessPayload.TYPE, (payload, context) -> {
+            active = payload.active();
+            exposure = Math.max(0, Math.min(DarknessRules.FATAL_TICKS, payload.exposure()));
+            if (!active) shownExposure = 0;
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            active = false; exposure = 0; shownExposure = 0;
+        });
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (!inActiveWorld()) { shownExposure = 0; return; }
+            shownExposure += (exposure - shownExposure) * 0.25;
+        });
+        HudRenderCallback.EVENT.register((graphics, deltaTracker) -> renderWarning(graphics));
+    }
+
+    private static void loadOptions() {
+        var file = FabricLoader.getInstance().getConfigDir().resolve("wty-darkness-client.properties");
+        try {
+            Files.createDirectories(file.getParent());
+            if (!Files.exists(file)) Files.writeString(file,
+                    "# Visual accessibility: full, reduced or off\nvisualMode=full\n");
+            var properties = new Properties();
+            try (var reader = Files.newBufferedReader(file)) { properties.load(reader); }
+            String mode = properties.getProperty("visualMode", "full").strip();
+            if (mode.equals("full") || mode.equals("reduced") || mode.equals("off")) visualMode = mode;
+        } catch (Exception ex) {
+            System.err.println("[WTY DARKNESS] Could not read visual config: " + ex.getMessage());
+        }
+    }
+
+    private static boolean inActiveWorld() {
+        var client = Minecraft.getInstance();
+        return active && client.player != null && client.level != null &&
+                client.level.dimension().equals(Level.OVERWORLD);
+    }
+
+    public static double lightingStrength() {
+        if (!inActiveWorld()) return 0.0;
+        return switch (visualMode) { case "off" -> 0.0; case "reduced" -> 0.65; default -> 1.0; };
+    }
+
+    private static void renderWarning(GuiGraphics g) {
+        if (!inActiveWorld() || visualMode.equals("off") || shownExposure < 2) return;
+        double severity = DarknessRules.warning((int)shownExposure);
+        if (visualMode.equals("reduced")) severity *= 0.35;
+        int w = g.guiWidth(), h = g.guiHeight();
+        int depth = Math.min(w, h) / 5;
+        if (depth < 1) return;
+        // Non-flashing edge shading; the central world and HUD remain readable.
+        for (int i = 0; i < 24; i++) {
+            int outer = depth * i / 24, inner = depth * (i + 1) / 24;
+            if (inner <= outer) continue;
+            double falloff = 1.0 - i / 24.0;
+            int alpha = (int)(190 * severity * falloff * falloff);
+            int color = alpha << 24;
+            g.fill(outer, outer, w - outer, inner, color);
+            g.fill(outer, h - inner, w - outer, h - outer, color);
+            g.fill(outer, inner, inner, h - inner, color);
+            g.fill(w - inner, inner, w - outer, h - inner, color);
+        }
+    }
+}
