@@ -53,12 +53,29 @@ public final class VoiceRuntime {
                 .then(Commands.literal("memory")
                     .then(Commands.literal("words").executes(ctx -> LanguageAcquisition.status(ctx.getSource().getPlayerOrException(),true)))
                     .then(Commands.literal("forget").executes(ctx -> LanguageAcquisition.disable(ctx.getSource().getPlayerOrException(),true)))
-                    .then(Commands.literal("archive").executes(ctx -> VoiceEcho.importantStatus(ctx.getSource().getPlayerOrException()))))
+                    .then(Commands.literal("archive").executes(ctx -> importantArchive(ctx.getSource().getPlayerOrException()))))
                 .then(Commands.literal("ambient")
                     .then(Commands.literal("text").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),1)))
                     .then(Commands.literal("original").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),2)))
                     .then(Commands.literal("off").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),0))))
                 .then(VoiceConsent.commands())));
+    }
+
+    private static int importantArchive(ServerPlayer p) {
+        if(!VoiceConsent.privateOwner(p))return 0;
+        if(!VoiceConsent.echoAllowed(p))return 0;
+        var groups=LanguageMemory.get(p).lexicon.importantVocabulary();
+        p.sendSystemMessage(Component.literal("[WTY MEMÓRIA] Vocabulário importante persistente (texto)"));
+        for(var section:ImportantVocabulary.Section.values()) {
+            var entries=groups.getOrDefault(section,java.util.List.of());
+            String words=entries.stream().map(e->e.expression()+" ("+e.count()+")")
+                    .collect(java.util.stream.Collectors.joining(", "));
+            p.sendSystemMessage(Component.literal("[WTY MEMÓRIA] "+section.label+" | "
+                    +entries.size()+"/"+ImportantVocabulary.PER_SECTION
+                    +(words.isBlank()?"":" | "+words)));
+        }
+        if(VoiceConsent.importantAllowed(p))VoiceEcho.importantStatus(p);
+        return 1;
     }
 
     private static int help(ServerPlayer p) {

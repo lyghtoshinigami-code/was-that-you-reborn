@@ -35,8 +35,18 @@ final class LanguageLexicon {
         return changed;
     }
     private void discard(String expression){entries.remove(expression);meanings.remove(expression);lastObserved.remove(expression);}
+    Map<ImportantVocabulary.Section,List<Entry>> importantVocabulary(){
+        return ImportantVocabulary.select(entries.values(),this::lastObserved);
+    }
+    private Set<String> protectedVocabulary(){
+        var result=new HashSet<String>();
+        importantVocabulary().values().forEach(list->list.forEach(e->result.add(e.expression())));
+        return result;
+    }
     private void expire(){
+        var protectedWords=protectedVocabulary();
         entries.values().stream().filter(e->observations-lastObserved(e.expression())>=STALE_OBSERVATIONS)
+                .filter(e->!protectedWords.contains(e.expression()))
                 .map(Entry::expression).toList().forEach(this::discard);
     }
     enum Purpose { CALL, INVITE, SURPRISE, QUESTION, WAIT, DISCOVERY, GREETING, FAREWELL, AGREEMENT, REFUSAL, WARNING, DESCRIPTION, OBJECT, ACTION, OTHER }
@@ -158,7 +168,9 @@ final class LanguageLexicon {
         int overflow = entries.size() - LIMIT;
         if (overflow <= 0) return;
         // Rank only once, and keep the entries from this utterance together.
+        var protectedWords=protectedVocabulary();
         entries.values().stream().filter(e -> lastObserved(e.expression()) != observations)
+                .filter(e -> !protectedWords.contains(e.expression()))
                 .sorted(Comparator.comparingDouble(this::retention)
                         .thenComparingLong(e -> lastObserved(e.expression()))
                         .thenComparing(Entry::expression))
