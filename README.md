@@ -4,7 +4,7 @@
 
 Independent voice-only foundation for Minecraft 1.21.1 Fabric. The private original project remains unchanged. Voice sources and tests were ported from original commit `6f4d5292c9ffa3714139cd9d48f122fd91626e0a`, preserving consent, temporary in-memory recordings, local PT-BR recognition, vocabulary, fragment assembly, spatial playback and local eSpeak synthesis.
 
-No PRIME, COMMANDMENTS, DREAD, entity, events, combat, residences, world edits or autonomous Qwen behavioral decisions. The voice runtime is command-driven only; it has no spontaneous speech or echo scheduler. No claim of physical presence or autonomous conversation. Qwen3.5 2B is connected only to semantic study of authorized short expressions. Model-driven speech generation and dialogue are not connected yet.
+No PRIME, COMMANDMENTS, DREAD, entity, events, combat, residences, world edits or autonomous Qwen behavioral decisions. Manual voice tests, local Qwen semantic study, bounded three-turn text dialogue and optional native ambient monologues are experimental. No physical entity or general autonomous planner. Ambient expression is off until explicitly selected and never uses another person's recordings. The original fictional synthesized voice and clearly labeled self-echo diagnostics remain separate.
 
 ### Local setup (Windows)
 
@@ -19,7 +19,7 @@ py -m venv voice-engine/.venv
 
 Install eSpeak NG locally and make `espeak-ng` available on PATH. Faster Whisper may need to download its configured model once. The original Python workers use local inference thereafter. Use a fresh world; do not load both mods together because their mod ID remains the same.
 
-Enter a private survival world, connect Simple Voice Chat and use the clickable consent choices. Declining does not record voice. Consent to fragment assembly is separate. The manual voice engine is enabled at startup, but remains silent until a playback command is issued. Authorized recording and learning may continue in the background. No raw recordings are migrated from the old project.
+Enter a private survival world, connect Simple Voice Chat and use the clickable consent choices. Declining does not record voice. Consent to fragment assembly is separate. The manual voice engine is enabled at startup. Ambient speech is off until the world owner explicitly enables a separate mode; the preference is saved in that world. Authorized recording and learning may continue in the background. No raw recordings are migrated from the old project.
 
 ### Recognition model comparison
 
@@ -37,6 +37,26 @@ The default remains `base`; the property selects `small` only for that developme
 Install/update Ollama and download `qwen3.5:2b` using `ollama pull qwen3.5:2b`. Confirm the new model works before optionally removing the old one using `ollama rm qwen3:1.7b`. Removing that model also affects any older project that still requires it.
 
 The Reborn uses the new model exclusively through the loopback Ollama endpoint, with structured semantic output, a 2048-token context, thinking disabled, and a shared inference admission budget. Study runs when recognition has been idle and enough observations exist; it does not play audio. `/wtylanguage study` requests a study when eligible; `/wtylanguage status` shows the model and study counters. If Ollama is unavailable, recognition and rule-based vocabulary still work; model hypotheses are not treated as proven meanings. No external model fallback.
+
+### Natural speech and voice acceptance tests
+
+For the experimental Parakeet installation already configured locally:
+
+```powershell
+.\gradlew.bat test
+.\voice-engine\.venv\Scripts\python.exe -m unittest discover -s voice-engine -p "test_*.py" -v
+.\gradlew.bat runClient -PwtyRecognizer=parakeet
+```
+
+Speak ordinary Portuguese during gameplay. No deliberate isolated-word drill is required for text learning or whole-recording replay. Test the independent stages:
+- `/wtylanguage status`: check recognized observations and dictionary coverage.
+- `/wtyecho status`: check accepted recordings and recognized recordings separately from audio words.
+- `/wtyecho recognized`: explicitly replay a recognized recording of your own voice, unchanged in wording and labeled as an echo.
+- `/wtyvoice express preview`: native sentence generation without audio.
+- `/wtytalk test`: up to three spoken-input/text-output dialogue turns with limited topic memory.
+- `/wtyvoice ambient text`: opt-in ambient text monologues; `/wtyvoice ambient original` uses the fictional synthesized voice instead. `/wtyvoice ambient off` disables them.
+
+The existing private fragment test remains limited to supported, naturally separated words; token timestamps do not prove continuous-speech word boundaries. Full voice cloning, arbitrary new utterances in real people's voices and third-party impersonation are not part of this implementation. Do not report those as working based on text-recognition metrics. Whole recordings and replay metadata are cleared on disconnect or consent revocation; no raw audio files or new external services are required.
 
 ### Smoke tests
 

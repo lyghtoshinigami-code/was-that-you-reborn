@@ -64,6 +64,7 @@ public final class VoiceEcho {
                         .then(Commands.literal("on").executes(c -> enable(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("record").executes(c -> enable(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("test").executes(c -> test(c.getSource().getPlayerOrException())))
+                        .then(Commands.literal("recognized").executes(c -> testRecognized(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("compose")
                                 .then(Commands.literal("test").executes(c -> testComposition(c.getSource().getPlayerOrException()))))
                         .then(importantCommands())
@@ -341,6 +342,20 @@ public final class VoiceEcho {
         private short[] previous;
         private final IdentityHashMap<short[], LanguageLexicon.Purpose> tags = new IdentityHashMap<>();
         private final IdentityHashMap<short[], String> expressions = new IdentityHashMap<>();
+        // Recognition metadata for whole-clip diagnostics only; no transcript or new PCM.
+        private final Set<short[]> recognizedClips = Collections.newSetFromMap(new IdentityHashMap<>());
+        void markRecognized(short[] pcm) {
+            if (clips.contains(pcm)) recognizedClips.add(pcm);
+        }
+        int recognizedCount() { return recognizedClips.size(); }
+        short[] newestRecognized() {
+            var it = clips.descendingIterator();
+            while (it.hasNext()) {
+                var clip = it.next();
+                if (recognizedClips.contains(clip)) return clip;
+            }
+            return null;
+        }
         private final GameVoiceWords.Index fragments = new GameVoiceWords.Index();
         private final Deque<String> recentExpressions = new ArrayDeque<>();
         final ImportantSpeech important=new ImportantSpeech();
@@ -348,7 +363,7 @@ public final class VoiceEcho {
         private boolean retains(short[] pcm){return clips.contains(pcm)||important.contains(pcm);}
         private void forgetUnretained(short[] pcm){
             if(retains(pcm))return;
-            tags.remove(pcm);expressions.remove(pcm);fragments.remove(pcm);
+            tags.remove(pcm);expressions.remove(pcm);fragments.remove(pcm);recognizedClips.remove(pcm);
             if(previous==pcm)previous=null;
         }
         void advance(long now){clock=now;important.expire(now).forEach(this::forgetUnretained);}
@@ -368,6 +383,7 @@ public final class VoiceEcho {
             while (samples + pcm.length > capacity && !clips.isEmpty()) {
                 var oldest = clips.removeFirst();
                 samples -= oldest.length;
+                recognizedClips.remove(oldest);
                 forgetUnretained(oldest);
             }
             clips.addLast(pcm); samples += pcm.length;
@@ -424,7 +440,7 @@ public final class VoiceEcho {
         int tagFragments(short[] pcm,List<GameVoiceWords.Span> spans) {
             return clips.contains(pcm) ? fragments.add(pcm, spans) : 0;
         }
-        void clearTags() { clearImportant(); tags.clear(); expressions.clear(); fragments.clear(); recentExpressions.clear(); }
+        void clearTags() { clearImportant(); tags.clear(); expressions.clear(); fragments.clear(); recentExpressions.clear(); recognizedClips.clear(); }
         void clear() { clips.clear(); clearTags(); previous = null; samples = 0; clock=0; }
     }
     private static synchronized void accept(MinecraftServer server, UUID id, long generation, short[] pcm,long capturedAt,int invalidCount) {
@@ -442,6 +458,7 @@ public final class VoiceEcho {
     }
     private static synchronized void tagClip(UUID id,long generation,short[] pcm,LanguageLexicon.Purpose purpose,String expression,List<GameVoiceWords.Span> spans) {
         if (generation != epoch || !id.equals(owner)) return;
+        repertoire.markRecognized(pcm);
         repertoire.tag(pcm, purpose);
         repertoire.tagExpression(pcm, expression);
         int indexed = repertoire.tagFragments(pcm, spans);
@@ -733,6 +750,28 @@ public final class VoiceEcho {
         tell(p, result ? "Eco de teste." : "Áudio ocupado ou indisponível.");
         return result ? 1 : 0;
     }
+    /** Replay one unchanged, recognized recording as a clearly identified self-echo. */
+    private static synchronized int testRecognized(ServerPlayer p) {
+        if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.echoAllowed(p)
+                || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {
+            tell(p,"Requer escuta e aprendizado autorizados no mundo solo privado."); return 0;
+        }
+        if (VoicePlayback.isPlaying(p.getUUID()) || FirstWords.busy()) {
+            tell(p,"Voz ocupada."); return 0;
+        }
+        var pcm = repertoire.newestRecognized();
+        if (pcm == null) {
+            tell(p,"Nenhuma gravação reconhecida nesta sessão. Fale normalmente pelo Voice Chat."); return 0;
+        }
+        var origin = VoiceRuntime.source(p);
+        if (origin == null) { tell(p,"Origem de áudio indisponível."); return 0; }
+        tell(p,"[ECO IDENTIFICADO] Reprodução integral da sua própria gravação, sem frase nova.");
+        if (!VoicePlayback.play(p,origin,preparePlayback(pcm),VoicePlayback.Scope.LEARNED_ECHO,null)) return 0;
+        if (capture != null) { capture.packets().clear(); capture = null; }
+        recordUse(p,pcm); played++; suppressUntil=System.nanoTime()+1_000_000_000L;
+        System.out.println("[WTY ECHO] RECOGNIZED_REPLAY | samples=" + pcm.length + " | retained=" + repertoire.recognizedCount());
+        return 1;
+    }
     private static synchronized int status(ServerPlayer p) {
         long bytes = repertoire.samples() * 2L;
         tell(p, ownerMatches(p) ? "Escuta ON | fase=" + (suspended ? "SUSPENDED" : capture != null ? "CAPTURING" : DECODING.get() ? "FILTERING" : "IDLE")
@@ -740,6 +779,7 @@ public final class VoiceEcho {
                 + "/1200 | PCM=" + bytes / 1024 + " KiB | aceitas=" + accepted
                 + " | descartadas=" + rejected + " | fila=" + pending.size()
                 + " | sobrecarga=" + overloaded + " | quadros inválidos=" + invalidFrames + " | reproduções=" + played
+                + " | gravações reconhecidas=" + repertoire.recognizedCount()
                 + " | palavras de áudio=" + repertoire.fragments.wordCount()
                 + " | importantes="+repertoire.important.size()+" | segundos importantes="+repertoire.important.samples()/STORED_RATE : "Eco OFF.");
         return 1;

@@ -366,8 +366,11 @@ public final class LanguageAcquisition {
                 out = writer; in = reader;
             }
             out.writeInt(sample.length * 2 | (align ? 0x80000000 : 0));
-            for (short value : sample) { out.writeByte(value & 255); out.writeByte((value >>> 8) & 255); }
-            out.flush();
+            // Encode once and write a bounded block instead of thousands of individual writes.
+            var bytes = java.nio.ByteBuffer.allocate(sample.length * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            for (short value : sample) bytes.putShort(value);
+            try { out.write(bytes.array()); out.flush(); }
+            finally { Arrays.fill(bytes.array(),(byte)0); }
             String raw = boundedLine(in);
             var response = JsonParser.parseString(raw).getAsJsonObject();
             if (!response.get("ok").getAsBoolean()) throw new IOException("recognizer unavailable");
@@ -419,8 +422,9 @@ public final class LanguageAcquisition {
                 if (purpose != null && !parakeet()) {
                     String expression = LanguageLexicon.normalize(result).replaceAll("[^\\p{L} ]"," ").replaceAll("\\s+"," ").strip();
                     tag.accept(purpose, LanguageLexicon.eligible(expression) ? expression : "", authorizedSpans);
-                } else if (purpose != null && parakeet() && authorizedSpans.size() == 1) {
-                    // Fixed private diagnostics only. Do not tag full phrases or semantic replay.
+                } else if (purpose != null && parakeet()) {
+                    // Mark a recognized whole clip for explicit self-echo diagnostics,
+                    // without attaching a transcript or enabling semantic replay.
                     tag.accept(LanguageLexicon.Purpose.OTHER,"",authorizedSpans);
                 }
             }); }

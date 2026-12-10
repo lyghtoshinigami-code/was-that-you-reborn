@@ -244,8 +244,8 @@ public final class VoicePlayback {
         if (!target.isAlive() || target.isSpectator()) return false;
         return switch (scope) {
             case SYNTHETIC -> true;
-            case ECHO -> VoiceConsent.privateOwner(target);
-            case LEARNED_ECHO -> LanguageAcquisition.learningEnabled(target);
+            case ECHO -> VoiceConsent.echoAllowed(target);
+            case LEARNED_ECHO -> VoiceConsent.echoAllowed(target) && LanguageAcquisition.learningEnabled(target);
             case COMPOSITION -> LanguageAcquisition.learningEnabled(target) && VoiceConsent.fragmentsAllowed(target);
         };
     }

@@ -43,6 +43,8 @@ final class AmbientExpression {
         if (server.isDedicatedServer() || server.isPublished() || server.getPlayerList().getPlayerCount()!=1) {
             reset(); return;
         }
+        // No per-tick dictionary, context, or saved-data lookup.
+        if (server.overworld().getGameTime() % 20 != 0) return;
         var p = server.getPlayerList().getPlayers().getFirst();
         int currentMode = VoiceConsent.ambientMode(p);
         if (currentMode == 0 || !LanguageAcquisition.conversationEnabled(p) || !FirstWords.enabled()) {
