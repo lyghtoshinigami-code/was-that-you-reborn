@@ -829,6 +829,10 @@ public final class VoiceEcho {
         return 1;
     }
     static synchronized int testRecognized(ServerPlayer p) {
+        return testRecognized(p,null);
+    }
+    /** Explicit self-echo test, never an autonomous invitation or third-party playback. */
+    static synchronized int testRecognized(ServerPlayer p,VoiceRoles.EchoCategory category) {
         if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.echoAllowed(p)
                 || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {
             tell(p,"Requer escuta e aprendizado autorizados no mundo solo privado."); return 0;
@@ -836,13 +840,15 @@ public final class VoiceEcho {
         if (VoicePlayback.isPlaying(p.getUUID()) || FirstWords.busy()) {
             tell(p,"Voz ocupada."); return 0;
         }
-        var pcm = repertoire.newestRecognized();
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        var pcm = category==null ? repertoire.newestRecognized()
+                : repertoire.chooseContextual(category.purposes,p.getRandom().nextInt());
         if (pcm == null) {
-            tell(p,"Nenhuma gravação reconhecida nesta sessão. Fale normalmente pelo Voice Chat."); return 0;
+            tell(p,category==null?"Nenhuma gravação reconhecida nesta sessão. Fale normalmente pelo Voice Chat.":"Nenhuma gravação nova disponível nesta categoria."); return 0;
         }
         var origin = VoiceRuntime.source(p);
         if (origin == null) origin=p.getEyePosition();
-        tell(p,"[ECO IDENTIFICADO] Reprodução integral da sua própria gravação, sem frase nova.");
+        tell(p,"[ECO IDENTIFICADO] Reprodução integral da sua própria gravação, sem frase nova."+(category==null?"":" Categoria: "+category.name()));
         if (!VoicePlayback.play(p,origin,preparePlayback(pcm),VoicePlayback.Scope.LEARNED_ECHO,null)) return 0;
         if (capture != null) { capture.packets().clear(); capture = null; }
         recordUse(p,pcm); played++; suppressUntil=System.nanoTime()+1_000_000_000L;
