@@ -13,13 +13,19 @@ public final class TerrorCues {
     }
     private static double smooth(double x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
     public static double worldGain(double exposure) {
-        return 1-0.96*smooth((exposure-80)/820);
+        double progress=Math.max(0,Math.min(1,exposure/DarknessRules.FATAL_TICKS));
+        return 0.01+0.99*Math.pow(1-progress,2.25);
     }
     public static double tremor(double exposure) { return smooth((exposure-100)/850); }
     public static int heartbeatInterval(int exposure) {
-        return (int)Math.round(26-14*smooth((exposure-480)/700.0));
+        double progress=Math.max(0,Math.min(1,(exposure-160)/1040.0));
+        return (int)Math.round(30-21*progress);
     }
-    public static boolean heartbeat(int exposure) { return exposure>=480 && exposure<DarknessRules.FATAL_TICKS; }
+    public static boolean heartbeat(int exposure) { return exposure>=160 && exposure<DarknessRules.FATAL_TICKS; }
+    public static double tensionGain(double exposure) {
+        if(exposure<200 || exposure>=DarknessRules.FATAL_TICKS)return 0;
+        return 0.035+0.23*smooth((exposure-200)/1000);
+    }
     public static double sway(double time) {
         return 0.66*Math.sin(time*0.72)+0.34*Math.sin(time*1.39);
     }
