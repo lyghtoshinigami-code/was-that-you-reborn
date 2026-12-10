@@ -1,0 +1,30 @@
+name: Phase 2 validation
+on:
+  push:
+    branches: [the-voice-phase-2-stabilization]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  python-metrics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s voice-engine -p test_benchmark_asr.py -v
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: bash gradlew --no-daemon clean test build
