@@ -119,7 +119,9 @@ public final class LanguageAcquisition {
         var p = server.getPlayerList().getPlayer(owner);
         if (p != null && usable(p) && System.nanoTime()>=nextStudy) {
             // Alternate contextual and existing lexical studies under the same admission gate.
-            if(!preferLexicalAfterContextFailure && (studies%2==0 || LanguageMemory.get(p).lexicon.nextStudy().isEmpty()) && studyContext(p))return;
+            boolean lexicalAvailable=LanguageMemory.get(p).lexicon.nextStudy().isPresent();
+            boolean contextFirst=!preferLexicalAfterContextFailure && studies%2==0;
+            if((contextFirst || !lexicalAvailable) && studyContext(p))return;
             preferLexicalAfterContextFailure=false;
             study(p,LocalLanguageModel::submit);
         }
@@ -184,6 +186,10 @@ public final class LanguageAcquisition {
     }
     static synchronized long sessionGeneration(){return epoch;}
     static synchronized boolean learningEnabled(ServerPlayer p) { return ownerMatches(p) && usable(p); }
+    static synchronized boolean idleForTextTest(ServerPlayer p) {
+        return learningEnabled(p) && !recognizerBusy() && !studying && !FirstWords.busy() && listeningToken==0
+                && (lastAudioOffer==0 || System.nanoTime()-lastAudioOffer>=TimeUnit.SECONDS.toNanos(8));
+    }
     static synchronized boolean idleForSpeech(ServerPlayer p) {
         return learningEnabled(p) && !recognizerBusy() && !studying && listeningToken == 0
                 && lastAudioOffer != 0 && System.nanoTime() - lastAudioOffer >= TimeUnit.SECONDS.toNanos(12);

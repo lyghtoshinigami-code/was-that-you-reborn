@@ -12,6 +12,7 @@ import net.minecraft.world.phys.Vec3;
 /** Voice diagnostics and opt-in fictional ambient expression. No body or world mutations. */
 public final class VoiceRuntime {
     private static boolean initialized;
+    private static final java.util.concurrent.atomic.AtomicLong composeGeneration=new java.util.concurrent.atomic.AtomicLong();
     private VoiceRuntime() {}
 
     public static void initialize() {
@@ -38,16 +39,21 @@ public final class VoiceRuntime {
                 }))
                 .then(Commands.literal("test")
                     .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND))
+                    .then(Commands.literal("copy").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
+                    .then(Commands.literal("signal").executes(ctx -> VoiceEcho.testSignal(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("echo").executes(ctx -> VoiceEcho.testRecognized(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("dialogue").executes(ctx -> LanguageAcquisition.startDialogueTest(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
                     .then(Commands.literal("meaning").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                         .executes(ctx -> meaning(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
+                    .then(Commands.literal("compose").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                        .executes(ctx -> generate(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
                     .then(Commands.literal("generate").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                         .executes(ctx -> generate(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
                     .then(Commands.literal("original").executes(ctx -> synthesisPaused(ctx.getSource().getPlayerOrException()))))
                 .then(Commands.literal("cancel").executes(ctx -> {
                     var p=ctx.getSource().getPlayerOrException();
+                    composeGeneration.incrementAndGet();
                     LanguageAcquisition.cancelDialogueTest(p);
                     VoicePlayback.stopAll();
                     FirstWords.clearLanguageContext();
@@ -108,23 +114,27 @@ public final class VoiceRuntime {
     }
 
     private static int help(ServerPlayer p) {
-        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [echo/dialogue/preview/original/meaning/generate] | /wty cancel"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/echo/signal/dialogue/preview/original/meaning/generate/compose] | /wty cancel"));
         p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
 
     private static int fragmentExpression(ServerPlayer player, NativeGrammar.Intent intent) {
         if (!VoiceConsent.privateOwner(player)) return 0;
-        boolean underground = !player.serverLevel().canSeeSky(player.blockPosition())
-                && player.getY() < player.serverLevel().getSeaLevel();
-        if(!VoiceConsent.fragmentsAllowed(player) || !LanguageAcquisition.conversationEnabled(player)
-                || !FirstWords.enabled() || FirstWords.busy() || VoicePlayback.isPlaying(player.getUUID())) {
-            player.sendSystemMessage(Component.literal("[WTY] Teste indisponível: confira autorizações e reprodução."));
+        if(!VoiceConsent.fragmentsAllowed(player) || !LanguageAcquisition.learningEnabled(player)) {
+            player.sendSystemMessage(Component.literal("[WTY COPY] Montagem e aprendizado precisam estar autorizados."));
             return 0;
         }
-        int result=VoiceCopy.test(player,source(player),intent,underground);
+        if(!FirstWords.enabled() || FirstWords.busy() || VoicePlayback.isPlaying(player.getUUID())) {
+            player.sendSystemMessage(Component.literal("[WTY COPY] Voz desligada ou reprodução ocupada."));
+            return 0;
+        }
+        // A manual acoustic diagnostic is not a conversation or a spatial horror event.
+        boolean underground = !player.serverLevel().canSeeSky(player.blockPosition())
+                && player.getY() < player.serverLevel().getSeaLevel();
+        int result=VoiceCopy.test(player,player.getEyePosition(),intent,underground);
         if(result<0) {
-            player.sendSystemMessage(Component.literal("[WTY] Sem expressão disponível. Síntese suspensa; nenhum eco automático."));
+            player.sendSystemMessage(Component.literal("[WTY COPY] Sem montagem válida. /wty test signal testa apenas a saída de áudio."));
             return 0;
         }
         return result;
@@ -157,17 +167,31 @@ public final class VoiceRuntime {
 
     private static int generate(ServerPlayer p,String phrase){
         if(!VoiceConsent.privateOwner(p)||!LanguageAcquisition.learningEnabled(p))return 0;
-        var frame=VoiceMind.analyze(phrase,LanguageMemory.get(p).lexicon,null);
-        if(!frame.valid())return 0;
+        if(!LanguageAcquisition.idleForTextTest(p)){
+            p.sendSystemMessage(Component.literal("[WTY COMPOSE] Reconhecimento ou estudo ocupado."));
+            return 0;
+        }
+        var snapshot=DynamicLanguageComposer.prepare(phrase,LanguageMemory.get(p).lexicon,null);
+        if(!snapshot.frame().valid())return 0;
         long generation=LanguageAcquisition.sessionGeneration();
         var server=p.getServer();var id=p.getUUID();
-        GeneralizedExpression.generate(frame).whenComplete((proposal,error)->server.execute(()->{
+        long request=composeGeneration.incrementAndGet();
+        DynamicLanguageComposer.compose(snapshot,()->generation==LanguageAcquisition.sessionGeneration()
+                && request==composeGeneration.get())
+                .whenComplete((result,error)->server.execute(()->{
             var current=server.getPlayerList().getPlayer(id);
-            if(current!=p||generation!=LanguageAcquisition.sessionGeneration()
+            if(current!=p||generation!=LanguageAcquisition.sessionGeneration()||request!=composeGeneration.get()
                     ||!VoiceConsent.privateOwner(p)||!LanguageAcquisition.learningEnabled(p))return;
-            p.sendSystemMessage(Component.literal(error!=null||proposal==null?
-                    "[WTY GENERATE] Modelo ocupado, indisponível ou proposta rejeitada.":
-                    "[WTY GENERATE | TEXTO EXPERIMENTAL] "+proposal.phrase()));
+            if(error!=null||result==null){
+                p.sendSystemMessage(Component.literal("[WTY COMPOSE] Falha no diagnóstico textual."));
+                return;
+            }
+            if(result.route()==DynamicLanguageComposer.Route.CANCELLED)return;
+            p.sendSystemMessage(Component.literal("[WTY COMPOSE | TEXTO] "+result.route()
+                    +" | tentativas="+result.attempts()+" | vocabulário contextual="+snapshot.vocabularySize()
+                    +" | motivo="+result.reason()));
+            if(!result.text().isBlank())p.sendSystemMessage(Component.literal("[WTY COMPOSE] "+result.text()));
+            p.sendSystemMessage(Component.literal("[WTY COMPOSE] Nenhum áudio reproduzido; /wty test copy é um diagnóstico separado."));
         }));
         return 1;
     }

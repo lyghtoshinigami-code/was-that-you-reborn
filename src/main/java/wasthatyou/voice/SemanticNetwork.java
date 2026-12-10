@@ -47,7 +47,7 @@ final class SemanticNetwork {
         related.entrySet().stream().sorted(Map.Entry.<String,Integer>comparingByValue().reversed()
                 .thenComparing(Map.Entry::getKey)).limit(8)
                 .forEach(e->links.add(new Link(e.getKey(),Relation.CO_OCCURRENCE,e.getValue())));
-        boolean due=entry!=null && learned!=null && entry.count()-learned.observations()>=(learned.meaningUsable()?4:2);
+        boolean due=lex.contextual.reviewDue(lex,key) || (entry!=null && learned!=null && entry.count()-learned.observations()>=(learned.meaningUsable()?4:2));
         return new Concept(key,state,List.copyOf(links),due);
     }
     record Assessment(int known,int observed,int uncertain,int unknown,boolean ambiguous,boolean reviewDue) {}
@@ -70,7 +70,7 @@ final class SemanticNetwork {
             else if(hypothesis!=null)uncertain++;
             else if(entry!=null)observed++;
             else unknown++;
-            if(entry!=null&&hypothesis!=null&&entry.count()-hypothesis.observations()>=(hypothesis.meaningUsable()?4:2))due=true;
+            if(lex.contextual.reviewDue(lex,token)||(entry!=null&&hypothesis!=null&&entry.count()-hypothesis.observations()>=(hypothesis.meaningUsable()?4:2)))due=true;
         }
         boolean ambiguous=VoiceMind.tokens(text).stream().anyMatch(token->
                 lex.contextual.resolve(token,text).status()==ContextualKnowledge.Status.AMBIGUOUS);

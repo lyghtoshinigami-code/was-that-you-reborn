@@ -49,6 +49,8 @@ class LearningHowToLearnTest {
         assertEquals(ContextualKnowledge.Status.AMBIGUOUS,lex.contextual.resolve("xirul","xirul").status());
         assertEquals(ContextualKnowledge.Status.AMBIGUOUS,lex.contextual.resolve("xirul","xirul caverna rio").status());
         assertEquals(VoiceMind.Sense.CONTEXTUAL,VoiceMind.analyze("xirul caverna",lex,null).sense());
+        assertEquals("pedra",VoiceMind.analyze("xirul caverna",lex,null).topic().lemma());
+        assertNotEquals(ContextualKnowledge.Status.ESTABLISHED,lex.contextual.resolve("xirul","xirul não caverna").status());
         assertTrue(SemanticNetwork.assess(lex,"xirul",VoiceMind.analyze("xirul",lex,null)).ambiguous());
         assertEquals(VoiceMind.Sense.OPINION,VoiceMind.analyze("acho que tem ferro",lex,null).sense());
         assertEquals(VoiceMind.Sense.FIND,VoiceMind.analyze("achei ferro",lex,null).sense());
@@ -75,6 +77,21 @@ class LearningHowToLearnTest {
         assertTrue(lex.contextual.apply(lex,new ContextualKnowledge.Candidate(other,2,null),new SemanticStudy.Answer("água",p)));
         assertEquals(ContextualKnowledge.Status.ESTABLISHED,lex.contextual.resolve("xirul",key.example()).status());
         assertEquals(2,lex.contextual.forWord("xirul").size());
+    }
+    @Test void uncertaintyAndContextReviewsAreNotConfidentFacts() {
+        var lex=new LanguageLexicon();
+        var key=new ContextualKnowledge.Key("xirul","xirul na caverna");
+        for(int i=0;i<2;i++)lex.observe(key.example(),LanguageLexicon.Context.UNDERGROUND);
+        var p=LanguageLexicon.Purpose.OBJECT;
+        assertTrue(lex.contextual.apply(lex,new ContextualKnowledge.Candidate(key,2,null),new SemanticStudy.Answer("pedra",p)));
+        for(int i=0;i<2;i++)lex.observe(key.example(),LanguageLexicon.Context.UNDERGROUND);
+        assertTrue(SemanticNetwork.inspect(lex,"xirul").reviewDue());
+        assertTrue(SemanticNetwork.assess(lex,"xirul caverna",VoiceMind.analyze("xirul caverna",lex,null)).reviewDue());
+        assertEquals(NativeDialogue.Certainty.TENTATIVE,VoiceMind.analyze("Não tenho certeza",lex,null).understanding().certainty());
+        var prior=lex.contextual.forWord("xirul").getFirst().hypothesis();
+        assertTrue(lex.contextual.apply(lex,new ContextualKnowledge.Candidate(key,4,prior),new SemanticStudy.Answer("pedra",p)));
+        assertNotEquals(ContextualKnowledge.Status.ESTABLISHED,lex.contextual.resolve("xirul","xirul sem caverna").status());
+        assertFalse(SemanticNetwork.inspect(lex,"xirul").reviewDue());
     }
     @Test void explicitCorrectionChangesSessionTopicWithoutWritingFacts() {
         var lex=new LanguageLexicon();var session=new VoiceMind.Session();

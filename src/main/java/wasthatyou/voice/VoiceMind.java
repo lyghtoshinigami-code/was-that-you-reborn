@@ -25,11 +25,12 @@ final class VoiceMind {
     }
     private static Topic topic(List<String> words, LanguageLexicon lex) {
         Topic found=null;
+        Topic learnedTopic=null;
         String context=String.join(" ",words);
         for (String token:words) {
             String alias=COLLOQUIAL.getOrDefault(token,token);
             var resolved=lex.contextual.resolve(token,context);
-            if(resolved.status()==ContextualKnowledge.Status.AMBIGUOUS)continue;
+            if(resolved.status()==ContextualKnowledge.Status.AMBIGUOUS || resolved.status()==ContextualKnowledge.Status.TENTATIVE)continue;
             var word=NativeDictionary.lookup(alias);
             if(resolved.status()==ContextualKnowledge.Status.ESTABLISHED){
                 // Only a grounded dictionary noun can enter the native topic grammar.
@@ -48,12 +49,14 @@ final class VoiceMind {
             if(word==null || word.part()!=NativeDictionary.Part.NOUN || word.purpose()!=LanguageLexicon.Purpose.OBJECT
                     || word.gender()==NativeDictionary.Gender.NONE) continue;
             String surface=word.lemma();
+            var inflected=NativeDictionary.lookup(alias);
             boolean plural=alias.endsWith("s") && !alias.equals(word.lemma())
-                    && NativeDictionary.lookup(alias)!=null;
+                    && inflected!=null && inflected.lemma().equals(word.lemma());
             if(plural) surface=alias;
             found=new Topic(word.lemma(),surface,word.gender(),plural);
+            if(resolved.status()==ContextualKnowledge.Status.ESTABLISHED)learnedTopic=found;
         }
-        return found;
+        return learnedTopic!=null?learnedTopic:found;
     }
     static Frame analyze(String text, LanguageLexicon lex, Topic previous) {
         if(!LanguageLexicon.validObservation(text))
@@ -69,7 +72,7 @@ final class VoiceMind {
         var raw=NativeDialogue.understand(text,lex);
         boolean question=LanguageLexicon.question(text,normalized);
         boolean opinion=clean.matches(".*\\b(?:acho|achava|acredito|penso) que\\b.*");
-        boolean tentative=opinion || clause.stream().anyMatch(HEDGES::contains) || clean.contains("não sei se");
+        boolean tentative=opinion || clause.stream().anyMatch(HEDGES::contains) || clean.contains("não sei se") || clean.contains("não tenho certeza");
         boolean negative=clause.stream().anyMatch(NEGATIONS::contains);
         var purpose=question?LanguageLexicon.Purpose.QUESTION:lex.purposeFor(clean);
         if(!question && (tentative || (negative && purpose==LanguageLexicon.Purpose.DISCOVERY)))
@@ -79,7 +82,7 @@ final class VoiceMind {
         var certainty=question?NativeDialogue.Certainty.UNKNOWN:tentative?NativeDialogue.Certainty.TENTATIVE:
                 negative?NativeDialogue.Certainty.NEGATED:NativeDialogue.Certainty.ASSERTED;
         Topic target=topic(clause,lex);
-        if(target==null && contrast>=0) target=topic(all.subList(0,contrast),lex);
+        if(target==null && contrast>=0 && contrast+1<all.size() && clause.stream().anyMatch(REFERENCE::contains)) target=topic(all.subList(0,contrast),lex);
         if(target==null && (clause.stream().anyMatch(REFERENCE::contains) || purpose==LanguageLexicon.Purpose.AGREEMENT))
             target=previous;
         Sense sense=opinion?Sense.OPINION:purpose==LanguageLexicon.Purpose.DISCOVERY?Sense.FIND:
@@ -106,23 +109,26 @@ final class VoiceMind {
         var in=frame.understanding();
         Topic t=frame.topic();
         String about=t==null?"": " "+t.about();
-        if(frame.goal()==Goal.GREET)return List.of("Olá.","Oi.","Tudo bem?");
+        if(frame.goal()==Goal.GREET)return List.of("Olá.","Oi.","Olá, tudo bem?");
         if(frame.goal()==Goal.FAREWELL)return List.of("Até mais.","Até logo.","Tchau.");
         if(frame.goal()==Goal.RESPECT_REFUSAL)return List.of("Tudo bem.","Entendi.","Certo.");
         if(frame.goal()==Goal.QUESTION)return t==null?List.of("Ainda não sei responder.","Pode explicar melhor?"):
-                List.of("Ainda não sei"+about+".","Preciso entender melhor"+about+".","Não tenho informação suficiente"+about+".");
+                List.of("Ainda não sei responder"+about+".","Preciso entender melhor "+t.definite()+".","Não tenho informação suficiente"+about+".");
         if(in.certainty()==NativeDialogue.Certainty.TENTATIVE)
             return List.of("Entendi que há dúvida"+about+".","Ainda não tenho certeza"+about+".","Preciso saber mais"+about+".");
         if(in.certainty()==NativeDialogue.Certainty.NEGATED)
-            return List.of("Entendi a negação"+about+".","Entendi o que você negou"+about+".","Não vou tratar isso como confirmação.");
+            return t==null?List.of("Entendi que você negou isso.","Não vou tratar isso como confirmação."):
+                    List.of("Entendi que você negou algo"+about+".","Entendi que não houve confirmação"+about+".");
         if(in.purpose()==LanguageLexicon.Purpose.DISCOVERY && t!=null)
-            return List.of("Você mencionou "+t.definite()+".","Quero saber mais"+about+".","Entendi o que você encontrou.");
+            return List.of("Você mencionou "+t.definite()+".","Entendi seu relato"+about+".","Você falou que encontrou "+t.definite()+".");
         if(frame.goal()==Goal.CLARIFY)
             return t==null?List.of("Ainda não entendi.","Pode explicar melhor?"):List.of("Reconheci o assunto"+about+".","Quero entender melhor"+about+".");
         if(in.purpose()==LanguageLexicon.Purpose.AGREEMENT)
-            return List.of("Certo.","Entendi.","Podemos continuar"+about+".");
-        if(in.purpose()==LanguageLexicon.Purpose.CALL || in.purpose()==LanguageLexicon.Purpose.INVITE)
-            return List.of("Entendi o chamado.","Ouvi você.","Ainda não posso me mover.");
+            return List.of("Certo.","Entendi.","Tudo bem.");
+        if(in.purpose()==LanguageLexicon.Purpose.CALL)
+            return List.of("Entendi o chamado.","Ouvi você me chamar.");
+        if(in.purpose()==LanguageLexicon.Purpose.INVITE)
+            return List.of("Entendi o convite.","Ouvi seu convite.");
         if(in.purpose()==LanguageLexicon.Purpose.WARNING)return List.of("Entendi o aviso.","Certo, vou considerar o aviso.");
         if(in.purpose()==LanguageLexicon.Purpose.WAIT)return List.of("Certo.","Entendi que você pediu para esperar.");
         return t==null?List.of(NativeDialogue.reply(in.purpose()),"Preciso entender melhor."):
@@ -149,6 +155,7 @@ final class VoiceMind {
             // The correction changes only this session's referent, not durable facts.
             var candidates=LanguageGenerator.validated(frame);
             String line=correction?"Entendi a correção: "+topic.definite()+".":ExpressionManager.chooseText(candidates, recent, lex.familiarWords());
+            if(line.isBlank())line="Ainda não consegui entender.";
             if(!line.isBlank()){
                 recent.addLast(line);
                 if(recent.size()>4)recent.removeFirst();

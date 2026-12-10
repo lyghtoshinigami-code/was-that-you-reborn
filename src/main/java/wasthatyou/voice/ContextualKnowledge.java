@@ -7,7 +7,7 @@ import java.util.*;
 /** Context-specific hypotheses backed by observed short lexical entries. No PCM or new transcripts. */
 final class ContextualKnowledge {
     static final int LIMIT=256, PER_WORD=6;
-    private static final Set<String> FUNCTION=Set.of("a","o","as","os","de","da","do","das","dos","e","em","no","na","nos","nas","um","uma","que","se","eu","me","te","ele","ela","por","pra","para","com","é");
+    private static final Set<String> FUNCTION=Set.of("a","o","as","os","de","da","do","das","dos","e","em","no","na","nos","nas","um","uma","que","se","eu","me","te","ele","ela","por","pra","para","com","é","sem","perto","longe","aqui","ali","lá");
     record Key(String word,String example) {}
     record Sense(Key key,SemanticStudy.Hypothesis hypothesis) {}
     record Candidate(Key key,int observations,SemanticStudy.Hypothesis previous) {
@@ -27,13 +27,16 @@ final class ContextualKnowledge {
         var set=new HashSet<>(Arrays.asList(norm(text).split(" ")));
         set.remove(word);set.removeAll(FUNCTION);set.remove("");return set;
     }
+    private static boolean negative(String text){
+        return Arrays.stream(norm(text).split(" ")).anyMatch(Set.of("não","nunca","nem","sem")::contains);
+    }
     private static boolean valid(Key k) {
         return k!=null&&LanguageLexicon.eligible(k.word())&&!k.word().contains(" ")
                 &&!FUNCTION.contains(k.word())&&LanguageLexicon.eligible(k.example())&&k.example().contains(" ")
                 &&Arrays.asList(k.example().split(" ")).contains(k.word())&&!cues(k.example(),k.word()).isEmpty();
     }
     List<Sense> all(){return senses.entrySet().stream().map(e->new Sense(e.getKey(),e.getValue())).toList();}
-    List<Sense> forWord(String word){return all().stream().filter(s->s.key().word().equals(word)).toList();}
+    List<Sense> forWord(String word){return senses.entrySet().stream().filter(e->e.getKey().word().equals(word)).map(e->new Sense(e.getKey(),e.getValue())).toList();}
     int size(){return senses.size();}
     void clear(){senses.clear();}
     void discard(String expression){senses.keySet().removeIf(k->k.word().equals(expression)||k.example().equals(expression));}
@@ -50,6 +53,10 @@ final class ContextualKnowledge {
                 ||h.purpose()==null||h.agreements()<1||h.agreements()>100
                 ||h.revisions()<h.agreements()||h.revisions()>100000)return false;
         senses.put(key,h);return true;
+    }
+    boolean reviewDue(LanguageLexicon lex,String word){
+        return forWord(word).stream().anyMatch(s->
+                count(lex,s.key().example())-s.hypothesis().observations()>=(s.hypothesis().meaningUsable()?4:2));
     }
     Optional<Candidate> next(LanguageLexicon lex) {
         Candidate best=null;long bestScore=Long.MIN_VALUE;
@@ -77,7 +84,7 @@ final class ContextualKnowledge {
                 ||!Objects.equals(senses.get(c.key()),c.previous())
                 ||count(lex,c.key().example())<c.observations()||count(lex,c.key().word())==0
                 ||c.observations()<1||(c.previous()!=null&&c.observations()<=c.previous().observations())
-                ||!SemanticStudy.validGloss(answer.gloss())||(answer.gloss().isBlank()&&answer.purpose()!=LanguageLexicon.Purpose.OTHER))return false;
+                ||answer.purpose()==null||!SemanticStudy.validGloss(answer.gloss())||(answer.gloss().isBlank()&&answer.purpose()!=LanguageLexicon.Purpose.OTHER))return false;
         var old=c.previous();
         boolean agrees=old!=null&&!answer.gloss().isBlank()&&old.purpose()==answer.purpose()&&norm(old.gloss()).equals(norm(answer.gloss()));
         var h=new SemanticStudy.Hypothesis(answer.gloss(),answer.purpose(),c.observations(),
@@ -94,14 +101,16 @@ final class ContextualKnowledge {
             var overlap=new HashSet<>(cues(s.key().example(),word));overlap.retainAll(cue);
             int score=overlap.size();
             if(score==0)continue;
+            // A shared cue is association, not certainty. Negation mismatch cannot establish a meaning.
+            if(negative(context)!=negative(s.key().example()))continue;
             if(score>high){best.clear();high=score;}
             if(score==high)best.add(s);
         }
-        if(best.isEmpty())return new Resolution(options.stream().filter(s->!s.hypothesis().gloss().isBlank()).map(s->norm(s.hypothesis().gloss())).distinct().count()>1?Status.AMBIGUOUS:Status.UNKNOWN,"",LanguageLexicon.Purpose.OTHER);
+        if(best.isEmpty())return new Resolution(options.stream().filter(s->!s.hypothesis().gloss().isBlank()).map(s->s.hypothesis().purpose().name()+":"+norm(s.hypothesis().gloss())).distinct().count()>1?Status.AMBIGUOUS:Status.UNKNOWN,"",LanguageLexicon.Purpose.OTHER);
         var identities=new HashSet<String>();
         for(var s:best)identities.add(s.hypothesis().purpose().name()+":"+norm(s.hypothesis().gloss()));
         if(identities.size()>1)return new Resolution(Status.AMBIGUOUS,"",LanguageLexicon.Purpose.OTHER);
-        var h=best.stream().map(Sense::hypothesis).max(Comparator.comparingDouble(SemanticStudy.Hypothesis::confidence)).orElseThrow();
+        var h=best.stream().map(Sense::hypothesis).max(Comparator.comparing(SemanticStudy.Hypothesis::meaningUsable).thenComparingDouble(SemanticStudy.Hypothesis::confidence)).orElseThrow();
         return new Resolution(h.meaningUsable()?Status.ESTABLISHED:Status.TENTATIVE,h.gloss(),h.purpose());
     }
 }
