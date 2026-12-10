@@ -25,6 +25,7 @@ final class VoiceMind {
     }
     private static Topic topic(List<String> words, LanguageLexicon lex) {
         Topic found=null;
+        Topic learnedTopic=null;
         String context=String.join(" ",words);
         for (String token:words) {
             String alias=COLLOQUIAL.getOrDefault(token,token);
@@ -52,8 +53,9 @@ final class VoiceMind {
                     && NativeDictionary.lookup(alias)!=null;
             if(plural) surface=alias;
             found=new Topic(word.lemma(),surface,word.gender(),plural);
+            if(resolved.status()==ContextualKnowledge.Status.ESTABLISHED)learnedTopic=found;
         }
-        return found;
+        return learnedTopic!=null?learnedTopic:found;
     }
     static Frame analyze(String text, LanguageLexicon lex, Topic previous) {
         if(!LanguageLexicon.validObservation(text))
@@ -149,6 +151,7 @@ final class VoiceMind {
             // The correction changes only this session's referent, not durable facts.
             var candidates=LanguageGenerator.validated(frame);
             String line=correction?"Entendi a correção: "+topic.definite()+".":ExpressionManager.chooseText(candidates, recent, lex.familiarWords());
+            if(line.isBlank())line="Ainda não consegui entender.";
             if(!line.isBlank()){
                 recent.addLast(line);
                 if(recent.size()>4)recent.removeFirst();
