@@ -518,7 +518,7 @@ public final class VoiceEcho {
         if(!eligible)return ExpressionManager.plan(variants,List.of(),familiar,s->false,s->false);
         repertoire.advance(p.getServer().overworld().getGameTime());
         boolean echo=VoiceConsent.echoAllowed(p);
-        boolean copy=VoiceConsent.fragmentsAllowed(p) && !LanguageAcquisition.parakeet();
+        boolean copy=VoiceRoles.casualCopyAllowed() && VoiceConsent.fragmentsAllowed(p) && !LanguageAcquisition.parakeet();
         // Existing composition validator remains authoritative. This preview
         // neither expands its allowlist nor changes the waveform/playback path.
         return ExpressionManager.plan(variants,List.copyOf(repertoire.recentExpressions),familiar,
@@ -541,15 +541,9 @@ public final class VoiceEcho {
     }
     /** Only the authorized owner can hear a fictional, in-game phrase assembled from their own clips. */
     static synchronized boolean tryComposite(ServerPlayer p,Vec3 origin,String phrase) {
-        // Experimental Parakeet fragments are for the labeled fixed-line test only.
-        if (LanguageAcquisition.parakeet()) return false;
-        if (!FirstWords.enabled() || !allowed(p) || suspended || !ownerMatches(p)
-                || !VoiceConsent.fragmentsAllowed(p) || !LanguageAcquisition.learningEnabled(p)
-                || VoicePlayback.isPlaying(p.getUUID()) || origin.distanceToSqr(p.position()) > 24*24
-                || !p.serverLevel().hasChunkAt(BlockPos.containing(origin))) return false;
-        repertoire.advance(p.getServer().overworld().getGameTime());
-        var composed=repertoire.fragments.composeDetailed(phrase,p.getRandom().nextInt());
-        return composed!=null && playComposition(p,origin,phrase,composed.pcm(),composed.sources(),false);
+        // Conversation and ambient expression cannot trigger VoiceCopy.
+        // Recorded montage remains available in the explicit private acoustic test.
+        return VoiceRoles.casualCopyAllowed();
     }
     private static boolean playComposition(ServerPlayer p,Vec3 origin,String phrase,short[] clip,List<short[]> sources,boolean diagnostic) {
         if (clip == null || clip.length == 0 || !VoiceConsent.privateOwner(p)) return false;
@@ -853,6 +847,18 @@ public final class VoiceEcho {
         if (capture != null) { capture.packets().clear(); capture = null; }
         recordUse(p,pcm); played++; suppressUntil=System.nanoTime()+1_000_000_000L;
         System.out.println("[WTY ECHO] RECOGNIZED_REPLAY | samples=" + pcm.length + " | retained=" + repertoire.recognizedCount());
+        return 1;
+    }
+    /** Count recognized whole recordings by existing intent tags. No new audio is stored. */
+    static synchronized int roleStatus(ServerPlayer p){
+        if(!allowed(p)||!ownerMatches(p)||!LanguageAcquisition.learningEnabled(p))return 0;
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        for(var category:VoiceRoles.EchoCategory.values()){
+            long count=repertoire.tags.entrySet().stream()
+                    .filter(e->repertoire.retains(e.getKey())&&category.purposes.contains(e.getValue())).count();
+            tell(p,"[ECHO] "+category.name().toLowerCase(Locale.ROOT)+"="+count);
+        }
+        tell(p,"[COPY] diagnóstico privado de montagem; falas de eventos ainda não habilitadas.");
         return 1;
     }
     static synchronized int status(ServerPlayer p) {
