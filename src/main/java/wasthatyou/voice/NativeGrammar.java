@@ -18,7 +18,7 @@ final class NativeGrammar {
             throw new IllegalArgumentException("unknown noun");
         return (word.gender() == NativeDictionary.Gender.F ? "esta " : "este ") + word.lemma();
     }
-    static String compose(Intent intent,boolean underground,String previous,Set<String> familiar,Random random) {
+    static List<String> candidates(Intent intent,boolean underground) {
         var verbs = switch (intent) {
             case UNDERSTAND -> List.of("entender","compreender","conhecer");
             case EXPLORE -> List.of("explorar","examinar","observar");
@@ -46,11 +46,16 @@ final class NativeGrammar {
                 }
                 for (String phrase : phrases) {
                     String line = Character.toUpperCase(phrase.charAt(0)) + phrase.substring(1) + ".";
-                    if (!LanguageLexicon.normalize(line).equals(LanguageLexicon.normalize(previous)) && !candidates.contains(line))
+                    if (!candidates.contains(line))
                         candidates.add(line);
                 }
             }
         }
+        return List.copyOf(candidates);
+    }
+    static String compose(Intent intent,boolean underground,String previous,Set<String> familiar,Random random) {
+        var candidates = candidates(intent,underground).stream()
+                .filter(line -> !LanguageLexicon.normalize(line).equals(LanguageLexicon.normalize(previous))).toList();
         if (candidates.isEmpty()) return "";
         // Favor learned words without treating unrecognized words as valid grammar.
         var preferred = candidates.stream().filter(s -> Arrays.stream(LanguageLexicon.normalize(s)

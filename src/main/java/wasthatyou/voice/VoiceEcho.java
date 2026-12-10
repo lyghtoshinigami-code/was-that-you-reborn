@@ -549,6 +549,41 @@ public final class VoiceEcho {
         System.out.println("[WTY ECHO] FRAGMENT_COMPOSITION | words="+GameVoiceWords.phrase(phrase).size()+" | played="+played);
         return true;
     }
+    /** Explicit, labeled, owner-only native grammar diagnostic. No synthesized fallback. */
+    static synchronized int nativeExpression(ServerPlayer p, Vec3 origin, NativeGrammar.Intent intent, boolean underground) {
+        if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.fragmentsAllowed(p)
+                || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {
+            tell(p,"Teste de expressão por fragmentos indisponível. Requer mundo solo privado e autorização específica de montagem.");
+            return 0;
+        }
+        if (origin == null || FirstWords.busy() || VoicePlayback.isPlaying(p.getUUID())
+                || origin.distanceToSqr(p.position()) > 24*24
+                || !p.serverLevel().hasChunkAt(BlockPos.containing(origin))) {
+            tell(p,"Origem indisponível ou voz ocupada."); return 0;
+        }
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        var index = repertoire.fragments;
+        var line = index.nativeLine(intent,underground,p.getRandom().nextInt(),repertoire.recordedExpressions());
+        if (line == null) {
+            int coverage = index.nativeCoverage(intent,underground);
+            var missing = index.missingForNative(intent,underground);
+            tell(p,"Sem expressão nova reproduzível. Palavras de áudio=" + index.wordCount()
+                    + " | combinações cobertas=" + coverage
+                    + (missing.isEmpty() ? " | faltam fontes distintas ou variações inéditas." : " | faltam: " + String.join(", ",missing)));
+            System.out.println("[WTY EXPRESSION] FRAGMENT_UNAVAILABLE | intent=" + intent
+                    + " | audio_words=" + index.wordCount() + " | coverage=" + coverage);
+            return 0;
+        }
+        tell(p,"[EFEITO ARTIFICIAL — TESTE PRIVADO] " + line.phrase());
+        if (!playComposition(p,origin,line.phrase(),line.pcm(),line.sources())) {
+            tell(p,"Reprodução indisponível."); return 0;
+        }
+        index.markNativePlayed(line);
+        System.out.println("[WTY EXPRESSION] FRAGMENT_STARTED | intent=" + intent
+                + " | words=" + GameVoiceWords.phrase(line.phrase()).size() + " | sources=" + line.sources().size());
+        return 1;
+    }
+
     /** Manual diagnostic, using the same playback path. No TTS fallback or arbitrary text. */
     private static synchronized int testComposition(ServerPlayer p) {
         if (!allowed(p) || !ownerMatches(p) || suspended || !LanguageAcquisition.learningEnabled(p)) {

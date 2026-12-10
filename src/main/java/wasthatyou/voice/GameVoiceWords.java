@@ -102,6 +102,7 @@ final class GameVoiceWords {
         private final Map<String,Deque<Ref>> words = new HashMap<>();
         // Session-only diagnostic history. Only successfully started tests enter this set.
         private final Set<String> playedTestLines = new HashSet<>();
+        private final Set<String> playedNativeLines = new HashSet<>();
         private final IdentityHashMap<short[],Set<String>> sources = new IdentityHashMap<>();
         int add(short[] clip,List<Span> spans) {
             if (clip == null || spans == null || spans.size()>20) return 0;
@@ -128,7 +129,7 @@ final class GameVoiceWords {
                 if (refs.isEmpty()) words.remove(key);
             }
         }
-        void clear() { words.clear(); sources.clear(); playedTestLines.clear(); }
+        void clear() { words.clear(); sources.clear(); playedTestLines.clear(); playedNativeLines.clear(); }
         int wordCount() { return words.size(); }
 
         // Fixed, harmless NPC test lines. No operator-supplied text or model inference.
@@ -172,6 +173,39 @@ final class GameVoiceWords {
             }
             return List.copyOf(lines);
         }
+        // Only native, finite, benign monologue frames. No arbitrary text, LLM output,
+        // external voice, or multiplayer delivery enters this diagnostic path.
+        private static List<String> nativeLines(NativeGrammar.Intent intent, boolean underground) {
+            return NativeGrammar.candidates(intent,underground).stream()
+                    .map(s -> LanguageLexicon.normalize(s).replace(".",""))
+                    .filter(s -> !GameVoiceWords.phrase(s).isEmpty()).distinct().toList();
+        }
+        TestLine nativeLine(NativeGrammar.Intent intent, boolean underground,
+                            int variation, Set<String> previouslyRecorded) {
+            var candidates = nativeLines(intent,underground);
+            for (int i=0; i<candidates.size(); i++) {
+                String line = candidates.get(Math.floorMod(variation+i,candidates.size()));
+                if (playedNativeLines.contains(line) || previouslyRecorded.contains(line)) continue;
+                if (!GameVoiceWords.phrase(line).stream().allMatch(words::containsKey)) continue;
+                var composed = composeDetailed(line,variation+i);
+                if (composed != null) return new TestLine(line,composed.pcm(),composed.sources());
+            }
+            return null;
+        }
+        void markNativePlayed(TestLine line) { playedNativeLines.add(line.phrase()); }
+        int nativeCoverage(NativeGrammar.Intent intent, boolean underground) {
+            return (int)nativeLines(intent,underground).stream()
+                    .filter(s -> GameVoiceWords.phrase(s).stream().allMatch(words::containsKey)).count();
+        }
+        List<String> missingForNative(NativeGrammar.Intent intent, boolean underground) {
+            return nativeLines(intent,underground).stream()
+                    .filter(s -> !playedNativeLines.contains(s))
+                    .map(GameVoiceWords::phrase)
+                    .map(tokens -> tokens.stream().distinct().filter(w -> !words.containsKey(w)).toList())
+                    .filter(missing -> !missing.isEmpty())
+                    .min(Comparator.comparingInt(List::size)).orElse(List.of());
+        }
+
         record Composition(short[] pcm,List<short[]> sources) {}
         record TestLine(String phrase,short[] pcm,List<short[]> sources) {}
         TestLine testLine(int variation,Set<String> previouslyRecorded) {

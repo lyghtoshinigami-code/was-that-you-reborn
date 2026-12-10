@@ -50,13 +50,14 @@ public final class VoiceRuntime {
                     FirstWords.setEnabled(false); return 1;
                 }))
                 .then(Commands.literal("express")
-                    .executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.UNDERSTAND))
+                    .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND))
                     .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(), NativeGrammar.Intent.UNDERSTAND))
                         .then(Commands.literal("explore").executes(ctx -> preview(ctx.getSource().getPlayerOrException(), NativeGrammar.Intent.EXPLORE)))
                         .then(Commands.literal("reflect").executes(ctx -> preview(ctx.getSource().getPlayerOrException(), NativeGrammar.Intent.REFLECT))))
-                    .then(Commands.literal("native").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.UNDERSTAND)))
-                    .then(Commands.literal("explore").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.EXPLORE)))
-                    .then(Commands.literal("reflect").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.REFLECT)))
+                    .then(Commands.literal("native").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
+                    .then(Commands.literal("explore").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.EXPLORE)))
+                    .then(Commands.literal("reflect").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.REFLECT)))
+                    .then(Commands.literal("synthetic").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.UNDERSTAND)))
                     .then(Commands.literal("qwen").executes(ctx -> express(ctx.getSource().getPlayerOrException(),true,NativeGrammar.Intent.UNDERSTAND))))
                 .then(Commands.literal("synth").executes(ctx -> {
                     var player=ctx.getSource().getPlayerOrException();
@@ -66,6 +67,13 @@ public final class VoiceRuntime {
                     FirstWords.request(player,origin,FirstWords.Intent.GREETING,true);
                     return 1;
                 }))));
+    }
+
+    private static int fragmentExpression(ServerPlayer player, NativeGrammar.Intent intent) {
+        if (!VoiceConsent.privateOwner(player)) return 0;
+        boolean underground = !player.serverLevel().canSeeSky(player.blockPosition())
+                && player.getY() < player.serverLevel().getSeaLevel();
+        return VoiceEcho.nativeExpression(player,source(player),intent,underground);
     }
 
     private static int preview(ServerPlayer player, NativeGrammar.Intent intent) {
@@ -105,7 +113,7 @@ public final class VoiceRuntime {
                         var current = server.getPlayerList().getPlayer(id);
                         if (current == player)
                             current.sendSystemMessage(Component.literal("[WTY EXPRESSION] "
-                                    + (Boolean.TRUE.equals(ok) ? "Fala gerada e reprodução iniciada."
+                                    + (Boolean.TRUE.equals(ok) ? "Solicitação concluída; consulte PLAYBACK_STARTED ou CHOSEN_SILENCE."
                                     : "Não houve reprodução; consulte o log de expressão e CPU.")));
                     }));
                     return 1;
