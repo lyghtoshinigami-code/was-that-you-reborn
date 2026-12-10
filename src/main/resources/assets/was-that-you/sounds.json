@@ -134,5 +134,17 @@
         "type": "event"
       }
     ]
+  },
+  "darkness.scatter.heavy_chain": {
+    "sounds": [
+      {
+        "name": "minecraft:block.chain.break",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.chain.hit",
+        "type": "event"
+      }
+    ]
   }
 }

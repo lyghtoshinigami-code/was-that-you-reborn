@@ -22,7 +22,7 @@ final class TerrorFeedback {
     private static List<ScatteredSounds.Cue> schedule;
     private static int nextCue, previous, beatDelay, foregroundTicks;
     private static SimpleSoundInstance beat, finale;
-    private static final ArrayDeque<SimpleSoundInstance> scattered = new ArrayDeque<>();
+    private static final ArrayDeque<List<SimpleSoundInstance>> scattered = new ArrayDeque<>();
     private static TensionLoop tension, overtone;
     private TerrorFeedback() {}
 
@@ -35,23 +35,36 @@ final class TerrorFeedback {
         if(sound!=null) Minecraft.getInstance().getSoundManager().stop(sound);
     }
     private static void clearScattered(){
-        while(!scattered.isEmpty())stop(scattered.removeFirst());
+        while(!scattered.isEmpty())scattered.removeFirst().forEach(TerrorFeedback::stop);
     }
     private static void playScattered(ScatteredSounds.Cue cue){
         var client=Minecraft.getInstance();
         if(client.player==null)return;
         var p=client.player;
-        if(cue.kind().foreground())foregroundTicks=36;
-        var id=ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.scatter."+cue.kind().id);
-        var sound=new SimpleSoundInstance(id,SoundSource.MASTER,cue.volume(),cue.pitch(),
-            RandomSource.create(),false,0,
-            cue.kind().foreground() ? SoundInstance.Attenuation.NONE : SoundInstance.Attenuation.LINEAR,
-            p.getX()+Math.cos(cue.angle())*cue.distance(),
-            (cue.kind()==ScatteredSounds.Kind.HEAVY_STEP ? p.getY() : p.getEyeY()+cue.height()),p.getZ()+Math.sin(cue.angle())*cue.distance(),false);
-        // At most two scattered effects. Do not cut the continuous layers or heart.
-        while(scattered.size()>=2)stop(scattered.removeFirst());
-        scattered.addLast(sound);
-        client.getSoundManager().play(sound);
+        if(cue.kind().foreground())foregroundTicks=22;
+        double x=p.getX()+Math.cos(cue.angle())*cue.distance();
+        double y=cue.kind()==ScatteredSounds.Kind.HEAVY_STEP?p.getY():p.getEyeY()+cue.height();
+        double z=p.getZ()+Math.sin(cue.angle())*cue.distance();
+        var group=new java.util.ArrayList<SimpleSoundInstance>();
+        group.add(spatial(cue.kind().id,cue.volume(),cue.pitch(),x,y,z));
+        if(ScatteredSounds.chainPair(cue))
+            group.add(spatial("heavy_chain",ScatteredSounds.chainVolume(cue),cue.pitch()*0.95f,x,y,z));
+        // Paired step and chain are one group; preserve a second independent cue.
+        while(scattered.size()>=2)scattered.removeFirst().forEach(TerrorFeedback::stop);
+        scattered.addLast(List.copyOf(group));
+        group.forEach(client.getSoundManager()::play);
+    }
+    private static SimpleSoundInstance spatial(String key,float volume,float pitch,double x,double y,double z){
+        return new SimpleSoundInstance(ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.scatter."+key),
+            SoundSource.MASTER,volume,pitch,RandomSource.create(),false,0,
+            SoundInstance.Attenuation.NONE,x,y,z,false);
+    }
+    private static final ResourceLocation STRINGS_ID=ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.tension.strings");
+    private static SoundEvent layerSound(boolean upper){
+        // Optional original resource pack. Vanilla fallback remains available.
+        var asset=ResourceLocation.fromNamespaceAndPath("was-that-you","sounds/darkness/tension/strings.ogg");
+        return upper && Minecraft.getInstance().getResourceManager().getResource(asset).isPresent()
+            ? SoundEvent.createVariableRangeEvent(STRINGS_ID) : SoundEvents.BEACON_AMBIENT;
     }
     private static void stopTension(){
         if(tension!=null){tension.finish();stop(tension);tension=null;}
@@ -64,16 +77,16 @@ final class TerrorFeedback {
         private final boolean upper;
         TensionLoop(boolean upper){
             // Low, sustained vanilla hum, kept separate from music/world ducking.
-            super(SoundEvents.BEACON_AMBIENT, SoundSource.MASTER, RandomSource.create());
+            super(layerSound(upper), SoundSource.MASTER, RandomSource.create());
             this.upper=upper;
             looping=true; delay=0; relative=true;
             attenuation=SoundInstance.Attenuation.NONE;
-            volume=upper?0.025f:0.035f; pitch=upper?0.60f:0.55f;
+            volume=upper?0.025f:0.035f; pitch=upper?0.90f:0.55f;
         }
         void update(int exposure){
             desired=(float)(upper?TerrorCues.overtoneGain(exposure):TerrorCues.tensionGain(exposure));
-            if(foregroundTicks>0)desired*=0.40f;
-            desiredPitch=upper?(float)TerrorCues.overtonePitch(exposure):0.55f+0.12f*(float)TerrorCues.tremor(exposure);
+            if(foregroundTicks>0)desired*=upper?0.70f:0.40f;
+            desiredPitch=upper?(float)(0.90+0.12*TerrorCues.tremor(exposure)):0.55f+0.12f*(float)TerrorCues.tremor(exposure);
         }
         @Override public void tick(){
             volume+=(desired-volume)*0.12f;

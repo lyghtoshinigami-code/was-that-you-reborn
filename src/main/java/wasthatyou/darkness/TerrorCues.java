@@ -7,7 +7,7 @@ public final class TerrorCues {
     public static final int HUSH_TICK = DarknessRules.FATAL_TICKS-10;
     public static final int HEART_START = 100;
     public static final int TENSION_START = 130;
-    public static final int OVERTONE_START = 350;
+    public static final int OVERTONE_START = 200;
     public record Schedule(int first,int second,int third) {
         public int at(int i) { return switch(i){case 0->first;case 1->second;case 2->third;default->Integer.MAX_VALUE;}; }
     }
@@ -34,7 +34,7 @@ public final class TerrorCues {
     }
     public static double overtoneGain(double exposure){
         if(exposure<OVERTONE_START || exposure>=HUSH_TICK)return 0;
-        return 0.025+0.115*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));
+        return 0.04+0.12*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));
     }
     public static double overtonePitch(double exposure){
         return 0.60+0.13*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));

@@ -16,8 +16,8 @@ class TerrorCuesTest {
         assertEquals(0,TerrorCues.tensionGain(129));
         assertTrue(TerrorCues.tensionGain(130)>0);
         assertTrue(TerrorCues.tensionGain(789)>TerrorCues.tensionGain(400));
-        assertEquals(0,TerrorCues.overtoneGain(349));
-        assertTrue(TerrorCues.overtoneGain(789)>TerrorCues.overtoneGain(350));
+        assertEquals(0,TerrorCues.overtoneGain(199));
+        assertTrue(TerrorCues.overtoneGain(789)>TerrorCues.overtoneGain(200));
         assertEquals(0,TerrorCues.tensionGain(790));
         assertEquals(0,TerrorCues.overtoneGain(790));
         assertFalse(TerrorCues.heartbeat(99));
