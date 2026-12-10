@@ -39,6 +39,7 @@ public final class LanguageAcquisition {
     private static int studies, studyFailures, consecutiveStudyFailures;
     private static int recognized, failed, skippedCadence, skippedBusy, attempts, emptyResults, filteredResults, alignedWords, skippedCpu;
     private static long lastRecognitionMs;
+    private static final RecognitionMetrics metrics = new RecognitionMetrics();
     private static boolean initialized, talkAllowed;
     private static long listeningToken, tokenSequence, listenFrom, listenUntil, replyTokenInFlight;
     private static String heard;
@@ -111,6 +112,7 @@ public final class LanguageAcquisition {
             player.sendSystemMessage(Component.literal("[WTY — TESTE TEXTUAL] " + turn.text()));
             System.out.println("[WTY TALK] TEXT_REPLY | purpose=" + turn.input().purpose()
                     + " | known=" + turn.input().knownWords() + "/" + turn.input().totalWords()
+                    + " | certainty=" + turn.input().certainty()
                     + " | turn=" + session.turns() + " | ended=" + turn.ended());
             if (!turn.ended()) {
                 dialogueTestToken = listen(player);
@@ -238,6 +240,8 @@ public final class LanguageAcquisition {
                 + " | funções confirmadas=" + LanguageMemory.get(p).lexicon.establishedPurposes()
                 + " | turnos de diálogo=" + dialogueTurns
                 + " | estudos=" + studies + " | falhas semânticas=" + studyFailures + " | estudando=" + studying);
+        tell(p,"Diagnóstico de reconhecimento (janela até 128 resultados): " + metrics.summary()
+                + " | memória=" + entries.size() + "/" + LanguageLexicon.LIMIT);
         if (show) tell(p,"As palavras exibidas podem aparecer no log local do Minecraft. Não compartilhe esse log se contiver dados pessoais.");
         if (show) entries.stream().sorted(Comparator.comparingInt(LanguageLexicon.Entry::count).reversed()).limit(20)
                 .forEach(e -> {
@@ -484,12 +488,20 @@ public final class LanguageAcquisition {
         if (p == null || !usable(p)) return null;
         lastRecognitionMs = elapsed;
         if (text == null) {
+            metrics.record(RecognitionMetrics.Outcome.FAILED,elapsed);
             failed++; nextSample = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
             System.out.println("[WTY LANGUAGE] RECOGNIZER_UNAVAILABLE | check local voice-engine setup");
             return null;
         }
-        if (text.isBlank()) { emptyResults++; System.out.println("[WTY LANGUAGE] EMPTY_RESULT | ms="+elapsed); return null; }
-        if (!LanguageLexicon.safeInput(text)) { filteredResults++; System.out.println("[WTY LANGUAGE] FILTERED_RESULT | ms="+elapsed); return null; }
+        if (text.isBlank()) {
+            metrics.record(RecognitionMetrics.Outcome.EMPTY,elapsed);
+            emptyResults++; System.out.println("[WTY LANGUAGE] EMPTY_RESULT | ms="+elapsed); return null;
+        }
+        if (!LanguageLexicon.validObservation(text)) {
+            metrics.record(RecognitionMetrics.Outcome.FILTERED,elapsed);
+            filteredResults++; System.out.println("[WTY LANGUAGE] FILTERED_RESULT | ms="+elapsed); return null;
+        }
+        metrics.record(RecognitionMetrics.Outcome.ACCEPTED,elapsed);
         alignedWords += aligned;
         if (replyToken != 0 && replyToken == listeningToken && talkAllowed && heard == null
                 && System.nanoTime() <= listenUntil + TimeUnit.SECONDS.toNanos(30)
@@ -497,7 +509,7 @@ public final class LanguageAcquisition {
         LanguageMemory.get(p).observe(text,context);
         recognized++;
         System.out.println("[WTY LANGUAGE] OBSERVATION | recognized=" + recognized
-                + " | vocabulary=" + LanguageMemory.get(p).lexicon.entries().size()
+                + " | vocabulary=" + LanguageMemory.get(p).lexicon.size()
                 + " | aligned=" + aligned + " | ms=" + elapsed);
         return LanguageMemory.get(p).lexicon.purposeFor(text);
     }
@@ -510,7 +522,7 @@ public final class LanguageAcquisition {
         epoch++; owner = null; world = null; nextSample = nextStudy = lastAudioOffer = 0;
         studying = false; studies = studyFailures = consecutiveStudyFailures = dialogueTurns = 0;
         talkAllowed = false; closeListening(0);
-        recognized = failed = skippedCadence = skippedBusy = attempts = emptyResults = filteredResults = alignedWords = skippedCpu = 0; lastRecognitionMs=0; stopProcess();
+        recognized = failed = skippedCadence = skippedBusy = attempts = emptyResults = filteredResults = alignedWords = skippedCpu = 0; lastRecognitionMs=0; metrics.clear(); stopProcess();
     }
     private static void tell(ServerPlayer p,String message) {
         p.sendSystemMessage(Component.literal("[WTY LANGUAGE] " + message));

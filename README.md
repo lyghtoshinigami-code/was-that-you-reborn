@@ -99,3 +99,7 @@ All migrated Java tests and Python worker tests must pass. Confirm silence witho
 ### THE VOICE — REFINEMENT / R1
 
 Preserved the in-game validated source baseline in `the-voice-validated-baseline`. Text memory now accepts up to 2048 bounded entries in the existing save format. Consistent learned definitions deserve retention even when intent remains unknown. Native text dialogue distinguishes common implicit questions, negative statements, tentative reports and simple contrast clauses. These are bounded heuristics, not a complete Portuguese parser or confirmed world facts. Existing private, clearly labeled artificial audio tests are unchanged. Test with `./gradlew.bat test` and `/wtytalk test`; real-game validation is still required.
+
+### THE VOICE — REFINEMENT / R2
+
+`/wtylanguage status` now includes a rolling 128-result recognition window (accepted, empty, filtered, failed; p50/p95 of accepted end-to-end recognition latency). These are not FPS or recognition-accuracy measurements. Invalid linguistic observations no longer inflate accepted counts or unnecessarily dirty the text save. Text memory applies its capacity limit once per utterance, protecting the current batch. Dialogue diagnostics expose only intent and certainty categories. No changes to the copied-voice waveform, extraction or assembly path.

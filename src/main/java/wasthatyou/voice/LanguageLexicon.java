@@ -119,12 +119,18 @@ final class LanguageLexicon {
         return transcript != null && transcript.length() <= 240 && !PRIVATE.matcher(transcript).find()
                 && !transcript.matches("(?s).*[0-9@:/\\\\].*");
     }
-    void observe(String transcript, Context context) {
-        if (!safeInput(transcript)) return;
+    private static String cleanObservation(String transcript) {
+        if (!safeInput(transcript)) return "";
         String clean = normalize(transcript).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").strip();
-        if (clean.isBlank()) return;
+        if (clean.isBlank()) return "";
         String[] words = clean.split(" ");
-        if (words.length > 20 || Arrays.stream(words).anyMatch(w -> !WORD.matcher(w).matches())) return;
+        return words.length > 20 || Arrays.stream(words).anyMatch(w -> !WORD.matcher(w).matches()) ? "" : clean;
+    }
+    static boolean validObservation(String transcript) { return !cleanObservation(transcript).isEmpty(); }
+    void observe(String transcript, Context context) {
+        String clean = cleanObservation(transcript);
+        if (clean.isEmpty()) return;
+        String[] words = clean.split(" ");
         observations++;
         expire();
         Purpose purpose = classify(transcript, clean);
@@ -146,15 +152,20 @@ final class LanguageLexicon {
                     : base != null && base.part() == NativeDictionary.Part.PHRASE ? base.purpose() : Purpose.OTHER;
             add(s,observedPurpose,context);
         });
+        trimAfterObservation();
+    }
+    private void trimAfterObservation() {
+        int overflow = entries.size() - LIMIT;
+        if (overflow <= 0) return;
+        // Rank only once, and keep the entries from this utterance together.
+        entries.values().stream().filter(e -> lastObserved(e.expression()) != observations)
+                .sorted(Comparator.comparingDouble(this::retention)
+                        .thenComparingLong(e -> lastObserved(e.expression()))
+                        .thenComparing(Entry::expression))
+                .limit(overflow).map(Entry::expression).toList().forEach(this::discard);
     }
     private void add(String word, Purpose purpose, Context context) {
         Entry old = entries.get(word);
-        if (old == null && entries.size() >= LIMIT) {
-            // A validated meaning deserves some protection, but frequency alone is not permanent immunity.
-            String victim = entries.values().stream().min(Comparator.comparingDouble(this::retention))
-                    .orElseThrow().expression();
-            discard(victim);
-        }
         EnumMap<Purpose,Integer> purposes = new EnumMap<>(Purpose.class);
         EnumMap<Context,Integer> contexts = new EnumMap<>(Context.class);
         if (old != null) { purposes.putAll(old.purposes()); contexts.putAll(old.contexts()); }
@@ -164,6 +175,7 @@ final class LanguageLexicon {
         entries.put(word, new Entry(word, old == null ? 1 : Math.min(100000, old.count()+1),
                 Map.copyOf(purposes), Map.copyOf(contexts)));
     }
+    int size() { return entries.size(); }
     List<Entry> entries() { return List.copyOf(entries.values()); }
     void restore(Entry entry) {
         if (entries.size() < LIMIT && eligible(entry.expression()) && entry.count() > 0 && entry.count() <= 100000) {

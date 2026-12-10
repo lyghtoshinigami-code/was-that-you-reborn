@@ -19,8 +19,9 @@ final class LanguageMemory extends SavedData {
     }
     void observe(String text, LanguageLexicon.Context context) {
         if (readOnly) return;
+        long before = lexicon.observationClock();
         lexicon.observe(text, context);
-        setDirty();
+        if (lexicon.observationClock() != before) setDirty();
     }
     void markUsed(String phrase) {
         if(!readOnly && lexicon.markUsed(phrase))setDirty();
