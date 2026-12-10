@@ -40,7 +40,13 @@ final class LanguageLexicon {
     }
     private Set<String> protectedVocabulary(){
         var result=new HashSet<String>();
-        importantVocabulary().values().forEach(list->list.forEach(e->result.add(e.expression())));
+        // A priority expression may be protected on its first observation.
+        // Ordinary vocabulary needs repeated evidence before becoming exempt
+        // from expiry; a recent use still refreshes its normal retention clock.
+        importantVocabulary().values().forEach(list->list.forEach(e->{
+            if(e.count()>=2 || ImportantVocabulary.priority(e.expression()))
+                result.add(e.expression());
+        }));
         return result;
     }
     private void expire(){
