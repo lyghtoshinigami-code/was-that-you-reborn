@@ -66,6 +66,24 @@ def timing_diagnostics(segments, duration):
             "timing_tokens": min(tokens, 200)}
 
 
+def isolated_candidate(segments, sample_count, diagnostic):
+    """Experimental whole-utterance fragment, not arbitrary token slicing.
+    Only used for the existing private, audibly artificial fixed-line test.
+    """
+    if len(segments) != 1 or diagnostic["timing_valid_segments"] != 1:
+        return []
+    segment = segments[0]
+    word = segment.text.strip().strip(".,!?").strip().lower()
+    if not word.isalpha() or len(word) > 24:
+        return []
+    start = max(0, round(float(segment.start) * 16000))
+    end = min(sample_count, round(float(segment.end) * 16000))
+    if not 1280 <= end - start <= 24000:
+        return []
+    # Use the whole short VAD interval; never infer a word end from token spacing.
+    return [{"word": word, "start": start, "end": end}]
+
+
 def infer(model, pcm, timing=False):
     import numpy as np
     from language_worker import foreign_hallucination
@@ -82,7 +100,11 @@ def infer(model, pcm, timing=False):
         return response(reason="LOW_CONFIDENCE", rms=rms, segments=len(segments))
     result = response(text, "ACCEPTED", rms, len(segments))
     if timing:
-        result.update(timing_diagnostics(segments, len(audio) / 16000))
+        diagnostic = timing_diagnostics(segments, len(audio) / 16000)
+        result.update(diagnostic)
+        candidates = isolated_candidate(segments, len(audio), diagnostic)
+        result["spans"] = candidates
+        result["isolated_candidates"] = len(candidates)
     return result
 
 

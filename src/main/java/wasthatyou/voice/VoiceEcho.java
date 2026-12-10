@@ -530,6 +530,8 @@ public final class VoiceEcho {
     }
     /** Only the authorized owner can hear a fictional, in-game phrase assembled from their own clips. */
     static synchronized boolean tryComposite(ServerPlayer p,Vec3 origin,String phrase) {
+        // Experimental Parakeet fragments are for the labeled fixed-line test only.
+        if (LanguageAcquisition.parakeet()) return false;
         if (!FirstWords.enabled() || !allowed(p) || suspended || !ownerMatches(p)
                 || !VoiceConsent.fragmentsAllowed(p) || !LanguageAcquisition.learningEnabled(p)
                 || VoicePlayback.isPlaying(p.getUUID()) || origin.distanceToSqr(p.position()) > 24*24
@@ -590,7 +592,7 @@ public final class VoiceEcho {
             tell(p,"Composição disponível, mas reprodução indisponível."); return 0;
         }
         repertoire.fragments.markTestPlayed(candidate.phrase());
-        tell(p,"Teste de composição: "+candidate.phrase()+" | fragmentos de gravações distintas, sem voz sintetizada.");
+        tell(p,"[EFEITO ARTIFICIAL — TESTE PRIVADO] "+candidate.phrase()+" | fragmentos próprios autorizados, sem voz sintetizada.");
         System.out.println("[WTY ECHO] COMPOSITION_TEST_STARTED | words="+GameVoiceWords.phrase(candidate.phrase()).size());
         return 1;
     }

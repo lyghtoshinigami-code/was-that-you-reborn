@@ -25,7 +25,7 @@ public final class LanguageAcquisition {
     static { WATCHDOG.setRemoveOnCancelPolicy(true); }
     private static final Set<String> RECOGNITION_REASONS = Set.of(
             "ACCEPTED", "NO_SEGMENTS", "NO_SPEECH", "LOW_CONFIDENCE", "BLANK_TEXT");
-    private static boolean parakeet() {
+    static boolean parakeet() {
         return "parakeet".equals(System.getProperty("wasthatyou.voice.recognizer", "whisper"));
     }
     private static final AtomicBoolean BUSY = new AtomicBoolean();
@@ -254,7 +254,7 @@ public final class LanguageAcquisition {
         long generation = epoch;
         var server = p.getServer(); var id = p.getUUID(); var observed = context(p);
         short[] sample = pcm.clone();
-        // Parakeet uses the consent-gated flag for timing diagnostics only.
+        // Parakeet uses the consent-gated flag for timing and isolated test candidates.
         boolean align = VoiceConsent.fragmentsAllowed(p);
         long fragmentRevision = VoiceConsent.fragmentRevision();
         try {
@@ -297,7 +297,11 @@ public final class LanguageAcquisition {
             var response = JsonParser.parseString(raw).getAsJsonObject();
             if (!response.get("ok").getAsBoolean()) throw new IOException("recognizer unavailable");
             text = response.get("text").getAsString();
-            if (align && !parakeet()) spans = GameVoiceWords.spans(response.get("spans"),text,sample.length);
+            if (align && (!parakeet() || diagnosticCount(response,"isolated_candidates",1) == 1)) {
+                spans = GameVoiceWords.spans(response.get("spans"),text,sample.length);
+                if (parakeet() && (spans.size() != 1 || !LanguageLexicon.normalize(text)
+                        .replaceAll("[^\\p{L} ]"," ").strip().equals(spans.getFirst().word()))) spans = List.of();
+            }
             // Only bounded diagnostic categories and counts, never recognized speech.
             String reason = response.has("reason") ? response.get("reason").getAsString() : "UNKNOWN";
             if (!RECOGNITION_REASONS.contains(reason)) reason = "UNKNOWN";
@@ -313,6 +317,7 @@ public final class LanguageAcquisition {
                     + " | timing_tokens=" + diagnosticCount(response, "timing_tokens", 200)
                     + " | timing_valid_segments=" + diagnosticCount(response, "timing_valid_segments", 100)
                     + " | timing_invalid_segments=" + diagnosticCount(response, "timing_invalid_segments", 100)
+                    + " | isolated_candidates=" + diagnosticCount(response, "isolated_candidates", 1)
                     + " | inference_ms=" + diagnosticCount(response, "inference_ms", 45000));
         } catch (Exception error) {
             synchronized (LanguageAcquisition.class) {
@@ -337,6 +342,9 @@ public final class LanguageAcquisition {
                 if (purpose != null && !parakeet()) {
                     String expression = LanguageLexicon.normalize(result).replaceAll("[^\\p{L} ]"," ").replaceAll("\\s+"," ").strip();
                     tag.accept(purpose, LanguageLexicon.eligible(expression) ? expression : "", authorizedSpans);
+                } else if (purpose != null && parakeet() && authorizedSpans.size() == 1) {
+                    // Fixed private diagnostics only. Do not tag full phrases or semantic replay.
+                    tag.accept(LanguageLexicon.Purpose.OTHER,"",authorizedSpans);
                 }
             }); }
             finally { BUSY.set(false); }

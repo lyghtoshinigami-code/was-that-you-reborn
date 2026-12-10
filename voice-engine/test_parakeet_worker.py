@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from parakeet_worker import infer, timing_diagnostics, recognize_request
+from parakeet_worker import infer, timing_diagnostics, recognize_request, isolated_candidate
 
 class ParakeetTest(unittest.TestCase):
     def test_silence_not_decoded(self):
@@ -36,7 +36,7 @@ class ParakeetTest(unittest.TestCase):
                          {"timing_valid_segments": 0, "timing_invalid_segments": 5,
                           "timing_tokens": 0})
 
-    def test_timestamp_probe_remains_text_only(self):
+    def test_single_word_probe_can_offer_whole_segment(self):
         import numpy as np
         pcm = np.tile(np.array([-1500, 1500], dtype="<i2"), 1600).tobytes()
         class TimedFake:
@@ -45,8 +45,19 @@ class ParakeetTest(unittest.TestCase):
         result = infer(TimedFake(), pcm, timing=True)
         self.assertEqual(result["text"], "Aqui")
         self.assertEqual(result["timing_tokens"], 1)
-        self.assertEqual(result["spans"], [])
-        self.assertEqual(result["aligned"], 0)
+        self.assertEqual(result["spans"], [{"word":"aqui","start":0,"end":3200}])
+        self.assertEqual(result["isolated_candidates"], 1)
+        self.assertEqual(result["aligned"], 0)  # not verified word alignment
+
+    def test_no_fragments_from_continuous_speech_or_invalid_metadata(self):
+        good = {"timing_valid_segments":1}
+        segment = SimpleNamespace(text="Vem aqui.", start=0.1, end=0.7)
+        self.assertEqual(isolated_candidate([segment],16000,good),[])
+        segment.text = "Aqui"
+        self.assertEqual(isolated_candidate([segment,segment],16000,good),[])
+        self.assertEqual(isolated_candidate([segment],16000,{"timing_valid_segments":0}),[])
+        segment.end = 2.0
+        self.assertEqual(isolated_candidate([segment],32000,good),[])
 
     def test_offsets_are_relative_to_segment(self):
         good = SimpleNamespace(text="Aqui", tokens=[" aqui"], timestamps=[0.1], start=3.0, end=3.5)
