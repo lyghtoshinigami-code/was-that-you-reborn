@@ -21,6 +21,10 @@ final class SemanticNetwork {
         Knowledge state=base!=null?Knowledge.DICTIONARY:learned!=null?
                 (learned.meaningUsable()?Knowledge.ESTABLISHED:Knowledge.TENTATIVE):
                 entry!=null?Knowledge.OBSERVED:Knowledge.UNKNOWN;
+        var contextual=lex.contextual.forWord(key);
+        if(base==null && contextual.stream().anyMatch(s->s.hypothesis().meaningUsable()))state=Knowledge.ESTABLISHED;
+        else if(base==null && state!=Knowledge.ESTABLISHED &&
+                contextual.stream().anyMatch(s->!s.hypothesis().gloss().isBlank()))state=Knowledge.TENTATIVE;
         var links=new ArrayList<Link>();
         if(base!=null && !base.lemma().equals(key))
             links.add(new Link(base.lemma(),Relation.DICTIONARY_LEMMA,0));
@@ -58,7 +62,11 @@ final class SemanticNetwork {
             var base=NativeDictionary.lookup(token);
             var hypothesis=lex.meaning(token);
             var entry=entries.get(token);
-            if(base!=null || (hypothesis!=null&&hypothesis.meaningUsable()))known++;
+            var resolved=lex.contextual.resolve(token,text);
+            if(resolved.status()==ContextualKnowledge.Status.AMBIGUOUS ||
+                    resolved.status()==ContextualKnowledge.Status.TENTATIVE)uncertain++;
+            else if(resolved.status()==ContextualKnowledge.Status.ESTABLISHED ||
+                    base!=null || (hypothesis!=null&&hypothesis.meaningUsable()))known++;
             else if(hypothesis!=null)uncertain++;
             else if(entry!=null)observed++;
             else unknown++;
