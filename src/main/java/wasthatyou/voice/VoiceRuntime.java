@@ -69,7 +69,13 @@ public final class VoiceRuntime {
         if (!VoiceConsent.privateOwner(player)) return 0;
         boolean underground = !player.serverLevel().canSeeSky(player.blockPosition())
                 && player.getY() < player.serverLevel().getSeaLevel();
-        return VoiceEcho.nativeExpression(player,source(player),intent,underground);
+        int result=VoiceEcho.nativeExpression(player,source(player),intent,underground);
+        if(result>=0)return result;
+        if(!VoiceConsent.privateOwner(player) || !VoiceConsent.fragmentsAllowed(player)
+                || !LanguageAcquisition.conversationEnabled(player))return 0;
+        player.sendSystemMessage(Component.literal("[WTY — VOZ FICTÍCIA ORIGINAL] Sem montagem disponível; expressão sintetizada integral."));
+        System.out.println("[WTY EXPRESSION] FALLBACK | kind=ORIGINAL_SYNTHETIC");
+        return express(player,false,intent);
     }
 
     private static int preview(ServerPlayer player, NativeGrammar.Intent intent) {

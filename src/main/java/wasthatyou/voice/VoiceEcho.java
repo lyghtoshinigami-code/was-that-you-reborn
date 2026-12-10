@@ -551,7 +551,9 @@ public final class VoiceEcho {
         System.out.println("[WTY ECHO] FRAGMENT_COMPOSITION | words="+GameVoiceWords.phrase(phrase).size()+" | played="+played);
         return true;
     }
-    /** Explicit, labeled, owner-only native grammar diagnostic. No synthesized fallback. */
+    /** Explicit, labeled, owner-only native grammar diagnostic.
+     * -1 means no available montage; 0 means blocked; 1 means playback started.
+     * The command layer may request a separate original-voice line only for -1. */
     static synchronized int nativeExpression(ServerPlayer p, Vec3 origin, NativeGrammar.Intent intent, boolean underground) {
         if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.fragmentsAllowed(p)
                 || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {
@@ -571,14 +573,9 @@ public final class VoiceEcho {
         if (selected == null) {
             System.out.println("[WTY EXPRESSION] FRAGMENT_UNAVAILABLE | intent=" + intent
                     + " | audio_words=" + index.wordCount());
-            // A whole, explicitly identified self-echo is distinct from a new
-            // composed expression. Never fabricate missing speech.
-            if (repertoire.newestRecognized()!=null) {
-                System.out.println("[WTY EXPRESSION] FALLBACK | kind=IDENTIFIED_WHOLE_ECHO");
-                return testRecognized(p);
-            }
-            tell(p,"Nenhuma expressão reproduzível nesta sessão.");
-            return 0;
+            // No automatic replay. Report missing coverage to the command
+            // layer, without mixing recorded words with synthesized ones.
+            return -1;
         }
         var line=selected.line();
         tell(p,"[EFEITO ARTIFICIAL — TESTE PRIVADO] " + line.phrase());

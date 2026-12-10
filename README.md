@@ -117,3 +117,7 @@ The complete labeled montage is metered (peak, RMS, clipped samples), and the fi
 ### Incremental semantic review
 
 New recognized text occurrences update frequency and observed context. Unknown linguistic hypotheses are eligible for review after two additional observations while uncertain, or four after a consistent meaning. The scheduler prefers new evidence and distinct contexts, selects at most three existing short textual examples, and rejects revision attempts without new observations. `/wty status` reports pending reviews. The local model receives only bounded text evidence and a new-occurrence count, not a previous answer or audio. Dictionary definitions remain unchanged; this is revisable language memory, not model retraining, acoustic sample replacement, or voice imitation. No save format changes. Validate with the existing Java tests.
+
+### Expression fallback
+
+`/wty test` no longer automatically replays the player's recordings. When the private montage has no eligible complete expression, and the required permissions remain active, it requests a separately identified, entirely original synthesized line. No hybrid of player fragments and TTS. `/wty test echo` remains the explicit self-replay diagnostic. Blocked or busy montage requests do not trigger fallback. Existing per-world saved consent and ambient preferences remain unchanged.
