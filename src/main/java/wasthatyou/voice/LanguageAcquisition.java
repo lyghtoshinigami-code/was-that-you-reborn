@@ -27,6 +27,9 @@ public final class LanguageAcquisition {
         return "parakeet".equals(System.getProperty("wasthatyou.voice.recognizer", "whisper"));
     }
     private static final AtomicBoolean BUSY = new AtomicBoolean();
+    // Recognition worker and server-thread result delivery are separate stages.
+    private static volatile long pendingResultEpoch=-1;
+    private static boolean recognizerBusy(){return BUSY.get()||pendingResultEpoch!=-1;}
     private static UUID owner;
     private static MinecraftServer world;
     private static Process process;
@@ -108,8 +111,8 @@ public final class LanguageAcquisition {
 
     /** Study when recognition has been idle for a few seconds. Never triggers speech. */
     private static synchronized void tickStudy(MinecraftServer server) {
-        if (owner == null || world != server || BUSY.get() || studying || FirstWords.busy() || listeningToken != 0
-                || lastAudioOffer == 0 || System.nanoTime() - lastAudioOffer < TimeUnit.SECONDS.toNanos(8)
+        if (owner == null || world != server || recognizerBusy() || studying || FirstWords.busy() || listeningToken != 0
+                || (lastAudioOffer != 0 && System.nanoTime() - lastAudioOffer < TimeUnit.SECONDS.toNanos(8))
                 || server.overworld().getGameTime()%40 != 0
                 || System.nanoTime() < nextSample + TimeUnit.SECONDS.toNanos(3)) return;
         var p = server.getPlayerList().getPlayer(owner);
@@ -117,7 +120,7 @@ public final class LanguageAcquisition {
     }
     private static synchronized int requestStudy(ServerPlayer p) {
         if (!ownerMatches(p) || !usable(p)) { tell(p,"Autorize o aprendizado de voz primeiro."); return 0; }
-        if (BUSY.get() || studying) { tell(p,"Reconhecimento ou estudo em andamento."); return 0; }
+        if (recognizerBusy() || studying) { tell(p,"Reconhecimento ou estudo em andamento."); return 0; }
         if (System.nanoTime()<nextStudy) { tell(p,"Estudo em intervalo de recuperação; consulte o status."); return 0; }
         study(p,LocalLanguageModel::submit);
         tell(p,studying?"Estudo local solicitado: "+LocalLanguageModel.MODEL
@@ -141,6 +144,7 @@ public final class LanguageAcquisition {
     static synchronized boolean restoreAuthorized(ServerPlayer p,boolean conversation) {
         if (!usable(p)) return false;
         if (!ownerMatches(p)) { clear(); owner = p.getUUID(); world = p.getServer();
+            nextStudy=System.nanoTime()+TimeUnit.SECONDS.toNanos(8);
             tell(p,"Aprendizado ativado: palavras e expressões curtas podem ser salvas neste mundo. Evite falar dados pessoais. /wty consent deny revoga a voz; /wty memory forget apaga o vocabulário.");
         }
         if (conversation && !talkAllowed)
@@ -160,7 +164,7 @@ public final class LanguageAcquisition {
     private static synchronized int talk(ServerPlayer p,boolean enabled) {
         if (!VoiceConsent.privateOwner(p)) return 0;
         if (enabled && (!ownerMatches(p) || !usable(p))) {
-            tell(p,"Autorize /wty consent e /wty consent primeiro."); return 0;
+            tell(p,"Autorize primeiro a voz e o aprendizado em /wty consent."); return 0;
         }
         if (!VoiceConsent.preference(p, VoiceConsent.Feature.TALK, enabled) && enabled) {
             tell(p, "A preferência deste mundo não autoriza conversa.");
@@ -174,7 +178,7 @@ public final class LanguageAcquisition {
     }
     static synchronized boolean learningEnabled(ServerPlayer p) { return ownerMatches(p) && usable(p); }
     static synchronized boolean idleForSpeech(ServerPlayer p) {
-        return learningEnabled(p) && !BUSY.get() && !studying && listeningToken == 0
+        return learningEnabled(p) && !recognizerBusy() && !studying && listeningToken == 0
                 && lastAudioOffer != 0 && System.nanoTime() - lastAudioOffer >= TimeUnit.SECONDS.toNanos(12);
     }
     public static synchronized boolean conversationEnabled(ServerPlayer p) {
@@ -211,7 +215,7 @@ public final class LanguageAcquisition {
                 + " | ignoradas por intervalo=" + skippedCadence + " | ocupação=" + skippedBusy
                 + " | CPU=" + skippedCpu + " | tentativas=" + attempts + " | vazias=" + emptyResults + " | filtradas=" + filteredResults
                 + " | alinhamentos validados=" + alignedWords + " | última ms=" + lastRecognitionMs
-                + " | worker=" + (BUSY.get() ? "BUSY" : "IDLE")
+                + " | worker=" + (recognizerBusy() ? "BUSY" : "IDLE")
                 + " | ASR=" + (parakeet() ? "parakeet" : "whisper")
                 + " | modelo="+LocalLanguageModel.MODEL
                 + " | dicionário=" + LanguageMemory.get(p).lexicon.dictionaryKnown()
@@ -257,7 +261,7 @@ public final class LanguageAcquisition {
      * Captures bounded lexical evidence on the server thread, not raw audio/transcripts. */
     public static synchronized void study(ServerPlayer p,
             java.util.function.BiFunction<String,com.google.gson.JsonObject,CompletableFuture<String>> submit) {
-        if (!ownerMatches(p) || !usable(p) || studying || BUSY.get()) return;
+        if (!ownerMatches(p) || !usable(p) || studying || recognizerBusy()) return;
         long now = System.nanoTime();
         if (now < nextStudy) return;
         var candidate = LanguageMemory.get(p).lexicon.nextStudy().orElse(null);
@@ -305,7 +309,7 @@ public final class LanguageAcquisition {
         lastAudioOffer = now;
         long replyToken = talkAllowed && listeningToken != 0 && heard == null
                 && capturedAt >= listenFrom && capturedAt <= listenUntil ? listeningToken : 0;
-        if (BUSY.get()) { skippedBusy++; return; }
+        if (recognizerBusy()) { skippedBusy++; return; }
         if (replyToken == 0 && now < nextSample) { skippedCadence++; return; }
         if (!BUSY.compareAndSet(false, true)) { skippedBusy++; return; }
         nextSample = now + TimeUnit.SECONDS.toNanos(parakeet() ? 2 : 5);
@@ -415,7 +419,12 @@ public final class LanguageAcquisition {
             final String result = text;
             final var wordSpans = spans;
             final long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-started);
+            synchronized(LanguageAcquisition.class){
+                if(generation!=epoch){BUSY.set(false);return;}
+                pendingResultEpoch=generation;
+            }
             try { server.execute(() -> {
+                try {
                 // Call echo only after releasing the language lock; avoid lock-order inversion.
                 var p = server.getPlayerList().getPlayer(id);
                 var authorizedSpans = !wordSpans.isEmpty() && p != null && fragmentRevision == VoiceConsent.fragmentRevision()
@@ -431,7 +440,17 @@ public final class LanguageAcquisition {
                     // without attaching a transcript or enabling semantic replay.
                     tag.accept(LanguageLexicon.Purpose.OTHER,"",authorizedSpans);
                 }
+                } finally {
+                    synchronized(LanguageAcquisition.class){
+                        if(pendingResultEpoch==generation)pendingResultEpoch=-1;
+                    }
+                }
             }); }
+            catch(RuntimeException e){
+                synchronized(LanguageAcquisition.class){
+                    if(pendingResultEpoch==generation)pendingResultEpoch=-1;
+                }
+            }
             finally { BUSY.set(false); }
         }
     }
@@ -516,7 +535,7 @@ public final class LanguageAcquisition {
     }
     static synchronized void clear() {
         if (owner != null) FirstWords.clearLanguageContext();
-        epoch++; owner = null; world = null; nextSample = nextStudy = lastAudioOffer = 0;
+        epoch++; pendingResultEpoch=-1; owner = null; world = null; nextSample = nextStudy = lastAudioOffer = 0;
         studying = false; studies = studyFailures = consecutiveStudyFailures = dialogueTurns = 0;
         talkAllowed = false; closeListening(0);
         recognized = failed = skippedCadence = skippedBusy = attempts = emptyResults = filteredResults = alignedWords = skippedCpu = 0; lastRecognitionMs=0; metrics.clear(); stopProcess();

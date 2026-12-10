@@ -21,7 +21,8 @@ final class RamSpeechArchive {
     private static final AtomicBoolean BUSY=new AtomicBoolean();
     private static final Object LOCK=new Object();
     private static volatile long revision;
-    private static long retryAfter;
+    private static volatile long retryAfter;
+    private static volatile String lastResult="sem tentativa";
     private static final ExecutorService WORKER=Executors.newSingleThreadExecutor(r->{
         var t=new Thread(r,"WTY-whole-ram");t.setDaemon(true);return t;
     });
@@ -86,11 +87,18 @@ final class RamSpeechArchive {
                         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(whole);
                         try{
                             var result=request(scope,slot,"PUT",bytes);
+                            lastResult=switch(result.status()){
+                                case 201 -> "gravação integral salva";
+                                case 204 -> "categoria já preenchida";
+                                case 403 -> "chave inválida";
+                                case 409 -> "limite de mundos atingido";
+                                default -> "HTTP "+result.status();
+                            };
                             if(result.status()==201)System.out.println("[WTY RAM] WHOLE_SAVED | category="+label(slot));
                             else if(result.status()!=204)retryAfter=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
                         }finally{java.util.Arrays.fill(bytes,(byte)0);}
                     }
-                }catch(IOException e){synchronized(LOCK){retryAfter=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);}}
+                }catch(IOException e){synchronized(LOCK){lastResult="processo indisponível";retryAfter=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);}}
                 finally{BUSY.set(false);}
             });
         }catch(RejectedExecutionException e){BUSY.set(false);}
@@ -118,6 +126,12 @@ final class RamSpeechArchive {
         boolean ok=clear(p);
         tell(p,ok?"Cache RAM limpo.":"Exclusão não confirmada: encerre o processo auxiliar.");
         return ok?1:0;
+    }
+    static void diagnostics(ServerPlayer p){
+        if(!VoiceConsent.ramArchiveAllowed(p)){tell(p,"Cache RAM OFF");return;}
+        tell(p,"Cache RAM ON | chave="+(configured()?"configurada":"ausente/inválida")
+            +" | tarefa="+(BUSY.get()?"ocupada":"livre")+" | último resultado="+lastResult
+            +" | recuperação="+Math.max(0,TimeUnit.NANOSECONDS.toSeconds(retryAfter-System.nanoTime()))+"s");
     }
     static int status(ServerPlayer p){
         if(!VoiceConsent.ramArchiveAllowed(p)){tell(p,"Cache desativado. /wty consent archive ram on");return 0;}

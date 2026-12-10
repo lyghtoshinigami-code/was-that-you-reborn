@@ -112,7 +112,7 @@ final class VoiceConsent extends SavedData {
     }
     private static void notice(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] Autorizar escuta, aprendizado e conversas neste mundo privado?").withStyle(ChatFormatting.GOLD));
-        p.sendSystemMessage(Component.literal("Apenas sua voz transmitida pelo Simple Voice Chat. Áudio temporário em RAM, palavras curtas salvas no mundo, processamento local. Evite dados pessoais. Pode revogar quando quiser."));
+        p.sendSystemMessage(Component.literal("Apenas sua voz transmitida pelo Simple Voice Chat. Repertório temporário em RAM; palavras curtas salvas no mundo. Arquivos de falas integrais são opcionais e separados. Processamento local; pode revogar quando quiser."));
         p.sendSystemMessage(Component.literal("[AUTORIZAR]").withStyle(s -> s.withColor(ChatFormatting.GREEN)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent allow")))
                 .append(Component.literal("   "))

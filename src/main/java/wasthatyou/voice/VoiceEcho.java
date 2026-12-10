@@ -434,6 +434,8 @@ public final class VoiceEcho {
     }
     private static synchronized void tagClip(UUID id,long generation,short[] pcm,LanguageLexicon.Purpose purpose,String expression,List<GameVoiceWords.Span> spans) {
         if (generation != epoch || !id.equals(owner)) return;
+        var currentPlayer=ownerWorld==null?null:ownerWorld.getPlayerList().getPlayer(id);
+        if(currentPlayer==null||!allowed(currentPlayer)||suspended||!LanguageAcquisition.learningEnabled(currentPlayer))return;
         repertoire.markRecognized(pcm);
         repertoire.tag(pcm, purpose);
         repertoire.tagExpression(pcm, expression);

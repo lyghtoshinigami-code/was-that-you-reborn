@@ -33,6 +33,7 @@ public final class VoiceRuntime {
                     VoiceEcho.status(p);
                     LanguageAcquisition.status(p,false);
                     AmbientExpression.status(p);
+                    RamSpeechArchive.diagnostics(p);
                     return 1;
                 }))
                 .then(Commands.literal("test")
