@@ -53,6 +53,8 @@ public final class VoiceRuntime {
                 }))
                 .then(Commands.literal("memory")
                     .then(Commands.literal("words").executes(ctx -> LanguageAcquisition.status(ctx.getSource().getPlayerOrException(),true)))
+                    .then(Commands.literal("concept").then(Commands.argument("expressao",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                        .executes(ctx -> concept(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"expressao")))))
                     .then(Commands.literal("forget").executes(ctx -> LanguageAcquisition.disable(ctx.getSource().getPlayerOrException(),true)))
                     .then(Commands.literal("archive").executes(ctx -> importantArchive(ctx.getSource().getPlayerOrException()))
                         .then(Commands.literal("save").then(Commands.argument("slot",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,WholeSpeechArchive.SLOTS))
@@ -105,7 +107,7 @@ public final class VoiceRuntime {
 
     private static int help(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [echo/dialogue/preview/original/meaning] | /wty cancel"));
-        p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
 
@@ -135,7 +137,12 @@ public final class VoiceRuntime {
             p.sendSystemMessage(Component.literal("[WTY MEANING] Entrada rejeitada; use uma frase curta sobre o jogo."));
             return 0;
         }
-        var variants=VoiceMind.realize(frame);
+        var variants=LanguageGenerator.validated(frame);
+        var assessment=SemanticNetwork.assess(lex,phrase,frame);
+        p.sendSystemMessage(Component.literal("[WTY KNOWLEDGE] conhecidos="+assessment.known()
+                +" | observados="+assessment.observed()+" | incertos="+assessment.uncertain()
+                +" | desconhecidos="+assessment.unknown()+" | ambíguo="+assessment.ambiguous()
+                +" | revisão="+assessment.reviewDue()));
         var decision=VoiceEcho.planExpression(p,variants,lex.familiarWords());
         p.sendSystemMessage(Component.literal("[WTY MEANING] intent="+frame.understanding().purpose()
                 +" | certainty="+frame.understanding().certainty()+" | sense="+frame.sense()));
@@ -143,6 +150,20 @@ public final class VoiceRuntime {
         p.sendSystemMessage(Component.literal("[WTY MEANING] Plano (sem áudio): "+decision.route()+" | "+decision.reason()));
         if(!decision.realized().isBlank())
             p.sendSystemMessage(Component.literal("[WTY MEANING] Variante disponível: "+decision.realized()));
+        return 1;
+    }
+
+    private static int concept(ServerPlayer p,String expression) {
+        if(!VoiceConsent.privateOwner(p)||!LanguageAcquisition.learningEnabled(p))return 0;
+        var concept=SemanticNetwork.inspect(LanguageMemory.get(p).lexicon,expression);
+        if(concept.expression().isBlank())return 0;
+        p.sendSystemMessage(Component.literal("[WTY CONCEPT] "+concept.knowledge()+" | revisão="+concept.reviewDue()
+                +" | relações="+concept.links().size()));
+        // Metadata only: no raw learned expressions or personal data in the diagnostic.
+        for(var kind:SemanticNetwork.Relation.values()){
+            long count=concept.links().stream().filter(l->l.relation()==kind).count();
+            if(count>0)p.sendSystemMessage(Component.literal("[WTY CONCEPT] "+kind+"="+count));
+        }
         return 1;
     }
 

@@ -5,7 +5,7 @@ import java.util.*;
 /** Phase 2: bounded PT-BR comprehension and text realization. No audio or world actions. */
 final class VoiceMind {
     private VoiceMind() {}
-    enum Sense { FIND, OPINION, LOCATION, EXISTENCE, UNKNOWN }
+    enum Sense { FIND, OPINION, LOCATION, EXISTENCE, RIVER_BANK, SEAT, FINANCIAL_BANK, FRUIT, SLEEVE, UNKNOWN }
     enum Goal { ACKNOWLEDGE, CLARIFY, QUESTION, GREET, FAREWELL, RESPECT_REFUSAL, REFLECT }
     record Topic(String lemma, String surface, NativeDictionary.Gender gender, boolean plural) {
         String definite() { return (gender == NativeDictionary.Gender.F ? (plural ? "as " : "a ") : (plural ? "os " : "o ")) + surface; }
@@ -75,6 +75,19 @@ final class VoiceMind {
         Sense sense=opinion?Sense.OPINION:purpose==LanguageLexicon.Purpose.DISCOVERY?Sense.FIND:
                 clause.stream().anyMatch(LOCATION::contains)?Sense.LOCATION:
                 clean.matches(".*\\b(?:tem|existe|há)\\b.*")?Sense.EXISTENCE:Sense.UNKNOWN;
+        // Resolve selected polysemous terms only with explicit nearby evidence.
+        // If cues conflict, abstain instead of treating either meaning as proven.
+        if(clause.contains("banco")) {
+            var senses=EnumSet.noneOf(Sense.class);
+            if(clause.stream().anyMatch(Set.of("rio","margem","areia")::contains))senses.add(Sense.RIVER_BANK);
+            if(clause.stream().anyMatch(Set.of("sentar","sentei","assento")::contains))senses.add(Sense.SEAT);
+            if(clause.stream().anyMatch(Set.of("dinheiro","financeiro","depósito")::contains))senses.add(Sense.FINANCIAL_BANK);
+            sense=senses.size()==1?senses.iterator().next():Sense.UNKNOWN;
+        } else if(clause.contains("manga")) {
+            boolean fruit=clause.stream().anyMatch(Set.of("fruta","comer","madura","suco")::contains);
+            boolean sleeve=clause.stream().anyMatch(Set.of("camisa","blusa","roupa")::contains);
+            sense=fruit==sleeve?Sense.UNKNOWN:fruit?Sense.FRUIT:Sense.SLEEVE;
+        }
         Goal goal=switch(purpose) {
             case GREETING -> Goal.GREET;
             case FAREWELL -> Goal.FAREWELL;
@@ -118,14 +131,23 @@ final class VoiceMind {
         private Topic topic;
         private final Deque<String> recent=new ArrayDeque<>();
         private int turns;
+        private int corrections;
+        int corrections(){return corrections;}
         private boolean ended;
         int turns(){return turns;}
         NativeDialogue.Turn respond(String text,LanguageLexicon lex) {
             var frame=analyze(text,lex,topic);
             if(ended)return new NativeDialogue.Turn("Diálogo encerrado.",frame.understanding(),true);
+            boolean correction=frame.valid() && topic!=null && frame.topic()!=null &&
+                    !topic.lemma().equals(frame.topic().lemma()) &&
+                    (LanguageLexicon.normalize(text).startsWith("na verdade ")
+                    || LanguageLexicon.normalize(text).startsWith("quer dizer ")
+                    || LanguageLexicon.normalize(text).startsWith("corrigindo "));
             if(frame.valid() && frame.topic()!=null)topic=frame.topic();
-            var candidates=realize(frame);
-            String line=ExpressionManager.chooseText(candidates, recent, lex.familiarWords());
+            if(correction)corrections++;
+            // The correction changes only this session's referent, not durable facts.
+            var candidates=LanguageGenerator.validated(frame);
+            String line=correction?"Entendi a correção: "+topic.definite()+".":ExpressionManager.chooseText(candidates, recent, lex.familiarWords());
             if(!line.isBlank()){
                 recent.addLast(line);
                 if(recent.size()>4)recent.removeFirst();
