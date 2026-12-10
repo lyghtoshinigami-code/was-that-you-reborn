@@ -78,9 +78,10 @@ def run(model, cases=CASES):
             if envelope.get("done") is not True or envelope.get("done_reason")=="length":
                 raise ValueError("incomplete")
             result=json.loads(envelope["response"])
-            if set(result)!={"purpose","meaning"} or result["purpose"] not in PURPOSES or \
-                not isinstance(result["meaning"],str) or len(result["meaning"])>80 or \\
-                (not result["meaning"].strip() and result["purpose"]!="OTHER"):
+            if (not isinstance(result,dict) or set(result)!={"purpose","meaning"}
+                or result["purpose"] not in PURPOSES or not isinstance(result["meaning"],str)
+                or len(result["meaning"])>80
+                or (not result["meaning"].strip() and result["purpose"]!="OTHER")):
                 raise ValueError("schema")
             elapsed=round((time.monotonic()-start)*1000)
             times.append(elapsed)
