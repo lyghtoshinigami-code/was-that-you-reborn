@@ -59,6 +59,24 @@ class ParakeetTest(unittest.TestCase):
         segment.end = 2.0
         self.assertEqual(isolated_candidate([segment],32000,good),[])
 
+    def test_naturally_separate_word_in_multi_segment_recording(self):
+        segments = [
+            SimpleNamespace(text="Uma frase normal.", tokens=[" uma"," frase"," normal","."],
+                            timestamps=[0.1,0.3,0.5,0.7], start=0.0,end=1.0),
+            SimpleNamespace(text="Aqui.", tokens=[" aqui","."],
+                            timestamps=[0.1,0.25], start=1.4,end=1.9),
+        ]
+        diagnostic = timing_diagnostics(segments, 2.0)
+        self.assertEqual(isolated_candidate(segments,32000,diagnostic),
+                         [{"word":"aqui","start":22400,"end":30400}])
+        segments[1].start = 0.8
+        self.assertEqual(isolated_candidate(segments,32000,
+                         timing_diagnostics(segments,2.0)),[])
+        segments[1].start = 1.4
+        segments[1].timestamps = [float("nan"),0.25]
+        self.assertEqual(isolated_candidate(segments,32000,
+                         timing_diagnostics(segments,2.0)),[])
+
     def test_offsets_are_relative_to_segment(self):
         good = SimpleNamespace(text="Aqui", tokens=[" aqui"], timestamps=[0.1], start=3.0, end=3.5)
         bad = SimpleNamespace(text="Aqui", tokens=[" aqui"], timestamps=[1.0], start=3.0, end=3.5)

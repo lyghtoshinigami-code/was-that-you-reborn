@@ -299,8 +299,9 @@ public final class LanguageAcquisition {
             text = response.get("text").getAsString();
             if (align && (!parakeet() || diagnosticCount(response,"isolated_candidates",1) == 1)) {
                 spans = GameVoiceWords.spans(response.get("spans"),text,sample.length);
-                if (parakeet() && (spans.size() != 1 || !LanguageLexicon.normalize(text)
-                        .replaceAll("[^\\p{L} ]"," ").strip().equals(spans.getFirst().word()))) spans = List.of();
+                // The span validator already requires the word to occur in the
+                // recognized transcript. A recording may now include other VAD intervals.
+                if (parakeet() && spans.size() != 1) spans = List.of();
             }
             // Only bounded diagnostic categories and counts, never recognized speech.
             String reason = response.has("reason") ? response.get("reason").getAsString() : "UNKNOWN";
@@ -317,6 +318,7 @@ public final class LanguageAcquisition {
                     + " | timing_tokens=" + diagnosticCount(response, "timing_tokens", 200)
                     + " | timing_valid_segments=" + diagnosticCount(response, "timing_valid_segments", 100)
                     + " | timing_invalid_segments=" + diagnosticCount(response, "timing_invalid_segments", 100)
+                    + " | single_word_segments=" + diagnosticCount(response, "single_word_segments", 100)
                     + " | isolated_candidates=" + diagnosticCount(response, "isolated_candidates", 1)
                     + " | inference_ms=" + diagnosticCount(response, "inference_ms", 45000));
         } catch (Exception error) {

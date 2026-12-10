@@ -67,21 +67,42 @@ def timing_diagnostics(segments, duration):
 
 
 def isolated_candidate(segments, sample_count, diagnostic):
-    """Experimental whole-utterance fragment, not arbitrary token slicing.
-    Only used for the existing private, audibly artificial fixed-line test.
+    """Accept at most one naturally separate whole-word VAD interval per clip.
+    A clip may contain multiple speech intervals; multiword intervals remain
+    text-only. This is not token slicing or continuous-speech voice synthesis.
     """
-    if len(segments) != 1 or diagnostic["timing_valid_segments"] != 1:
+    if not diagnostic["timing_valid_segments"]:
         return []
-    segment = segments[0]
-    word = segment.text.strip().strip(".,!?").strip().lower()
-    if not word.isalpha() or len(word) > 24:
-        return []
-    start = max(0, round(float(segment.start) * 16000))
-    end = min(sample_count, round(float(segment.end) * 16000))
-    if not 1280 <= end - start <= 24000:
-        return []
-    # Use the whole short VAD interval; never infer a word end from token spacing.
-    return [{"word": word, "start": start, "end": end}]
+    duration = sample_count / 16000
+    for segment in segments:
+        word = segment.text.strip().strip(".,!?").strip().lower()
+        if not word.isalpha() or len(word) > 24:
+            continue
+        if timing_diagnostics([segment], duration)["timing_valid_segments"] != 1:
+            continue
+        start = max(0, round(float(segment.start) * 16000))
+        end = min(sample_count, round(float(segment.end) * 16000))
+        if not 1280 <= end - start <= 24000:
+            continue
+        # Reject overlapping VAD intervals, including malformed neighbor bounds.
+        separate = True
+        for other in segments:
+            if other is segment:
+                continue
+            try:
+                a, b = float(other.start), float(other.end)
+                if not (math.isfinite(a) and math.isfinite(b) and 0 <= a < b <= duration + 0.08):
+                    separate = False
+                    break
+                if a < end / 16000 and b > start / 16000:
+                    separate = False
+                    break
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                separate = False
+                break
+        if separate:
+            return [{"word": word, "start": start, "end": end}]
+    return []
 
 
 def infer(model, pcm, timing=False):
@@ -105,6 +126,10 @@ def infer(model, pcm, timing=False):
         candidates = isolated_candidate(segments, len(audio), diagnostic)
         result["spans"] = candidates
         result["isolated_candidates"] = len(candidates)
+        result["single_word_segments"] = sum(
+            1 for s in segments
+            if s.text.strip().strip(".,!?").strip().isalpha()
+        )
     return result
 
 
