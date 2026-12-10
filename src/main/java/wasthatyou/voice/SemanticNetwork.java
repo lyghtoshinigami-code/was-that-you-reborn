@@ -26,6 +26,10 @@ final class SemanticNetwork {
             links.add(new Link(base.lemma(),Relation.DICTIONARY_LEMMA,0));
         if(learned!=null && learned.meaningUsable() && !learned.gloss().isBlank())
             links.add(new Link(learned.gloss(),Relation.ESTABLISHED_HYPOTHESIS,learned.observations()));
+        for(var s:lex.contextual.forWord(key)){
+            if(s.hypothesis().meaningUsable())
+                links.add(new Link(s.hypothesis().gloss(),Relation.ESTABLISHED_HYPOTHESIS,s.hypothesis().observations()));
+        }
         var related=new HashMap<String,Integer>();
         // Count the strongest observed short expression for each neighbor, rather
         // than summing overlapping n-grams from the same utterance as new evidence.
@@ -60,8 +64,8 @@ final class SemanticNetwork {
             else unknown++;
             if(entry!=null&&hypothesis!=null&&entry.count()-hypothesis.observations()>=(hypothesis.meaningUsable()?4:2))due=true;
         }
-        boolean ambiguous=frame.sense()==VoiceMind.Sense.UNKNOWN &&
-                VoiceMind.tokens(text).stream().anyMatch(Set.of("acho","banco","manga","pena","ponto","peça")::contains);
+        boolean ambiguous=VoiceMind.tokens(text).stream().anyMatch(token->
+                lex.contextual.resolve(token,text).status()==ContextualKnowledge.Status.AMBIGUOUS);
         return new Assessment(known,observed,uncertain,unknown,ambiguous,due);
     }
 }
