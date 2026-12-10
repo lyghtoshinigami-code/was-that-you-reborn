@@ -27,6 +27,16 @@ class SemanticReliabilityTest {
         assertFalse(second.usable());
         assertFalse(new SemanticStudy.Candidate(entry,first,List.of()).evidence().contains("previous_hypothesis"));
     }
+    @Test void consistentMeaningsWithoutAnIntentRemainEligibleForRetention() {
+        var lex = new LanguageLexicon();
+        for (int i=0;i<4;i++) lex.observe("zarguito",LanguageLexicon.Context.IDLE);
+        var hypothesis = new SemanticStudy.Hypothesis("expressão informal",LanguageLexicon.Purpose.OTHER,4,2,2);
+        lex.restoreMeaning("zarguito",hypothesis);
+        assertEquals(1,lex.establishedMeanings());
+        assertEquals(0,lex.establishedPurposes());
+        assertEquals(LanguageLexicon.Purpose.DESCRIPTION,lex.purposeFor("Não sei onde fica a vila"));
+        assertEquals(LanguageLexicon.Purpose.REFUSAL,lex.purposeFor("Não quero pegar madeira"));
+    }
     @Test void lexicalEvidenceDoesNotInheritUtteranceIntent() {
         var lex = new LanguageLexicon();
         lex.observe("Nossa!",LanguageLexicon.Context.IDLE);

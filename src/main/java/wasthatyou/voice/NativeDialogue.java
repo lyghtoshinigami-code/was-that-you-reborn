@@ -10,11 +10,12 @@ final class NativeDialogue {
     private static final Set<String> TOPICS = Set.of("casa","caverna","vila","madeira","pedra",
             "ferro","ouro","carvão","diamante","água","porta","baú","cama","tocha","rio","floresta",
             "ponte","celeiro","ovelha","galinha","vaca","árvore","minério","inventário");
+    enum Certainty { UNKNOWN, TENTATIVE, NEGATED, ASSERTED }
     record Understanding(LanguageLexicon.Purpose purpose, String topic, boolean negative,
-                         int knownWords, int totalWords) {}
+                         int knownWords, int totalWords, Certainty certainty) {}
     static Understanding understand(String text, LanguageLexicon lex) {
         if (!LanguageLexicon.safeInput(text))
-            return new Understanding(LanguageLexicon.Purpose.OTHER,"",false,0,0);
+            return new Understanding(LanguageLexicon.Purpose.OTHER,"",false,0,0,Certainty.UNKNOWN);
         var tokens = Arrays.stream(LanguageLexicon.normalize(text).split("[^\\p{L}]+"))
                 .filter(s -> !s.isBlank()).limit(20).toList();
         String topic = "";
@@ -29,8 +30,19 @@ final class NativeDialogue {
                 if (learned != null && learned.meaningUsable()) known++;
             }
         }
-        boolean negative = tokens.stream().anyMatch(Set.of("não","nunca","nem")::contains);
-        return new Understanding(lex.purposeFor(text),topic,negative,known,tokens.size());
+        // A contrasting clause can replace the topic, but do not claim that a
+        // reported event actually occurred. Interpret only the speaker's statement.
+        String clause = LanguageLexicon.normalize(text);
+        int contrast = clause.lastIndexOf(" mas ");
+        if (contrast >= 0) clause = clause.substring(contrast + 5);
+        var clauseTokens = Arrays.stream(clause.split("[^\\p{L}]+")).filter(s -> !s.isBlank()).toList();
+        boolean negative = clauseTokens.stream().anyMatch(Set.of("não","nunca","nem")::contains);
+        boolean tentative = clauseTokens.stream().anyMatch(Set.of("talvez","acho","parece","possivelmente")::contains)
+                || clause.contains("não sei se") || clause.contains("não tenho certeza");
+        var purpose = lex.purposeFor(contrast >= 0 ? clause : text);
+        var certainty = purpose == LanguageLexicon.Purpose.QUESTION || tokens.isEmpty() ? Certainty.UNKNOWN
+                : tentative ? Certainty.TENTATIVE : negative ? Certainty.NEGATED : Certainty.ASSERTED;
+        return new Understanding(purpose,topic,negative,known,tokens.size(),certainty);
     }
     record Turn(String text, Understanding input, boolean ended) {}
     static final class Session {
@@ -45,9 +57,12 @@ final class NativeDialogue {
             String response = reply(input.purpose());
             if (input.purpose() == LanguageLexicon.Purpose.QUESTION && !topic.isEmpty())
                 response = "Sobre " + topic + ": ainda não tenho informação suficiente para responder.";
+            else if (!input.topic().isEmpty() && input.certainty() == Certainty.TENTATIVE)
+                response = "Entendi que há dúvida sobre " + topic + ".";
+            else if (!input.topic().isEmpty() && input.certainty() == Certainty.NEGATED)
+                response = "Entendi a negação sobre " + topic + ".";
             else if (input.purpose() == LanguageLexicon.Purpose.DISCOVERY && !topic.isEmpty())
-                response = input.negative() ? "Entendi. Você não confirmou encontrar " + topic + "."
-                        : "Entendi que você mencionou " + topic + ".";
+                response = "Entendi que você mencionou " + topic + ".";
             else if (input.purpose() == LanguageLexicon.Purpose.OTHER && !input.topic().isEmpty())
                 response = "Reconheci o assunto: " + topic + ". Ainda não compreendi a frase inteira.";
             else if (input.purpose() == LanguageLexicon.Purpose.AGREEMENT && !topic.isEmpty())

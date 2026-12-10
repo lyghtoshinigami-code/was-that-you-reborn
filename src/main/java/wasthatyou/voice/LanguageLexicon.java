@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 
 /** Counts observations, not meanings proven by a single utterance. No audio or long transcripts. */
 final class LanguageLexicon {
-    static final int LIMIT = 512;
+    static final int LIMIT = 2048;
     private int studySequence, promptCursor;
     // Logical clock advances only on recognized, valid observations, not idle time.
     private long observations;
@@ -21,7 +21,7 @@ final class LanguageLexicon {
     private double retention(Entry e){
         double freshness=Math.max(0,1-(observations-lastObserved(e.expression()))/(double)STALE_OBSERVATIONS);
         return freshness*(Math.log1p(Math.min(32,e.count()))
-                +(meanings.containsKey(e.expression())&&meanings.get(e.expression()).usable()?1.25:0));
+                +(meanings.containsKey(e.expression())&&meanings.get(e.expression()).meaningUsable()?1.25:0));
     }
     boolean markUsed(String phrase){
         if(!safeInput(phrase))return false;
@@ -64,12 +64,24 @@ final class LanguageLexicon {
                 && Arrays.stream(s.split(" ")).allMatch(w -> WORD.matcher(w).matches())
                 && !PRIVATE.matcher(s).find();
     }
+    // ASR often omits punctuation. Restrict implicit questions to recognizable
+    // interrogative beginnings, not every occurrence of a word such as "como".
+    static boolean question(String original,String clean) {
+        if (original != null && original.contains("?")) return true;
+        return clean.matches("^(?:onde|cadê|quando|como|qual|quais|quanto|quantos|quanta|quantas|por que|o que|quem)(?: .+)?$")
+                || clean.matches("^(?:será que|você sabe|cê sabe|alguém sabe)(?: .+)?$");
+    }
     static Purpose classify(String original, String clean) {
         var known = NativeDictionary.lookup(clean);
         // A fixed expression's meaning is stronger evidence than a keyword match.
-        if (known != null && known.part() == NativeDictionary.Part.PHRASE && !original.contains("?"))
-            return known.purpose();
-        if (original.contains("?")) return Purpose.QUESTION;
+        if (question(original,clean)) return Purpose.QUESTION;
+        if (known != null && known.part() == NativeDictionary.Part.PHRASE) return known.purpose();
+        // A negated or uncertain assertion must not become an invitation or a discovery.
+        if (clean.matches("^(?:não|nunca) (?:achei|encontrei|vi|encontro|acho|vejo)(?: .*)?$")
+                || clean.matches("^(?:talvez|acho que|não sei se|será)(?: .+)?$"))
+            return Purpose.DESCRIPTION;
+        if (clean.matches("^não (?:vem|venha|vá|vai|quero|preciso)(?: .*)?$"))
+            return Purpose.REFUSAL;
         if (Set.of("oi","olá","opa").contains(clean)) return Purpose.GREETING;
         if (Set.of("sim","claro","com certeza").contains(clean)) return Purpose.AGREEMENT;
         if (Set.of("não","nem pensar","não quero","não obrigado").contains(clean)) return Purpose.REFUSAL;
@@ -81,7 +93,7 @@ final class LanguageLexicon {
         if (padded.contains(" olha ") || padded.contains(" achei ") || padded.contains(" encontrei ")) return Purpose.DISCOVERY;
         if (padded.contains(" que porra ") || padded.contains(" nossa ") || padded.contains(" caramba ")) return Purpose.SURPRISE;
         if (padded.startsWith(" ô ") || padded.startsWith(" ei ") || padded.startsWith(" opa ") || padded.startsWith(" alô ")) return Purpose.CALL;
-        if (original.contains("?") || padded.contains(" cadê ") || padded.contains(" onde ") || padded.contains(" como ")) return Purpose.QUESTION;
+        if (clean.startsWith("não sei ") || clean.startsWith("sei ")) return Purpose.DESCRIPTION;
         // Recognize whole everyday utterances without requiring a game-object noun.
         if (Set.of("bom dia","boa tarde","boa noite","e aí","fala aí","oi","olá").contains(clean)) return Purpose.GREETING;
         if (Set.of("até mais","até logo","falou","tchau").contains(clean)) return Purpose.FAREWELL;
@@ -212,7 +224,7 @@ final class LanguageLexicon {
     Purpose purposeFor(String transcript) {
         String clean = normalize(transcript).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").strip();
         var base = NativeDictionary.lookup(clean);
-        if (transcript != null && transcript.contains("?")) return Purpose.QUESTION;
+        if (question(transcript,clean)) return Purpose.QUESTION;
         if (base != null && base.part() == NativeDictionary.Part.PHRASE) return base.purpose();
         var m = meanings.get(clean);
         if (m != null && m.usable()) return m.purpose();

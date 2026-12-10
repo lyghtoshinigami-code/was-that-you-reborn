@@ -24,6 +24,20 @@ class NativeDialogueTest {
         assertTrue(session.respond("Oi",lex).ended());
         assertEquals(3,session.turns());
     }
+    @Test void implicitQuestionsAndUncertainReportsAreNotDiscoveries() {
+        var lex = new LanguageLexicon();
+        assertEquals(LanguageLexicon.Purpose.QUESTION,NativeDialogue.understand("Onde fica a vila",lex).purpose());
+        var uncertain = NativeDialogue.understand("Talvez eu tenha encontrado uma caverna",lex);
+        assertEquals(NativeDialogue.Certainty.TENTATIVE,uncertain.certainty());
+        assertEquals(LanguageLexicon.Purpose.DESCRIPTION,uncertain.purpose());
+        var negated = NativeDialogue.understand("Não achei madeira",lex);
+        assertEquals(NativeDialogue.Certainty.NEGATED,negated.certainty());
+        assertEquals(LanguageLexicon.Purpose.DESCRIPTION,negated.purpose());
+        var contrast = NativeDialogue.understand("Não achei ferro mas encontrei carvão",lex);
+        assertEquals("carvão",contrast.topic());
+        assertEquals(NativeDialogue.Certainty.ASSERTED,contrast.certainty());
+        assertEquals(LanguageLexicon.Purpose.DISCOVERY,contrast.purpose());
+    }
     @Test void noPersonalTopicAndRefusalEndsDialogue() {
         var lex = new LanguageLexicon();
         var session = new NativeDialogue.Session();
