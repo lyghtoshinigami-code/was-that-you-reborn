@@ -113,3 +113,7 @@ The same `/wty test` now considers existing short attention calls first, then ex
 ### Playback and recognition diagnostics
 
 The complete labeled montage is metered (peak, RMS, clipped samples), and the final PCM is peak-capped without boosting quiet material. `/wty status` displays the last composition level. Malformed recognizer replies are failures; explicit no-speech and low-confidence replies cannot become accepted text. Duplicate index references are ignored and FIFO evictions release stale reverse-index entries. The existing six-alternative FIFO remains; no acoustic quality ranking or improved word extraction is introduced. Java and in-game verification required.
+
+### Incremental semantic review
+
+New recognized text occurrences update frequency and observed context. Unknown linguistic hypotheses are eligible for review after two additional observations while uncertain, or four after a consistent meaning. The scheduler prefers new evidence and distinct contexts, selects at most three existing short textual examples, and rejects revision attempts without new observations. `/wty status` reports pending reviews. The local model receives only bounded text evidence and a new-occurrence count, not a previous answer or audio. Dictionary definitions remain unchanged; this is revisable language memory, not model retraining, acoustic sample replacement, or voice imitation. No save format changes. Validate with the existing Java tests.

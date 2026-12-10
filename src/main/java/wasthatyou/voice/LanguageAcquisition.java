@@ -216,6 +216,7 @@ public final class LanguageAcquisition {
                 + " | modelo="+LocalLanguageModel.MODEL
                 + " | dicionário=" + LanguageMemory.get(p).lexicon.dictionaryKnown()
                 + " | hipóteses=" + LanguageMemory.get(p).lexicon.studied()
+                + " | revisões pendentes=" + LanguageMemory.get(p).lexicon.pendingReviews()
                 + " | significados confirmados=" + LanguageMemory.get(p).lexicon.establishedMeanings()
                 + " | funções confirmadas=" + LanguageMemory.get(p).lexicon.establishedPurposes()
                 + " | turnos de diálogo=" + dialogueTurns

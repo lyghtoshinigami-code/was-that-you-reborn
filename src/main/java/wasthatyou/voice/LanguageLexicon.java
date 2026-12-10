@@ -193,31 +193,68 @@ final class LanguageLexicon {
                 && value.revisions() >= value.agreements() && value.revisions() <= 100000)
             meanings.put(expression,value);
     }
+    private int newEvidence(Entry e) {
+        var old=meanings.get(e.expression());
+        return old==null ? e.count() : Math.max(0,e.count()-old.observations());
+    }
+    private boolean dueForReview(Entry e) {
+        var old=meanings.get(e.expression());
+        // Uncertain meanings receive earlier revision. Stable hypotheses still
+        // get reviewed when additional observations accumulate.
+        return old!=null && newEvidence(e)>=(old.meaningUsable()?4:2);
+    }
+    long pendingReviews() { return entries.values().stream().filter(this::dueForReview).count(); }
+    private List<String> studyExamples(Entry target) {
+        var matching=entries.values().stream().filter(x -> !x.expression().equals(target.expression())
+                        && x.expression().contains(" ")
+                        && (" "+x.expression()+" ").contains(" "+target.expression()+" "))
+                .toList();
+        // Use different contexts where possible, and use recent as well as frequent
+        // examples. Only existing bounded short text is used.
+        var picked=new LinkedHashSet<String>();
+        var contexts=Arrays.stream(Context.values())
+                .sorted(Comparator.comparingInt(c->target.contexts().getOrDefault(c,0)))
+                .toList();
+        for(var context:contexts) {
+            if(target.contexts().getOrDefault(context,0)==0)continue;
+            matching.stream().filter(x->x.contexts().getOrDefault(context,0)>0)
+                    .filter(x->!picked.contains(x.expression()))
+                    .max(Comparator.<Entry>comparingInt(x->x.contexts().getOrDefault(context,0))
+                            .thenComparingLong(x->lastObserved(x.expression()))
+                            .thenComparing(Entry::expression))
+                    .ifPresent(x->picked.add(x.expression()));
+            if(picked.size()>=3)break;
+        }
+        matching.stream().filter(x->!picked.contains(x.expression()))
+                .sorted(Comparator.<Entry>comparingLong(x->lastObserved(x.expression())).reversed()
+                        .thenComparing(Comparator.comparingInt(Entry::count).reversed())
+                        .thenComparing(Entry::expression))
+                .limit(Math.max(0,3-picked.size())).forEach(x->picked.add(x.expression()));
+        return List.copyOf(picked);
+    }
     Optional<SemanticStudy.Candidate> nextStudy() {
         var candidates = entries.values().stream().filter(e -> e.count() >= 1)
                 .filter(e -> NativeDictionary.lookup(e.expression()) == null)
-                .filter(e -> { var old = meanings.get(e.expression()); return old == null
-                        || e.count() - old.observations() >= 2; }).toList();
+                .filter(e -> !meanings.containsKey(e.expression()) || dueForReview(e)).toList();
         boolean revise = studySequence % 3 == 2;
         boolean preferWord = studySequence % 2 == 1;
         var selected = candidates.stream().sorted(Comparator
                 .<Entry>comparingInt(e -> (meanings.containsKey(e.expression()) == revise) ? 0 : 1)
                 .thenComparingInt(e -> (!e.expression().contains(" ") == preferWord) ? 0 : 1)
-                .thenComparing(Comparator.comparingInt((Entry e) -> Math.min(8,e.count())).reversed())
+                .thenComparing(Comparator.comparingInt((Entry e) -> Math.min(16,newEvidence(e))).reversed())
+                .thenComparing(Comparator.comparingInt((Entry e) -> e.contexts().size()).reversed())
                 .thenComparingInt(e -> e.expression().contains(" ") && e.bestPurpose() == Purpose.OTHER ? 1 : 0)
                 .thenComparing(Entry::expression))
                 .findFirst();
-        return selected.map(e -> new SemanticStudy.Candidate(e, meanings.get(e.expression()),
-                        entries.values().stream().filter(x -> !x.expression().equals(e.expression())
-                                && x.expression().contains(" ")
-                                && (" " + x.expression() + " ").contains(" " + e.expression() + " "))
-                                .sorted(Comparator.comparingInt(Entry::count).reversed())
-                                .limit(3).map(Entry::expression).toList()));
+        return selected.map(e -> new SemanticStudy.Candidate(e, meanings.get(e.expression()),studyExamples(e)));
     }
     boolean applyStudy(SemanticStudy.Candidate candidate, SemanticStudy.Answer answer) {
         Entry current = entries.get(candidate.entry().expression());
         if (current == null || current.count() < candidate.entry().count()
                 || !Objects.equals(meanings.get(current.expression()),candidate.previous())) return false;
+        // Reprocessing the same observations cannot manufacture independent
+        // agreement, even if a caller explicitly requests another study.
+        if(candidate.previous()!=null && candidate.entry().count()<=candidate.previous().observations()) return false;
         var revised = SemanticStudy.revise(candidate,answer);
         restoreMeaning(current.expression(),revised);
         if (!Objects.equals(meanings.get(current.expression()),revised)) return false;

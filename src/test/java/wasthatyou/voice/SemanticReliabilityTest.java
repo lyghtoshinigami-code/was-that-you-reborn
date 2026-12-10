@@ -37,6 +37,29 @@ class SemanticReliabilityTest {
         assertEquals(LanguageLexicon.Purpose.DESCRIPTION,lex.purposeFor("Não sei onde fica a vila"));
         assertEquals(LanguageLexicon.Purpose.REFUSAL,lex.purposeFor("Não quero pegar madeira"));
     }
+    @Test void repeatedTextCreatesNewReviewEvidenceButDuplicateStudyDoesNot() {
+        var lex=new LanguageLexicon();
+        var answer=new SemanticStudy.Answer("expressão informal",LanguageLexicon.Purpose.OTHER);
+        for(int i=0;i<2;i++)lex.observe("zarguito",LanguageLexicon.Context.IDLE);
+        var first=lex.nextStudy().orElseThrow();
+        assertTrue(lex.applyStudy(first,answer));
+        assertFalse(lex.applyStudy(new SemanticStudy.Candidate(first.entry(),lex.meaning("zarguito"),List.of()),answer));
+        assertTrue(lex.nextStudy().isEmpty());
+        lex.observe("zarguito",LanguageLexicon.Context.MOVING);
+        assertEquals(0,lex.pendingReviews());
+        lex.observe("zarguito",LanguageLexicon.Context.UNDERGROUND);
+        assertEquals(1,lex.pendingReviews());
+        var second=lex.nextStudy().orElseThrow();
+        assertEquals(4,second.entry().count());
+        assertEquals(3,second.entry().contexts().size());
+        assertEquals(2,com.google.gson.JsonParser.parseString(second.evidence()).getAsJsonObject().get("new_occurrences").getAsInt());
+        assertTrue(lex.applyStudy(second,answer));
+        assertTrue(lex.meaning("zarguito").meaningUsable());
+        for(int i=0;i<3;i++)lex.observe("zarguito",LanguageLexicon.Context.IDLE);
+        assertTrue(lex.nextStudy().isEmpty());
+        lex.observe("zarguito",LanguageLexicon.Context.IDLE);
+        assertTrue(lex.nextStudy().isPresent());
+    }
     @Test void lexicalEvidenceDoesNotInheritUtteranceIntent() {
         var lex = new LanguageLexicon();
         lex.observe("Nossa!",LanguageLexicon.Context.IDLE);

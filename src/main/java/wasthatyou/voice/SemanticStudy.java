@@ -20,6 +20,8 @@ final class SemanticStudy {
             data.addProperty("expression", entry.expression());
             data.addProperty("kind", entry.expression().contains(" ") ? "PHRASE" : "WORD");
             data.addProperty("occurrences", entry.count());
+            data.addProperty("new_occurrences", previous==null ? entry.count()
+                    : Math.max(0,entry.count()-previous.observations()));
             // Heuristic intent is deliberately omitted to avoid anchoring the model.
             data.add("observed_contexts", new Gson().toJsonTree(entry.contexts()));
             data.add("short_examples", new Gson().toJsonTree(examples));
