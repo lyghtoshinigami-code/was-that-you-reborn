@@ -216,7 +216,8 @@ public final class VoicePlayback {
         } catch (RuntimeException error) {
             if (entry != null) ACTIVE.remove(targetId, entry);
             if (!encoder.isClosed()) encoder.close();
-            throw error;
+            log("Playback initialization failed: " + error.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -320,7 +321,14 @@ public final class VoicePlayback {
     static boolean isPlaying(UUID player) { return ACTIVE.containsKey(player); }
     static Object playbackHandle(UUID player) { return ACTIVE.get(player); }
     static void stopIfCurrent(UUID player,Object handle) {
-        if (handle instanceof Playback playback && ACTIVE.remove(player, playback)) playback.player.stopPlaying();
+        if (handle instanceof Playback playback && ACTIVE.remove(player, playback)) {
+            try { playback.player.stopPlaying(); }
+            catch (RuntimeException error) { log("Playback stop failed: " + error.getClass().getSimpleName()); }
+            finally {
+                // ACTIVE was removed before the callback, so finish cannot own cleanup.
+                if (!playback.encoder.isClosed()) playback.encoder.close();
+            }
+        }
     }
 
     static void stopScope(UUID player, Scope scope) {
