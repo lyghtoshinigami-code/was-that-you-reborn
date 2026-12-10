@@ -1,0 +1,28 @@
+import unittest
+from quality_gate import evaluate, AXES
+
+def row(i, good=True, outcome="answer", group="a"):
+    return {"case_id":str(i),"group":group,"outcome":outcome,
+            **{axis:("1" if good else "0") if outcome=="answer" else "" for axis in AXES}}
+
+class QualityGateTests(unittest.TestCase):
+    def test_exact_threshold(self):
+        self.assertTrue(evaluate([row(i,i<95) for i in range(100)])["pass"])
+        self.assertFalse(evaluate([row(i,i<94) for i in range(100)])["pass"])
+    def test_abstention_not_success(self):
+        r=evaluate([row(i,outcome="answer" if i<94 else "abstain") for i in range(100)])
+        self.assertFalse(r["pass"])
+        self.assertEqual(r["overall"]["error_percent"],6)
+    def test_each_axis_required(self):
+        cases=[row(i) for i in range(100)]
+        for i in range(6):cases[i]["context"]="0"
+        self.assertFalse(evaluate(cases)["pass"])
+    def test_no_masking_groups(self):
+        cases=[row(i) for i in range(99)]+[row(99,False,group="b")]
+        self.assertFalse(evaluate(cases)["pass"])
+    def test_incomplete_and_duplicate(self):
+        self.assertFalse(evaluate([row(i) for i in range(99)])["pass"])
+        self.assertFalse(evaluate([row(i,outcome="unreviewed" if i==99 else "answer") for i in range(100)])["pass"])
+        with self.assertRaises(ValueError):evaluate([row(0),row(0)])
+
+if __name__=="__main__":unittest.main()
