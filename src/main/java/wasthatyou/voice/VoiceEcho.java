@@ -560,8 +560,10 @@ public final class VoiceEcho {
         }
         // Marker glitches are confined to explicit, labeled private tests.
         // Every diagnostic retains the audible electronic identifier.
-        var profile = diagnostic ? CompositionEffect.choose(p.getRandom().nextInt(5))
-                : CompositionEffect.Profile.MARKED;
+        // Stable baseline: no intentional marker malfunction during validation.
+        var profile = CompositionEffect.Profile.MARKED;
+        var speechLevel=PlaybackLevel.measure(prepared);
+        System.out.println("[WTY COPY] SPEECH_LEVEL | "+speechLevel.summary());
         short[] output = CompositionEffect.render(prepared,profile);
         // Meter and cap the complete playback, not individual words. Never boost
         // weak material automatically or change the artificial marker.
@@ -580,6 +582,28 @@ public final class VoiceEcho {
     /** Explicit, labeled, owner-only native grammar diagnostic.
      * -1 means no available montage; 0 means blocked; 1 means playback started.
      * The command layer may request a separate original-voice line only for -1. */
+    /** Independent non-speech transport diagnostic; uses no recorded material. */
+    static synchronized int testSignal(ServerPlayer p) {
+        if (!VoiceConsent.privateOwner(p) || !VoiceConsent.fragmentsAllowed(p)
+                || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {
+            tell(p,"[WTY SIGNAL] Autorize a montagem e o aprendizado para testar a saída.");
+            return 0;
+        }
+        if (FirstWords.busy() || VoicePlayback.isPlaying(p.getUUID())) {
+            tell(p,"[WTY SIGNAL] Reprodução ocupada.");
+            return 0;
+        }
+        short[] marker=CompositionEffect.render(new short[CompositionEffect.FRAME*12],CompositionEffect.Profile.MARKED);
+        if(!VoicePlayback.play(p,p.getEyePosition(),marker,VoicePlayback.Scope.COMPOSITION,null)){
+            tell(p,"[WTY SIGNAL] Falha na saída do Voice Chat.");
+            return 0;
+        }
+        if(capture!=null){capture.packets().clear();capture=null;}
+        suppressUntil=System.nanoTime()+1_000_000_000L;
+        tell(p,"[WTY SIGNAL] Dois tons eletrônicos de teste; nenhum áudio de voz utilizado.");
+        return 1;
+    }
+
     static synchronized int nativeExpression(ServerPlayer p, Vec3 origin, NativeGrammar.Intent intent, boolean underground) {
         if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.fragmentsAllowed(p)
                 || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {
@@ -599,8 +623,9 @@ public final class VoiceEcho {
         if (selected == null) {
             System.out.println("[WTY EXPRESSION] FRAGMENT_UNAVAILABLE | intent=" + intent
                     + " | audio_words=" + index.wordCount());
-            // No automatic replay. Report missing coverage to the command
-            // layer, without mixing recorded words with synthesized ones.
+            boolean covered=index.hasCompleteTestVocabulary() || index.nativeCoverage(intent,underground)>0;
+            tell(p,"[WTY COPY] palavras de áudio="+index.wordCount()+" | motivo="+
+                    (index.wordCount()==0?"SEM_FRAGMENTOS":covered?"SEM_COMBINACAO_VALIDA":"COBERTURA_INSUFICIENTE"));
             return -1;
         }
         var line=selected.line();
@@ -822,7 +847,7 @@ public final class VoiceEcho {
             tell(p,"Nenhuma gravação reconhecida nesta sessão. Fale normalmente pelo Voice Chat."); return 0;
         }
         var origin = VoiceRuntime.source(p);
-        if (origin == null) { tell(p,"Origem de áudio indisponível."); return 0; }
+        if (origin == null) origin=p.getEyePosition();
         tell(p,"[ECO IDENTIFICADO] Reprodução integral da sua própria gravação, sem frase nova.");
         if (!VoicePlayback.play(p,origin,preparePlayback(pcm),VoicePlayback.Scope.LEARNED_ECHO,null)) return 0;
         if (capture != null) { capture.packets().clear(); capture = null; }
