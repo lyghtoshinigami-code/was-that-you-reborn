@@ -27,6 +27,9 @@ final class ContextualKnowledge {
         var set=new HashSet<>(Arrays.asList(norm(text).split(" ")));
         set.remove(word);set.removeAll(FUNCTION);set.remove("");return set;
     }
+    private static boolean negative(String text){
+        return Arrays.stream(norm(text).split(" ")).anyMatch(Set.of("não","nunca","nem","sem")::contains);
+    }
     private static boolean valid(Key k) {
         return k!=null&&LanguageLexicon.eligible(k.word())&&!k.word().contains(" ")
                 &&!FUNCTION.contains(k.word())&&LanguageLexicon.eligible(k.example())&&k.example().contains(" ")
@@ -50,6 +53,10 @@ final class ContextualKnowledge {
                 ||h.purpose()==null||h.agreements()<1||h.agreements()>100
                 ||h.revisions()<h.agreements()||h.revisions()>100000)return false;
         senses.put(key,h);return true;
+    }
+    boolean reviewDue(LanguageLexicon lex,String word){
+        return forWord(word).stream().anyMatch(s->
+                count(lex,s.key().example())-s.hypothesis().observations()>=(s.hypothesis().meaningUsable()?4:2));
     }
     Optional<Candidate> next(LanguageLexicon lex) {
         Candidate best=null;long bestScore=Long.MIN_VALUE;
@@ -77,7 +84,7 @@ final class ContextualKnowledge {
                 ||!Objects.equals(senses.get(c.key()),c.previous())
                 ||count(lex,c.key().example())<c.observations()||count(lex,c.key().word())==0
                 ||c.observations()<1||(c.previous()!=null&&c.observations()<=c.previous().observations())
-                ||!SemanticStudy.validGloss(answer.gloss())||(answer.gloss().isBlank()&&answer.purpose()!=LanguageLexicon.Purpose.OTHER))return false;
+                ||answer.purpose()==null||!SemanticStudy.validGloss(answer.gloss())||(answer.gloss().isBlank()&&answer.purpose()!=LanguageLexicon.Purpose.OTHER))return false;
         var old=c.previous();
         boolean agrees=old!=null&&!answer.gloss().isBlank()&&old.purpose()==answer.purpose()&&norm(old.gloss()).equals(norm(answer.gloss()));
         var h=new SemanticStudy.Hypothesis(answer.gloss(),answer.purpose(),c.observations(),
@@ -95,7 +102,7 @@ final class ContextualKnowledge {
             int score=overlap.size();
             if(score==0)continue;
             // A shared cue is association, not certainty. Negation mismatch cannot establish a meaning.
-            if(cue.contains("não")!=cues(s.key().example(),word).contains("não"))continue;
+            if(negative(context)!=negative(s.key().example()))continue;
             if(score>high){best.clear();high=score;}
             if(score==high)best.add(s);
         }
