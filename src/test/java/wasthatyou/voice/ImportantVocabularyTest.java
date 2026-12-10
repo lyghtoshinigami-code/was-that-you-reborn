@@ -34,6 +34,17 @@ class ImportantVocabularyTest {
         assertNull(ImportantVocabulary.section("senha"));
         assertNull(ImportantVocabulary.section("zarguito"));
     }
+    @Test void singleOrdinaryObservationExpiresButRepeatedAndPriorityWordsRemain() {
+        var lex=new LanguageLexicon();
+        lex.observe("casa",LanguageLexicon.Context.IDLE);
+        lex.observe("vem aqui",LanguageLexicon.Context.IDLE);
+        lex.observe("caverna",LanguageLexicon.Context.IDLE);
+        lex.observe("caverna",LanguageLexicon.Context.IDLE);
+        for(int i=0;i<260;i++)lex.observe("madeira",LanguageLexicon.Context.IDLE);
+        assertNull(lex.entry("casa"));
+        assertNotNull(lex.entry("vem aqui"));
+        assertNotNull(lex.entry("caverna"));
+    }
     @Test void sectionCapacityIsBounded() {
         var lex=new LanguageLexicon();
         for(String item:new String[]{"lugar","ambiente","região","mundo","espaço","local","caverna","gruta","túnel","passagem","caminho","trilha","entrada","saída","casa","quarto"}) {
