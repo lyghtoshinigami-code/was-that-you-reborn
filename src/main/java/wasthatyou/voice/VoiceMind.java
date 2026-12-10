@@ -30,7 +30,7 @@ final class VoiceMind {
         for (String token:words) {
             String alias=COLLOQUIAL.getOrDefault(token,token);
             var resolved=lex.contextual.resolve(token,context);
-            if(resolved.status()==ContextualKnowledge.Status.AMBIGUOUS)continue;
+            if(resolved.status()==ContextualKnowledge.Status.AMBIGUOUS || resolved.status()==ContextualKnowledge.Status.TENTATIVE)continue;
             var word=NativeDictionary.lookup(alias);
             if(resolved.status()==ContextualKnowledge.Status.ESTABLISHED){
                 // Only a grounded dictionary noun can enter the native topic grammar.
@@ -71,7 +71,7 @@ final class VoiceMind {
         var raw=NativeDialogue.understand(text,lex);
         boolean question=LanguageLexicon.question(text,normalized);
         boolean opinion=clean.matches(".*\\b(?:acho|achava|acredito|penso) que\\b.*");
-        boolean tentative=opinion || clause.stream().anyMatch(HEDGES::contains) || clean.contains("não sei se");
+        boolean tentative=opinion || clause.stream().anyMatch(HEDGES::contains) || clean.contains("não sei se") || clean.contains("não tenho certeza");
         boolean negative=clause.stream().anyMatch(NEGATIONS::contains);
         var purpose=question?LanguageLexicon.Purpose.QUESTION:lex.purposeFor(clean);
         if(!question && (tentative || (negative && purpose==LanguageLexicon.Purpose.DISCOVERY)))
@@ -81,7 +81,7 @@ final class VoiceMind {
         var certainty=question?NativeDialogue.Certainty.UNKNOWN:tentative?NativeDialogue.Certainty.TENTATIVE:
                 negative?NativeDialogue.Certainty.NEGATED:NativeDialogue.Certainty.ASSERTED;
         Topic target=topic(clause,lex);
-        if(target==null && contrast>=0) target=topic(all.subList(0,contrast),lex);
+        if(target==null && contrast>=0 && contrast+1<all.size() && clause.stream().anyMatch(REFERENCE::contains)) target=topic(all.subList(0,contrast),lex);
         if(target==null && (clause.stream().anyMatch(REFERENCE::contains) || purpose==LanguageLexicon.Purpose.AGREEMENT))
             target=previous;
         Sense sense=opinion?Sense.OPINION:purpose==LanguageLexicon.Purpose.DISCOVERY?Sense.FIND:
