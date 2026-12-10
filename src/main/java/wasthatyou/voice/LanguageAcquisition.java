@@ -109,8 +109,8 @@ public final class LanguageAcquisition {
     /** Study when recognition has been idle for a few seconds. Never triggers speech. */
     private static synchronized void tickStudy(MinecraftServer server) {
         if (owner == null || world != server || BUSY.get() || studying || FirstWords.busy() || listeningToken != 0
-                || lastAudioOffer == 0 || System.nanoTime() - lastAudioOffer < TimeUnit.SECONDS.toNanos(15)
-                || server.overworld().getGameTime()%100 != 0
+                || lastAudioOffer == 0 || System.nanoTime() - lastAudioOffer < TimeUnit.SECONDS.toNanos(8)
+                || server.overworld().getGameTime()%40 != 0
                 || System.nanoTime() < nextSample + TimeUnit.SECONDS.toNanos(3)) return;
         var p = server.getPlayerList().getPlayer(owner);
         if (p != null && usable(p)) study(p,LocalLanguageModel::submit);
@@ -265,7 +265,7 @@ public final class LanguageAcquisition {
         var future = submit.apply(candidate.evidence(), SemanticStudy.schema());
         if (future == null) { nextStudy = now + TimeUnit.SECONDS.toNanos(5); return; }
         studying = true;
-        nextStudy = now + TimeUnit.SECONDS.toNanos(60);
+        nextStudy = now + TimeUnit.SECONDS.toNanos(25);
         long generation = epoch;
         var server = p.getServer(); var id = p.getUUID();
         future.whenComplete((raw,error) -> {

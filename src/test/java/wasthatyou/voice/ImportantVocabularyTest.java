@@ -23,11 +23,14 @@ class ImportantVocabularyTest {
         assertTrue(restored.erase());
         assertTrue(restored.lexicon.importantVocabulary().isEmpty());
     }
-    @Test void isolatedOccurrencesAndUnknownTextAreNotPromoted() {
+    @Test void knownPriorityIsRetainedOnFirstObservationButUnknownTextIsNotPromoted() {
         var lex=new LanguageLexicon();
         lex.observe("vem aqui",LanguageLexicon.Context.IDLE);
         for(int i=0;i<20;i++)lex.observe("zarguito",LanguageLexicon.Context.IDLE);
-        assertTrue(lex.importantVocabulary().isEmpty());
+        assertTrue(lex.importantVocabulary().get(ImportantVocabulary.Section.CONTACT).stream()
+                .anyMatch(e->e.expression().equals("vem aqui")&&e.count()==1));
+        assertFalse(lex.importantVocabulary().values().stream().flatMap(java.util.Collection::stream)
+                .anyMatch(e->e.expression().equals("zarguito")));
         assertNull(ImportantVocabulary.section("senha"));
         assertNull(ImportantVocabulary.section("zarguito"));
     }

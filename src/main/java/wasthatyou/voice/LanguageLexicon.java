@@ -147,6 +147,14 @@ final class LanguageLexicon {
         Set<String> observed = new LinkedHashSet<>();
         // Short utterances and words are distinct observations; long transcripts never persist.
         if (words.length <= 5 && (words.length > 1 || !STOP.contains(clean))) observed.add(clean);
+        // Preserve priority textual evidence first when a long utterance fills
+        // the bounded observation budget. No audio alignment or extraction.
+        for(int i=0;i<words.length;i++) {
+            for(int n=Math.min(4,words.length-i);n>=1;n--) {
+                String expression=String.join(" ",Arrays.copyOfRange(words,i,i+n));
+                if(ImportantVocabulary.priority(expression))observed.add(expression);
+            }
+        }
         for (String word : words) if (word.length() >= 2 && !STOP.contains(word)) observed.add(word);
         // Preserve short local contexts as separate evidence, even inside a longer sentence.
         // The function of a full sentence must not be assigned to every shorter expression.

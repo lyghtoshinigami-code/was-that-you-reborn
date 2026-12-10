@@ -6,7 +6,7 @@ import java.util.*;
  * No PCM, recording identifiers, audio paths or reconstruction instructions. */
 final class ImportantVocabulary {
     static final int PER_SECTION=12;
-    static final int MIN_OBSERVATIONS=3;
+    static final int MIN_OBSERVATIONS=1;
     enum Section {
         CONTACT("Chamados e cumprimentos"), RESPONSE("Respostas"),
         QUESTION("Dúvidas"), REACTION("Reações"), ORIENTATION("Orientação"),
@@ -20,6 +20,10 @@ final class ImportantVocabulary {
     private static final Set<String> ORIENTATION=Set.of("aqui","ali","lá","perto","longe","dentro","fora","atrás","na frente","acima","abaixo","direita","esquerda");
     private static final Set<String> REACTIONS=Set.of("ah","oh","nossa","caramba","que estranho","que legal","que coisa");
     private ImportantVocabulary(){}
+    static boolean priority(String expression) {
+        return CONTACT.contains(expression)||RESPONSES.contains(expression)||QUESTIONS.contains(expression)
+                ||ORIENTATION.contains(expression)||REACTIONS.contains(expression);
+    }
     static Section section(String expression) {
         if(!LanguageLexicon.eligible(expression)||!LanguageLexicon.safeInput(expression))return null;
         if(CONTACT.contains(expression))return Section.CONTACT;
@@ -49,7 +53,8 @@ final class ImportantVocabulary {
         }
         // Frequency, distinct game contexts, recency; a repeated token inside one
         // utterance is still only one observation in LanguageLexicon.
-        var rank=Comparator.<LanguageLexicon.Entry>comparingInt(e->Math.min(64,e.count())).reversed()
+        var rank=Comparator.<LanguageLexicon.Entry>comparingInt(e->priority(e.expression())?0:1)
+                .thenComparing(Comparator.comparingInt((LanguageLexicon.Entry e)->Math.min(64,e.count())).reversed())
                 .thenComparing(Comparator.comparingInt((LanguageLexicon.Entry e)->e.contexts().size()).reversed())
                 .thenComparing(Comparator.comparingLong((LanguageLexicon.Entry e)->lastObserved.applyAsLong(e.expression())).reversed())
                 .thenComparing(LanguageLexicon.Entry::expression);

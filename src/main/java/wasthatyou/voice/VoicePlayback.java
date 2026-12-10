@@ -223,7 +223,7 @@ public final class VoicePlayback {
     private static boolean permitted(ServerPlayer target, Scope scope) {
         if (!target.isAlive() || target.isSpectator()) return false;
         return switch (scope) {
-            case SYNTHETIC -> true;
+            case SYNTHETIC -> false; // Reserved for a future dedicated event.
             case ECHO -> VoiceConsent.echoAllowed(target);
             case LEARNED_ECHO -> VoiceConsent.echoAllowed(target) && LanguageAcquisition.learningEnabled(target);
             case COMPOSITION -> LanguageAcquisition.learningEnabled(target) && VoiceConsent.fragmentsAllowed(target);

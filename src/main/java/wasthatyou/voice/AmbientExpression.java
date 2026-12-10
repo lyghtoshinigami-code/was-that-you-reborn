@@ -16,6 +16,10 @@ final class AmbientExpression {
     private AmbientExpression() {}
     static void reset() { world = null; owner = null; next = 0; mode = 0; previous = ""; }
     static int configure(ServerPlayer p,int requested) {
+        if(requested==2) {
+            p.sendSystemMessage(Component.literal("[WTY AMBIENT] Voz sintetizada suspensa nesta fase."));
+            return 0;
+        }
         if (!VoiceConsent.setAmbientMode(p,requested)) {
             p.sendSystemMessage(Component.literal("[WTY AMBIENT] Autorize conversa e aprendizado no mundo solo privado."));
             return 0;
@@ -30,7 +34,7 @@ final class AmbientExpression {
     }
     static int status(ServerPlayer p) {
         if (!VoiceConsent.privateOwner(p)) return 0;
-        p.sendSystemMessage(Component.literal("[WTY AMBIENT] " + label(VoiceConsent.ambientMode(p))));
+        p.sendSystemMessage(Component.literal("[WTY AMBIENT] " + (VoiceConsent.ambientMode(p)==2?"Síntese suspensa nesta fase":label(VoiceConsent.ambientMode(p)))));
         return 1;
     }
     static NativeGrammar.Intent choose(boolean underground,boolean changed,int roll) {
@@ -47,7 +51,7 @@ final class AmbientExpression {
         if (server.overworld().getGameTime() % 20 != 0) return;
         var p = server.getPlayerList().getPlayers().getFirst();
         int currentMode = VoiceConsent.ambientMode(p);
-        if (currentMode == 0 || !LanguageAcquisition.conversationEnabled(p) || !FirstWords.enabled()) {
+        if (currentMode != 1 || !LanguageAcquisition.conversationEnabled(p) || !FirstWords.enabled()) {
             reset(); return;
         }
         long now = server.overworld().getGameTime();
