@@ -753,6 +753,20 @@ public final class VoiceEcho {
         return result ? 1 : 0;
     }
     /** Replay one unchanged, recognized recording as a clearly identified self-echo. */
+    static synchronized int playRamArchive(ServerPlayer p,int slot) {
+        if(!allowed(p)||!ownerMatches(p)||suspended||!VoiceConsent.ramArchiveAllowed(p)
+                ||FirstWords.busy()||VoicePlayback.isPlaying(p.getUUID()))return 0;
+        var pcm=RamSpeechArchive.read(p,slot);
+        if(pcm==null){tell(p,"Cache RAM indisponível ou categoria vazia.");return 0;}
+        var origin=VoiceRuntime.source(p);
+        if(origin==null)return 0;
+        var output=CompositionEffect.render(preparePlayback(pcm),CompositionEffect.Profile.MARKED);
+        tell(p,"[REPRODUÇÃO INTEGRAL IDENTIFICADA] Cache RAM | "+RamSpeechArchive.label(slot));
+        if(!VoicePlayback.play(p,origin,output,VoicePlayback.Scope.RAM_ARCHIVE,null))return 0;
+        if(capture!=null){capture.packets().clear();capture=null;}
+        suppressUntil=System.nanoTime()+1_000_000_000L;
+        return 1;
+    }
     static synchronized int saveWholeArchive(ServerPlayer p,int slot) {
         if(!allowed(p)||!ownerMatches(p)||suspended||!VoiceConsent.localArchiveAllowed(p)
                 ||!LanguageAcquisition.learningEnabled(p))return 0;

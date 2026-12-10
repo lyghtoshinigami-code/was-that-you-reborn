@@ -317,12 +317,16 @@ public final class LanguageAcquisition {
         // Parakeet uses the consent-gated flag for timing and isolated test candidates.
         boolean align = VoiceConsent.fragmentsAllowed(p);
         long fragmentRevision = VoiceConsent.fragmentRevision();
+        boolean retainWhole=VoiceConsent.ramArchiveAllowed(p);
+        long ramRevision=RamSpeechArchive.revision();
         try {
-            WORKER.execute(() -> recognize(server,id,generation,observed,sample,tag,replyToken,align,fragmentRevision));
+            WORKER.execute(() -> recognize(server,id,generation,observed,sample,tag,replyToken,align,fragmentRevision,
+                    retainWhole?pcm:null,ramRevision));
         } catch (RuntimeException e) { BUSY.set(false); if (replyTokenInFlight == replyToken) replyTokenInFlight = 0; failed++; }
     }
     private static void recognize(MinecraftServer server, UUID id, long generation,
-                                  LanguageLexicon.Context observed, short[] sample, ClipTag tag,long replyToken,boolean align,long fragmentRevision) {
+                                  LanguageLexicon.Context observed, short[] sample, ClipTag tag,long replyToken,boolean align,long fragmentRevision,
+                                  short[] wholeForRam,long ramRevision) {
         long started = System.nanoTime();
         Process active = null;
         ScheduledFuture<?> timeout = null;
@@ -417,6 +421,8 @@ public final class LanguageAcquisition {
                 var authorizedSpans = !wordSpans.isEmpty() && p != null && fragmentRevision == VoiceConsent.fragmentRevision()
                         && VoiceConsent.fragmentsAllowed(p) ? wordSpans : List.<GameVoiceWords.Span>of();
                 var purpose = finish(server,id,generation,observed,result,replyToken,elapsed,authorizedSpans.size());
+                if(purpose!=null && p!=null && wholeForRam!=null && ramRevision==RamSpeechArchive.revision())
+                    RamSpeechArchive.observe(p,result,wholeForRam);
                 if (purpose != null && !parakeet()) {
                     String expression = LanguageLexicon.normalize(result).replaceAll("[^\\p{L} ]"," ").replaceAll("\\s+"," ").strip();
                     tag.accept(purpose, LanguageLexicon.eligible(expression) ? expression : "", authorizedSpans);

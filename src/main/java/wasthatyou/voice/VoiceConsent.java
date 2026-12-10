@@ -16,7 +16,7 @@ import java.util.UUID;
 final class VoiceConsent extends SavedData {
     enum Feature { ECHO, LANGUAGE, TALK }
     private boolean echo, language, talk, decided, readOnly, fragments, fragmentsDecided;
-    private boolean important, importantDecided, localArchive;
+    private boolean important, importantDecided, localArchive, ramArchive;
     private int ambientMode;
     private static MinecraftServer promptedWorld;
     private static UUID promptedOwner;
@@ -44,6 +44,7 @@ final class VoiceConsent extends SavedData {
         result.importantDecided=tag.getBoolean("importantDecided");
         result.important=result.language && result.importantDecided && tag.getBoolean("important");
         result.localArchive=result.language && tag.getBoolean("localWholeArchive");
+        result.ramArchive=result.language && tag.getBoolean("ramWholeArchive");
         int savedMode = tag.getInt("ambientMode");
         result.ambientMode = result.talk && savedMode >= 1 && savedMode <= 2 ? savedMode : 0;
         return result;
@@ -55,6 +56,8 @@ final class VoiceConsent extends SavedData {
         if(importantDecided){tag.putBoolean("importantDecided",true);tag.putBoolean("important",important);}
         if(localArchive)tag.putBoolean("localWholeArchive",true);
         else tag.remove("localWholeArchive");
+        if(ramArchive)tag.putBoolean("ramWholeArchive",true);
+        else tag.remove("ramWholeArchive");
         // Absence is the legacy/default OFF state; preserve old save round trips.
         if (ambientMode != 0) tag.putInt("ambientMode",ambientMode);
         else tag.remove("ambientMode");
@@ -89,6 +92,7 @@ final class VoiceConsent extends SavedData {
                     var p=c.getSource().getPlayerOrException();
                     if (!privateOwner(p)) return 0;
                     notice(p); fragmentsNotice(p); importantNotice(p); localArchiveNotice(p);
+                    p.sendSystemMessage(Component.literal("[WTY] Cache RAM opcional de falas completas: /wty consent archive ram on/off. O processo local continua após fechar o jogo."));
                     return 1;
                 })
                 .then(Commands.literal("allow").executes(c -> choose(c.getSource().getPlayerOrException(),true)))
@@ -101,7 +105,10 @@ final class VoiceConsent extends SavedData {
                     .then(Commands.literal("off").executes(c -> chooseImportant(c.getSource().getPlayerOrException(),false)))
                     .then(Commands.literal("local")
                         .then(Commands.literal("on").executes(c -> chooseLocalArchive(c.getSource().getPlayerOrException(),true)))
-                        .then(Commands.literal("off").executes(c -> chooseLocalArchive(c.getSource().getPlayerOrException(),false)))));
+                        .then(Commands.literal("off").executes(c -> chooseLocalArchive(c.getSource().getPlayerOrException(),false))))
+                    .then(Commands.literal("ram")
+                        .then(Commands.literal("on").executes(c -> chooseRamArchive(c.getSource().getPlayerOrException(),true)))
+                        .then(Commands.literal("off").executes(c -> chooseRamArchive(c.getSource().getPlayerOrException(),false)))));
     }
     private static void notice(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] Autorizar escuta, aprendizado e conversas neste mundo privado?").withStyle(ChatFormatting.GOLD));
@@ -136,6 +143,27 @@ final class VoiceConsent extends SavedData {
                 .append(Component.literal("   "))
                 .append(Component.literal("[APAGAR E DESATIVAR]").withStyle(st->st.withColor(ChatFormatting.RED)
                     .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent archive local off")))));
+    }
+    static boolean ramArchiveAllowed(ServerPlayer p) {
+        if(!privateOwner(p))return false;
+        var d=get(p);
+        return !d.readOnly&&d.echo&&d.language&&d.ramArchive;
+    }
+    boolean updateRamArchive(boolean allow) {
+        if(readOnly||allow&&(!echo||!language))return false;
+        ramArchive=allow;setDirty();return true;
+    }
+    private static int chooseRamArchive(ServerPlayer p,boolean allow) {
+        if(!privateOwner(p)||!get(p).updateRamArchive(allow))return 0;
+        if(!allow){
+            VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.RAM_ARCHIVE);
+            boolean cleared=RamSpeechArchive.clear(p);
+            p.sendSystemMessage(Component.literal(cleared?"[WTY] Cache RAM apagado e desativado."
+                :"[WTY] Cache RAM desativado; exclusão não confirmada. Encerre o processo auxiliar para apagar."));
+            return cleared?1:0;
+        }
+        p.sendSystemMessage(Component.literal("[WTY] Cache RAM autorizado: falas integrais de uma lista fixa, reprodução identificada. /wty memory ram"));
+        return 1;
     }
     static boolean localArchiveAllowed(ServerPlayer p) {
         if(!privateOwner(p))return false;
@@ -207,11 +235,12 @@ final class VoiceConsent extends SavedData {
     private static int choose(ServerPlayer p,boolean allow) {
         if (!privateOwner(p)) return 0;
         var data = get(p);
+        boolean hadRamArchive=data.ramArchive;
         if (allow && data.readOnly) return 0;
         if (!data.readOnly) {
             data.decided = true;
             data.echo = data.language = data.talk = allow;
-            if (!allow) {data.fragments = false;data.important=false;data.localArchive=false;data.ambientMode=0;}
+            if (!allow) {data.fragments = false;data.important=false;data.localArchive=false;data.ramArchive=false;data.ambientMode=0;}
             data.setDirty();
         }
         if (!allow) {
@@ -222,6 +251,8 @@ final class VoiceConsent extends SavedData {
             LanguageAcquisition.clear();
             VoiceListener.forget(p.getUUID());
             VoiceTranscription.cancel(p.getUUID());
+            if(hadRamArchive&&!RamSpeechArchive.clear(p))
+                p.sendSystemMessage(Component.literal("[WTY] Cache RAM: exclusão não confirmada. Encerre o processo auxiliar."));
             if(!WholeSpeechArchive.get(p).erase())
                 p.sendSystemMessage(Component.literal("[WTY] Arquivo local incompatível: não foi possível apagar seus dados."));
         }
@@ -238,10 +269,14 @@ final class VoiceConsent extends SavedData {
     /** Apply a manual choice before granting the corresponding runtime session. */
     static boolean preference(ServerPlayer p, Feature feature, boolean on) {
         if (!privateOwner(p)) return false;
+        boolean hadRamArchive=get(p).ramArchive;
         boolean changed = get(p).updatePreference(feature,on);
         if (!on && (feature==Feature.ECHO || feature==Feature.LANGUAGE)) {
             fragmentRevision++;
             VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.WHOLE_ARCHIVE);
+            VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.RAM_ARCHIVE);
+            if(hadRamArchive&&!RamSpeechArchive.clear(p))
+                p.sendSystemMessage(Component.literal("[WTY] Cache RAM: exclusão não confirmada. Encerre o processo auxiliar."));
             if(!WholeSpeechArchive.get(p).erase())
                 p.sendSystemMessage(Component.literal("[WTY] Arquivo local incompatível: não foi possível apagar seus dados."));
         }
@@ -256,11 +291,11 @@ final class VoiceConsent extends SavedData {
         switch (feature) {
             case ECHO -> {
                 echo = on;
-                if (!on) { language = false; talk = false; fragments = false; important=false; localArchive=false; }
+                if (!on) { language = false; talk = false; fragments = false; important=false; localArchive=false; ramArchive=false; }
             }
             case LANGUAGE -> {
                 language = on;
-                if (!on) { talk = false; fragments = false; important=false; localArchive=false; }
+                if (!on) { talk = false; fragments = false; important=false; localArchive=false; ramArchive=false; }
             }
             case TALK -> talk = on;
         }

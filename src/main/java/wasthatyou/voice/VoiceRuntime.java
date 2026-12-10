@@ -58,7 +58,12 @@ public final class VoiceRuntime {
                         .then(Commands.literal("play").then(Commands.argument("slot",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,WholeSpeechArchive.SLOTS))
                             .executes(ctx -> VoiceEcho.playWholeArchive(ctx.getSource().getPlayerOrException(),
                                 com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx,"slot")-1))))
-                        .then(Commands.literal("clear").executes(ctx -> clearWholeArchive(ctx.getSource().getPlayerOrException())))))
+                        .then(Commands.literal("clear").executes(ctx -> clearWholeArchive(ctx.getSource().getPlayerOrException()))))
+                    .then(Commands.literal("ram").executes(ctx -> RamSpeechArchive.status(ctx.getSource().getPlayerOrException()))
+                        .then(Commands.literal("play").then(Commands.argument("slot",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,RamSpeechArchive.SLOTS))
+                            .executes(ctx -> VoiceEcho.playRamArchive(ctx.getSource().getPlayerOrException(),
+                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx,"slot")-1))))
+                        .then(Commands.literal("clear").executes(ctx -> RamSpeechArchive.clearCommand(ctx.getSource().getPlayerOrException())))))
                 .then(Commands.literal("ambient")
                     .then(Commands.literal("text").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),1)))
                     .then(Commands.literal("original").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),2)))
@@ -97,7 +102,7 @@ public final class VoiceRuntime {
 
     private static int help(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [echo/dialogue/preview/original] | /wty cancel"));
-        p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/forget/archive] | /wty ambient [text/original/off] | /wty consent"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
 

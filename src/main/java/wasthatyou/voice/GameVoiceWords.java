@@ -353,7 +353,9 @@ final class GameVoiceWords {
         private static int duration(Ref ref) { return ref.span().end() - ref.span().start(); }
 
         private static int compositionLength(List<Ref> selection) {
-            return selection.stream().mapToInt(ref -> duration(ref) + GAP_SAMPLES).sum();
+            int length=0;
+            for(var ref:selection)length+=duration(ref)+GAP_SAMPLES;
+            return length;
         }
 
         private static List<Ref> shortestValidSelection(List<List<Ref>> options) {
