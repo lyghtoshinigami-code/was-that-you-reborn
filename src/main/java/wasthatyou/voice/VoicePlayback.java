@@ -24,7 +24,7 @@ import java.util.function.Supplier;
 
 public final class VoicePlayback {
 
-    enum Scope { SYNTHETIC, ECHO, LEARNED_ECHO, COMPOSITION, WHOLE_ARCHIVE, RAM_ARCHIVE }
+    enum Scope { SYNTHETIC, FICTIONAL_TEST, ECHO, LEARNED_ECHO, COMPOSITION, WHOLE_ARCHIVE, RAM_ARCHIVE }
 
     private static final class Playback {
         final AudioPlayer player;
@@ -225,6 +225,7 @@ public final class VoicePlayback {
         if (!target.isAlive() || target.isSpectator()) return false;
         return switch (scope) {
             case SYNTHETIC -> false; // Reserved for a future dedicated event.
+            case FICTIONAL_TEST -> VoiceConsent.privateOwner(target) && FirstWords.enabled();
             case ECHO -> VoiceConsent.echoAllowed(target);
             case LEARNED_ECHO -> VoiceConsent.echoAllowed(target) && LanguageAcquisition.learningEnabled(target);
             case COMPOSITION -> LanguageAcquisition.learningEnabled(target) && VoiceConsent.fragmentsAllowed(target);
