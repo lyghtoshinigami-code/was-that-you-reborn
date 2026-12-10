@@ -45,6 +45,8 @@ public final class VoiceRuntime {
                     .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
                     .then(Commands.literal("meaning").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                         .executes(ctx -> meaning(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
+                    .then(Commands.literal("compose").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                        .executes(ctx -> generate(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
                     .then(Commands.literal("generate").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                         .executes(ctx -> generate(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
                     .then(Commands.literal("original").executes(ctx -> synthesisPaused(ctx.getSource().getPlayerOrException()))))
@@ -110,7 +112,7 @@ public final class VoiceRuntime {
     }
 
     private static int help(ServerPlayer p) {
-        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/echo/signal/dialogue/preview/original/meaning/generate] | /wty cancel"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/echo/signal/dialogue/preview/original/meaning/generate/compose] | /wty cancel"));
         p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
@@ -168,20 +170,28 @@ public final class VoiceRuntime {
     private static int generate(ServerPlayer p,String phrase){
         if(!VoiceConsent.privateOwner(p)||!LanguageAcquisition.learningEnabled(p))return 0;
         if(!LanguageAcquisition.idleForTextTest(p)){
-            p.sendSystemMessage(Component.literal("[WTY GENERATE] Aguarde o reconhecimento e estudo ficarem ociosos."));
+            p.sendSystemMessage(Component.literal("[WTY COMPOSE] Reconhecimento ou estudo ocupado."));
             return 0;
         }
-        var frame=VoiceMind.analyze(phrase,LanguageMemory.get(p).lexicon,null);
-        if(!frame.valid())return 0;
+        var snapshot=DynamicLanguageComposer.prepare(phrase,LanguageMemory.get(p).lexicon,null);
+        if(!snapshot.frame().valid())return 0;
         long generation=LanguageAcquisition.sessionGeneration();
         var server=p.getServer();var id=p.getUUID();
-        GeneralizedExpression.generate(frame).whenComplete((proposal,error)->server.execute(()->{
+        DynamicLanguageComposer.compose(snapshot,()->generation==LanguageAcquisition.sessionGeneration())
+                .whenComplete((result,error)->server.execute(()->{
             var current=server.getPlayerList().getPlayer(id);
             if(current!=p||generation!=LanguageAcquisition.sessionGeneration()
                     ||!VoiceConsent.privateOwner(p)||!LanguageAcquisition.learningEnabled(p))return;
-            p.sendSystemMessage(Component.literal(error!=null||proposal==null?
-                    "[WTY GENERATE] Modelo ocupado, indisponível ou proposta rejeitada.":
-                    "[WTY GENERATE | TEXTO EXPERIMENTAL] "+proposal.phrase()));
+            if(error!=null||result==null){
+                p.sendSystemMessage(Component.literal("[WTY COMPOSE] Falha no diagnóstico textual."));
+                return;
+            }
+            if(result.route()==DynamicLanguageComposer.Route.CANCELLED)return;
+            p.sendSystemMessage(Component.literal("[WTY COMPOSE | TEXTO] "+result.route()
+                    +" | tentativas="+result.attempts()+" | vocabulário contextual="+snapshot.vocabularySize()
+                    +" | motivo="+result.reason()));
+            if(!result.text().isBlank())p.sendSystemMessage(Component.literal("[WTY COMPOSE] "+result.text()));
+            p.sendSystemMessage(Component.literal("[WTY COMPOSE] Nenhum áudio reproduzido; /wty test copy é um diagnóstico separado."));
         }));
         return 1;
     }
