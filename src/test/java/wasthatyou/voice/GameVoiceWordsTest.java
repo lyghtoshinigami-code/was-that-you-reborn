@@ -7,6 +7,32 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GameVoiceWordsTest {
+    @Test void extendedDiagnosticCatalogContainsUniqueValidFixedLines() {
+        var catalog=GameVoiceWords.Index.diagnosticCatalog();
+        assertEquals(646,catalog.size());
+        assertEquals(catalog.size(),new java.util.HashSet<>(catalog).size());
+        for(String line:catalog)assertFalse(GameVoiceWords.phrase(line).isEmpty(),line);
+        assertTrue(catalog.contains("isso parece diferente"));
+        assertTrue(catalog.contains("uma caverna grande"));
+        assertTrue(catalog.contains("um pouco de madeira"));
+        assertFalse(catalog.contains("me passe seu cpf"));
+    }
+
+    @Test void newCatalogLineWorksWithExistingAuthorizedFragmentIndex() {
+        var index=new GameVoiceWords.Index();
+        short[] a=new short[6000],b=new short[6000];
+        index.add(a,List.of(new GameVoiceWords.Span("uma",0,1800),
+                new GameVoiceWords.Span("frase",1800,3600)));
+        assertNull(index.testLine(0,java.util.Set.of()));
+        index.add(b,List.of(new GameVoiceWords.Span("interessante",0,1800)));
+        var line=index.testLine(0,java.util.Set.of());
+        assertNotNull(line);
+        assertEquals("uma frase interessante",line.phrase());
+        assertEquals(2,line.sources().size());
+        index.markTestPlayed(line.phrase());
+        assertNull(index.testLine(0,java.util.Set.of()));
+    }
+
     @Test void assemblesOnlyCompleteGamePhrasesAcrossActualClips() {
         var index = new GameVoiceWords.Index();
         short[] a = new short[6000], b = new short[6000], c = new short[6000];
