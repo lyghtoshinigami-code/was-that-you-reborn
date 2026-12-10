@@ -188,6 +188,7 @@ final class VoiceConsent extends SavedData {
             VoiceTranscription.cancel(p.getUUID());
         }
         restored = !allow;
+        if(allow) restored = restoreSession(p,data);
         p.sendSystemMessage(Component.literal(allow
                 ? "[WTY] Autorização salva neste mundo. Aguardando conexão de voz, se necessário. /wty consent deny revoga."
                 : data.readOnly
@@ -225,6 +226,13 @@ final class VoiceConsent extends SavedData {
         return true;
     }
 
+    private static boolean restoreSession(ServerPlayer p,VoiceConsent data) {
+        if(data.readOnly || !data.decided || !data.echo || !privateOwner(p)
+                || !p.isAlive() || p.isSpectator())return false;
+        if(!VoiceEcho.restoreAuthorized(p))return false;
+        return !data.language || LanguageAcquisition.restoreAuthorized(p,data.talk);
+    }
+
     private static void tick(MinecraftServer server) {
         if (server != promptedWorld) { promptedWorld = server; promptedOwner = null; restored = false; fragmentsPrompted = false; importantPrompted=false; }
         if (server.isDedicatedServer() || server.isPublished() || server.getPlayerList().getPlayerCount() != 1) return;
@@ -246,11 +254,9 @@ final class VoiceConsent extends SavedData {
         }
         // Restore is idempotent; the runtime owners can be cleared by disconnect,
         // a Voice Chat state change or leaving a group after the original consent.
-        if (server.overworld().getGameTime()%20 != 0) return;
+        if (server.overworld().getGameTime()%(restored?20:5) != 0) return;
         if (data.readOnly || !data.decided || !data.echo) return;
-        if (!VoiceEcho.restoreAuthorized(p)) { restored=false; return; }
-        if (data.language && !LanguageAcquisition.restoreAuthorized(p,data.talk)) { restored=false; return; }
-        restored = true;
+        restored=restoreSession(p,data);
     }
     static void reset() { promptedWorld = null; promptedOwner = null; restored = false; fragmentsPrompted = false; importantPrompted=false; fragmentRevision++; }
 }

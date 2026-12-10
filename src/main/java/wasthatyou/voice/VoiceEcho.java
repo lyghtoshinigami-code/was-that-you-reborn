@@ -48,7 +48,9 @@ public final class VoiceEcho {
     private static boolean initialized, suspended;
     private static volatile long epoch;
     private static long nextEcho, lastPacket, suppressUntil, accepted, rejected, played, overloaded, invalidFrames;
-    private static PlaybackLevel.Reading lastCompositionLevel;
+    private static PlaybackLevel.Reading lastCompositionLevel, lastCaptureLevel;
+    private static long captureMeterCount, captureClippedCount;
+    private static double captureRmsSum;
     private record Capture(UUID player, long started, List<byte[]> packets) {}
 
     private VoiceEcho() {}
@@ -418,6 +420,12 @@ public final class VoiceEcho {
         if (!allowed(p) || suspended) return;
         invalidFrames += invalidCount;
         if (pcm == null) { rejected++; return; }
+        // Session-only microphone diagnostics: measure whole accepted clips,
+        // not individual words. No selection, amplification or extra audio storage.
+        lastCaptureLevel=PlaybackLevel.measure(pcm);
+        captureMeterCount++;
+        captureRmsSum+=lastCaptureLevel.rms();
+        if(lastCaptureLevel.clipped()>0)captureClippedCount++;
         repertoire.add(pcm);
         LanguageAcquisition.offer(p, pcm, capturedAt, (purpose, expression, spans) -> tagClip(id, generation, pcm, purpose, expression, spans));
         accepted++;
@@ -777,6 +785,12 @@ public final class VoiceEcho {
                 + " | palavras de áudio=" + repertoire.fragments.wordCount()
                 + " | importantes="+repertoire.important.size()+" | segundos importantes="+repertoire.important.samples()/STORED_RATE : "Eco OFF.");
         if(ownerMatches(p) && lastCompositionLevel!=null) tell(p,"Última montagem | "+lastCompositionLevel.summary());
+        if(ownerMatches(p) && lastCaptureLevel!=null) {
+            tell(p,"Última captura (PCM recebido) | "+lastCaptureLevel.summary());
+            tell(p,"Diagnóstico de entrada | amostras medidas="+captureMeterCount
+                    +" | RMS médio="+Math.round(captureRmsSum/Math.max(1,captureMeterCount))
+                    +" | capturas com saturação="+captureClippedCount);
+        }
         return 1;
     }
     private static void tell(ServerPlayer p, String s) { p.sendSystemMessage(Component.literal("[WTY ECHO] " + s)); }
@@ -790,5 +804,8 @@ public final class VoiceEcho {
         pending.clear(); repertoire.clear();
         nextEcho = lastPacket = suppressUntil = accepted = rejected = played = overloaded = invalidFrames = 0;
         lastCompositionLevel=null;
+        lastCaptureLevel=null;
+        captureMeterCount=captureClippedCount=0;
+        captureRmsSum=0;
     }
 }
