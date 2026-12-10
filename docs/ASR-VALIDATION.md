@@ -19,7 +19,7 @@ Run from repo root with the existing model-specific environment, while Minecraft
 .\voice-engine\whisper-models\onnx-env\Scripts\python.exe voice-engine/benchmark_asr.py --recognizer parakeet --manifest C:/wty-test/manifest.csv
 ```
 
-The report contains word error rate (WER), missed speech, false speech on silence, and worker errors by group. WER excludes failed worker responses and silence; interpret alongside error counts and false positives. Zero errors or low WER on a tiny sample does not establish general robustness. The benchmark tests the actual worker but bypasses microphone, Voice Chat transport, segmentation and in-game scheduling; live testing is still necessary.
+The report contains word error rate (WER), missed speech, false speech on silence, and worker errors by group. The original WER excludes failed worker responses and silence. The new wer_including_failures_percent counts missed reference words for failed workers, and coverage_percent reports the proportion of valid worker responses. Interpret together with false positives on silence. Zero errors or low WER on a tiny sample does not establish general robustness. The benchmark tests the actual worker but bypasses microphone, Voice Chat transport, segmentation and in-game scheduling; live testing is still necessary.
 
 ## Acceptance
 - `./gradlew.bat clean test build` with working JDK, Gradle and dependencies.
@@ -29,3 +29,5 @@ The report contains word error rate (WER), missed speech, false speech on silenc
 - Compare model results only after collecting representative samples. Qwen 3.5 2B remains unchanged; the ASR comparison is separate.
 
 This is a stabilization candidate, not a certified working build. Tests require actual execution and review before merging.
+
+See [PHASE-2-ACCEPTANCE.md](PHASE-2-ACCEPTANCE.md) for the executed offline test results and remaining acceptance procedure.
