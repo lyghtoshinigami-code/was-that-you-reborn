@@ -146,5 +146,13 @@
         "type": "event"
       }
     ]
+  },
+  "darkness.repel": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.roar",
+        "type": "event"
+      }
+    ]
   }
 }

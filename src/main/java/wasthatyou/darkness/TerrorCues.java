@@ -34,7 +34,7 @@ public final class TerrorCues {
     }
     public static double overtoneGain(double exposure){
         if(exposure<OVERTONE_START || exposure>=HUSH_TICK)return 0;
-        return 0.04+0.12*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));
+        return 0.065+0.21*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));
     }
     public static double overtonePitch(double exposure){
         return 0.60+0.13*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));

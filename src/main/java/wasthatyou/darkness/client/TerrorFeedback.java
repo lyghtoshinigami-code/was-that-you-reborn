@@ -5,6 +5,7 @@ import java.util.ArrayDeque;
 import java.util.List;
 import net.minecraft.resources.ResourceLocation;
 import wasthatyou.darkness.ScatteredSounds;
+import wasthatyou.darkness.PursuitCadence;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
@@ -24,6 +25,10 @@ final class TerrorFeedback {
     private static SimpleSoundInstance beat, finale, repelled;
     private static final ArrayDeque<List<SimpleSoundInstance>> scattered = new ArrayDeque<>();
     private static TensionLoop tension, overtone;
+    private static final PursuitCadence gait=new PursuitCadence();
+    private static final ArrayDeque<List<SimpleSoundInstance>> movement=new ArrayDeque<>();
+    private static boolean positionKnown;
+    private static double lastX,lastZ,walkingAngle;
     private TerrorFeedback() {}
 
     private static SimpleSoundInstance play(SoundEvent event,float pitch,float volume){
@@ -37,7 +42,39 @@ final class TerrorFeedback {
     private static void clearScattered(){
         while(!scattered.isEmpty())scattered.removeFirst().forEach(TerrorFeedback::stop);
     }
+    private static void clearMovement(){
+        while(!movement.isEmpty())movement.removeFirst().forEach(TerrorFeedback::stop);
+        gait.reset();positionKnown=false;
+    }
+    private static void tickMovement(int exposure){
+        var client=Minecraft.getInstance();
+        var p=client.player;
+        if(p==null || exposure<30 || exposure>=TerrorCues.HUSH_TICK)return;
+        double x=p.getX(),z=p.getZ();
+        double dx=positionKnown?x-lastX:0,dz=positionKnown?z-lastZ:0;
+        if(!positionKnown)walkingAngle=RANDOM.nextDouble()*Math.PI*2;
+        positionKnown=true;lastX=x;lastZ=z;
+        double speed=Math.hypot(dx,dz);
+        if(speed>0.04 && speed<=1.5){
+            double behind=Math.atan2(-dz,-dx);
+            double delta=Math.atan2(Math.sin(behind-walkingAngle),Math.cos(behind-walkingAngle));
+            walkingAngle+=delta*0.26;
+        }
+        if(!gait.tick(speed,p.isSprinting(),RANDOM.nextInt(5)-2))return;
+        boolean running=gait.running();
+        double angle=walkingAngle+(RANDOM.nextBoolean()?0.16:-0.16);
+        double distance=running?0.72:0.90;
+        double sx=x+Math.cos(angle)*distance,sz=z+Math.sin(angle)*distance;
+        float pitch=running?1.08f+RANDOM.nextFloat()*0.08f:0.83f+RANDOM.nextFloat()*0.08f;
+        float volume=running?0.50f:0.46f;
+        var group=List.of(spatial("heavy_step",volume,pitch,sx,p.getY(),sz),
+            spatial("heavy_chain",volume*0.46f,pitch*0.95f,sx,p.getY(),sz));
+        while(movement.size()>=2)movement.removeFirst().forEach(TerrorFeedback::stop);
+        movement.addLast(group);
+        group.forEach(client.getSoundManager()::play);
+    }
     private static void playScattered(ScatteredSounds.Cue cue){
+        if(cue.kind()==ScatteredSounds.Kind.HEAVY_STEP)return; // dedicated adaptive lane
         var client=Minecraft.getInstance();
         if(client.player==null)return;
         var p=client.player;
@@ -81,12 +118,12 @@ final class TerrorFeedback {
             this.upper=upper;
             looping=true; delay=0; relative=true;
             attenuation=SoundInstance.Attenuation.NONE;
-            volume=upper?0.025f:0.035f; pitch=upper?0.90f:0.55f;
+            volume=upper?0.065f:0.035f; pitch=upper?1.0f:0.55f;
         }
         void update(int exposure){
             desired=(float)(upper?TerrorCues.overtoneGain(exposure):TerrorCues.tensionGain(exposure));
-            if(foregroundTicks>0)desired*=upper?0.70f:0.40f;
-            desiredPitch=upper?(float)(0.90+0.12*TerrorCues.tremor(exposure)):0.55f+0.12f*(float)TerrorCues.tremor(exposure);
+            if(foregroundTicks>0)desired*=upper?0.85f:0.40f;
+            desiredPitch=upper?1.0f:0.55f+0.12f*(float)TerrorCues.tremor(exposure);
         }
         @Override public void tick(){
             volume+=(desired-volume)*0.12f;
@@ -97,7 +134,7 @@ final class TerrorFeedback {
 
     static void accept(int exposure,boolean enabled){
         if(exposure<=0 || !enabled){
-            clearScattered();stop(beat);stopTension();beat=null;
+            clearScattered();clearMovement();stop(beat);stopTension();beat=null;
             schedule=null;nextCue=0;previous=0;beatDelay=0;foregroundTicks=0;
             return;
         }
@@ -123,6 +160,7 @@ final class TerrorFeedback {
     static void tick(int exposure,boolean enabled){
         if(!enabled || exposure<=0 || exposure>=DarknessRules.FATAL_TICKS)return;
         if(foregroundTicks>0)foregroundTicks--;
+        tickMovement(exposure);
         if(TerrorCues.tensionGain(exposure)>0){
             if(tension==null){
                 tension=new TensionLoop(false);
@@ -150,7 +188,7 @@ final class TerrorFeedback {
         accept(0,false);
         stop(repelled);
         // A distinct, restrained creature recoil, exempt from world ducking.
-        repelled=play(SoundEvents.ENDERMAN_SCREAM,0.78f,0.48f);
+        repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.repel")),1.0f,0.66f);
     }
     static void disconnect(){
         accept(0,false);stop(finale);finale=null;stop(repelled);repelled=null;
