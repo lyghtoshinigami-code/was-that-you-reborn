@@ -41,7 +41,11 @@ public final class VoiceRuntime {
                     .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND))
                     .then(Commands.literal("copy").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
                     .then(Commands.literal("signal").executes(ctx -> VoiceEcho.testSignal(ctx.getSource().getPlayerOrException())))
-                    .then(Commands.literal("echo").executes(ctx -> VoiceEcho.testRecognized(ctx.getSource().getPlayerOrException())))
+                    .then(Commands.literal("echo")
+                        .executes(ctx -> VoiceEcho.testRecognized(ctx.getSource().getPlayerOrException()))
+                        .then(Commands.argument("categoria",com.mojang.brigadier.arguments.StringArgumentType.word())
+                            .executes(ctx -> echoCategory(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"categoria")))))
+                    .then(Commands.literal("roles").executes(ctx -> VoiceEcho.roleStatus(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("dialogue").executes(ctx -> LanguageAcquisition.startDialogueTest(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
                     .then(Commands.literal("meaning").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
@@ -114,9 +118,18 @@ public final class VoiceRuntime {
     }
 
     private static int help(ServerPlayer p) {
-        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/echo/signal/dialogue/preview/original/meaning/generate/compose] | /wty cancel"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/echo/roles/signal/dialogue/preview/original/meaning/generate/compose] | /wty cancel"));
         p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
+    }
+
+    private static int echoCategory(ServerPlayer p,String raw){
+        var category=VoiceRoles.EchoCategory.parse(raw);
+        if(category==null){
+            p.sendSystemMessage(Component.literal("[WTY ECHO] Categorias: call, invite, greeting, question, discovery, reaction, farewell."));
+            return 0;
+        }
+        return VoiceEcho.testRecognized(p,category);
     }
 
     private static int fragmentExpression(ServerPlayer player, NativeGrammar.Intent intent) {
