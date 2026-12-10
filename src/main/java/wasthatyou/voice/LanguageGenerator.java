@@ -30,7 +30,8 @@ final class LanguageGenerator {
         // Membership in a bounded frame-specific construction is the provenance
         // check; lexical similarity by itself cannot establish semantic equivalence.
         if(!allowed.contains(candidate))return new Evaluation(candidate,Rejection.NOT_EQUIVALENT);
-        if(frame.goal()==VoiceMind.Goal.QUESTION && frame.topic()!=null &&
+        if(frame.topic()!=null && (frame.goal()==VoiceMind.Goal.QUESTION || frame.understanding().purpose()==LanguageLexicon.Purpose.DISCOVERY
+                || frame.understanding().certainty()==NativeDialogue.Certainty.TENTATIVE) &&
                 !VoiceMind.tokens(candidate).contains(frame.topic().surface()))
             return new Evaluation(candidate,Rejection.WRONG_TOPIC);
         if(frame.understanding().certainty()==NativeDialogue.Certainty.TENTATIVE &&
