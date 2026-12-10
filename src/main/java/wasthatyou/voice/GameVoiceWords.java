@@ -69,6 +69,14 @@ final class GameVoiceWords {
         String token = LanguageLexicon.normalize(raw).replaceAll("^[^\\p{L}]+|[^\\p{L}]+$","");
         return SINGLE.matcher(token).matches() ? token : "";
     }
+    /** Any sentence of single words, for the explicit free-sentence command. */
+    static List<String> freeWords(String text) {
+        if (!LanguageLexicon.safeInput(text) || !text.matches("[\\p{L} ,.!?]+")) return List.of();
+        var tokens = Arrays.stream(LanguageLexicon.normalize(text).split("[ ,.!?]+"))
+                .filter(t -> !t.isEmpty()).toList();
+        return tokens.size()<2 || tokens.size()>12 || tokens.stream().anyMatch(t -> fragmentWord(t).isEmpty())
+                ? List.of() : tokens;
+    }
     static List<String> phrase(String text) {
         if (!LanguageLexicon.safeInput(text) || !text.matches("[\\p{L} ,.!?]+")) return List.of();
         String clean = LanguageLexicon.normalize(text).replaceAll("[,.!?]"," ").replaceAll("\\s+"," ").strip();
@@ -151,6 +159,7 @@ final class GameVoiceWords {
         }
         void clear() { words.clear(); sources.clear(); playedTestLines.clear(); playedNativeLines.clear(); }
         int wordCount() { return words.size(); }
+        boolean has(String word) { return words.containsKey(word); }
         List<String> missingWords(String line) {
             return phrase(line).stream().distinct().filter(w -> !words.containsKey(w)).toList();
         }
@@ -441,7 +450,12 @@ final class GameVoiceWords {
             return composeDetailed(line,variation,true);
         }
         private Composition composeDetailed(String line,int variation,boolean diagnostic) {
-            var tokens = phrase(line);
+            return composeTokens(phrase(line),variation,diagnostic);
+        }
+        Composition composeFree(String line,int variation) {
+            return composeTokens(freeWords(line),variation,true);
+        }
+        private Composition composeTokens(List<String> tokens,int variation,boolean diagnostic) {
             if (tokens.isEmpty()) return null;
             var options = new ArrayList<List<Ref>>();
             List<Ref> selection = new ArrayList<>();

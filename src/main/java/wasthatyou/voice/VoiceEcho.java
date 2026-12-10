@@ -717,6 +717,39 @@ public final class VoiceEcho {
             return 1;
         } catch (java.io.IOException e) { tell(p,"[WTY PALAVRAS] Falha ao apagar."); return 0; }
     }
+    /** Owner-only: any sentence built from words the owner has already said. */
+    static synchronized int sayWords(ServerPlayer p,String sentence) {
+        if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.fragmentsAllowed(p)
+                || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {
+            tell(p,"[WTY COPY] Requer mundo solo privado, Voice Chat conectado e montagem autorizada (/wty consent).");
+            return 0;
+        }
+        if (FirstWords.busy() || VoicePlayback.isPlaying(p.getUUID())) {
+            tell(p,"[WTY COPY] Reprodução ocupada."); return 0;
+        }
+        var words=GameVoiceWords.freeWords(sentence);
+        if (words.isEmpty()) { tell(p,"[WTY COPY] Use de 2 a 12 palavras, sem números."); return 0; }
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        var index=repertoire.fragments;
+        try {
+            var bank=wordBank(p);
+            if (bank.enabled()) index=bank.indexFor(words);
+        } catch (java.io.IOException e) { tell(p,"[WTY COPY] Não foi possível ler as palavras salvas."); }
+        var candidate=index.composeFree(sentence,p.getRandom().nextInt());
+        if (candidate==null) {
+            var available=index;
+            var missing=words.stream().distinct().filter(w -> !available.has(w)).toList();
+            tell(p,"[WTY COPY] "+(missing.isEmpty()
+                    ? "Falta uma segunda gravação diferente ou a frase ficou longa."
+                    : "Faltam: "+String.join(", ",missing)));
+            return 0;
+        }
+        if (!playComposition(p,p.getEyePosition(),sentence,candidate.pcm(),candidate.sources(),true)) {
+            tell(p,"[WTY COPY] Reprodução indisponível."); return 0;
+        }
+        tell(p,"[EFEITO ARTIFICIAL — TESTE PRIVADO] "+sentence);
+        return 1;
+    }
     /** Owner-only test of one fixed confrontation line. number 0 picks any line that can be assembled. */
     static synchronized int testConfrontation(ServerPlayer p,int number) {
         if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.fragmentsAllowed(p)

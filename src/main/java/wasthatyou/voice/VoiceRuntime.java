@@ -37,6 +37,10 @@ public final class VoiceRuntime {
                     RamSpeechArchive.diagnostics(p);
                     return 1;
                 }))
+                .then(Commands.literal("dizer")
+                    .then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                        .executes(ctx -> VoiceEcho.sayWords(ctx.getSource().getPlayerOrException(),
+                            com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
                 .then(Commands.literal("palavras")
                     .executes(ctx -> VoiceEcho.wordStatus(ctx.getSource().getPlayerOrException()))
                     .then(Commands.literal("salvar").executes(ctx -> VoiceEcho.saveWords(ctx.getSource().getPlayerOrException())))
@@ -128,7 +132,7 @@ public final class VoiceRuntime {
 
     private static int help(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/confront/echo/roles/signal/dialogue/preview/original/meaning/generate/compose] | /wty cancel"));
-        p.sendSystemMessage(Component.literal("[WTY] /wty palavras [salvar/apagar] | /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty dizer <frase> | /wty palavras [salvar/apagar] | /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
 

@@ -24,6 +24,16 @@ class WordBankTest {
         var index=later.indexFor(GameVoiceWords.phrase("Esse é meu lugar."));
         assertNotNull(index.composeDetailed("Esse é meu lugar.",0));
     }
+    @Test void anySentenceOfSavedWordsCanBeSaid() throws IOException {
+        var dir=Files.createTempDirectory("wty").resolve("player");
+        var bank=new WordBank(dir);
+        bank.enable();
+        bank.remember(new short[12000],spans("viu","meu","cachorro"));
+        var index=bank.indexFor(GameVoiceWords.freeWords("Viu meu cachorro?"));
+        assertNotNull(index.composeFree("Viu meu cachorro?",0));
+        assertNull(index.composeFree("viu meu gato",0));
+        assertTrue(GameVoiceWords.freeWords("senha 1234").isEmpty());
+    }
     @Test void nothingIsSavedWithoutOptInAndEraseRemovesEverything() throws IOException {
         var dir=Files.createTempDirectory("wty").resolve("player");
         var bank=new WordBank(dir);
