@@ -36,11 +36,9 @@ The default remains `base`; the property selects `small` only for that developme
 
 Install/update Ollama and download `qwen3.5:2b` using `ollama pull qwen3.5:2b`. Confirm the new model works before optionally removing the old one using `ollama rm qwen3:1.7b`. Removing that model also affects any older project that still requires it.
 
-The Reborn uses the new model exclusively through the loopback Ollama endpoint, with structured semantic output, a 2048-token context, thinking disabled, and a shared inference admission budget. Study runs when recognition has been idle and enough observations exist; it does not play audio. `/wtylanguage study` requests a study when eligible; `/wtylanguage status` shows the model and study counters. If Ollama is unavailable, recognition and rule-based vocabulary still work; model hypotheses are not treated as proven meanings. No external model fallback.
+The Reborn uses the new model exclusively through the loopback Ollama endpoint, with structured semantic output, a 2048-token context, thinking disabled, and a shared inference admission budget. Study runs when recognition has been idle and enough observations exist; it does not play audio. Studies run automatically when eligible; `/wty status` shows the model and study counters. If Ollama is unavailable, recognition and rule-based vocabulary still work; model hypotheses are not treated as proven meanings. No external model fallback.
 
-### Natural speech and voice acceptance tests
-
-For the experimental Parakeet installation already configured locally:
+### Commands and acceptance tests
 
 ```powershell
 .\gradlew.bat test
@@ -48,27 +46,28 @@ For the experimental Parakeet installation already configured locally:
 .\gradlew.bat runClient -PwtyRecognizer=parakeet
 ```
 
-Speak ordinary Portuguese during gameplay. No deliberate isolated-word drill is required for text learning or whole-recording replay. Test the independent stages:
-- `/wtylanguage status`: check recognized observations and dictionary coverage.
-- `/wtyecho status`: check accepted recordings and recognized recordings separately from audio words.
-- `/wtyecho recognized`: explicitly replay a recognized recording of your own voice, unchanged in wording and labeled as an echo.
-- `/wtyvoice express preview`: native sentence generation without audio.
-- `/wtytalk test`: up to three spoken-input/text-output dialogue turns with limited topic memory.
-- `/wtyvoice ambient text`: opt-in ambient text monologues; `/wtyvoice ambient original` uses the fictional synthesized voice instead. `/wtyvoice ambient off` disables them.
+All active commands are under `/wty`. Speak normally after granting separate world-local consent; recognition, learning and eligible studies run automatically.
 
-The private fragment test can now use approximate continuous-speech token intervals, but only a finite vocabulary shared by the native fictional monologue frames. Candidates require transcript/token spelling agreement and bounded non-overlapping times. The montage is explicitly labeled and artificially processed; token timestamps do not prove acoustic word boundaries. Short two-word native frames reduce the required coverage. Check `continuous_candidates`, `validated`, and `FRAGMENTS_INDEXED` in the local log; then test `/wtyvoice express`. This is experimental and requires listening validation. Full voice cloning, arbitrary new utterances in real people's voices and third-party impersonation are not part of this implementation. Do not report those as working based on text-recognition metrics. Whole recordings and replay metadata are cleared on disconnect or consent revocation; no raw audio files or new external services are required.
+| Command | Purpose |
+|---|---|
+| `/wty` | Help |
+| `/wty status` | Voice, echo, language and ambient diagnostics |
+| `/wty test` | Labeled private native fragment montage |
+| `/wty test echo` | Labeled whole-recording self-echo |
+| `/wty test dialogue` | Three-turn spoken-input/text-output dialogue |
+| `/wty test preview` | Text-only native expression |
+| `/wty test original` | Separate fictional synthesized voice |
+| `/wty cancel` | Cancel current dialogue/playback |
+| `/wty memory words` | Inspect learned text (may appear in logs) |
+| `/wty memory forget` | Erase learned text and disable learning |
+| `/wty memory archive` | Archive counters |
+| `/wty ambient text/original/off` | Opt-in ambient mode |
+| `/wty consent` | Reopen clickable consent choices |
+| `/wty consent allow/deny` | Authorize/revoke capture, learning and talk |
+| `/wty consent fragments on/off` | Separate montage permission |
+| `/wty consent archive on/off` | Separate archive permission |
 
-### Smoke tests
-
-- `/wtyvoice status` — voice runtime.
-- `/wtyvoice test` — bundled spatial WAV.
-- `/wtyvoice synth` — local fictional synthesis.
-- `/wtyecho status` and `/wtyecho test` — captured self-echo.
-- `/wtylanguage status` — recognition and learning counters.
-- `/wtyecho compose test` — consented fragment assembly when enough source words exist.
-- `/wtyvoiceconsent deny` — revoke capture and replay.
-- `/wtyvoice off` — disable the synthesis engine and stop active playback.
-- `/wtyvoiceconsent notice` — reopen consent choices.
+Old standalone listener/transcription prototypes are no longer initialized or registered. Real-game listening validation is required; approximate fragment timestamps do not establish acoustic word completeness. No change to the current audio pipeline.
 
 ### Useful speech memory
 
@@ -76,16 +75,7 @@ The original temporary FIFO remains capped at 20 minutes of captured audio. An o
 
 The archive survives FIFO eviction and can preserve aligned word fragments for composition if fragment consent is enabled. Only actual successful playback starts refresh usage, including the exact source clips used in successful compositions. Frequency, usage and recency determine replacements. Thirty minutes without hearing or using an archived expression expires its retained audio. The persistent text lexicon forgets items after 256 subsequent accepted observations without hearing or using them; old save formats remain compatible. The archive is RAM-only and clears on disconnect or revocation. No automatic speech, no raw audio on disk, no multiplayer voice replay. Long recordings are not promoted as independent audio words; isolated words can be promoted and validated fragments can survive within useful retained phrases.
 
-- `/wtyvoiceconsent important_notice` — show consent choices (automatically offered in a private world after language authorization).
-- `/wtyecho important status` — counts and categories.
-- `/wtyecho important list` — explicitly inspect recognized retained short phrases; the game may log them, so do not share logs containing private speech.
-- `/wtyecho important play invite` — manually play a useful invitation; replace `invite` with another category such as `question`, `description`, `wait`, `object`, or `other`.
-- `/wtyecho important clear` — clear this archive without deleting the temporary FIFO.
-- `/wtyvoiceconsent important_off` — revoke archive permission and clear it.
-
-### Archive test
-
-Authorize language and the new archive, then say a short phrase such as “vem aqui” at least twice in distinct accepted captures (leave enough time for the five-second recognition cadence and the local worker). Inspect status and list; play the invitation manually. Confirm old recordings leave the temporary FIFO while important ones remain, expiration releases unused entries, and revocation stops archive playback. No guarantee of a promotion until the recognizer actually accepts both samples. The new tests cover these policies at source level; full Gradle and in-game verification remain required.
+Inspect archive counts with `/wty memory archive`. Revoke and clear it with `/wty consent archive off`. The automatic archive policy remains unchanged; category playback commands are retired.
 
 ### Verification gate
 
@@ -98,15 +88,15 @@ All migrated Java tests and Python worker tests must pass. Confirm silence witho
 
 ### THE VOICE — REFINEMENT / R1
 
-Preserved the in-game validated source baseline in `the-voice-validated-baseline`. Text memory now accepts up to 2048 bounded entries in the existing save format. Consistent learned definitions deserve retention even when intent remains unknown. Native text dialogue distinguishes common implicit questions, negative statements, tentative reports and simple contrast clauses. These are bounded heuristics, not a complete Portuguese parser or confirmed world facts. Existing private, clearly labeled artificial audio tests are unchanged. Test with `./gradlew.bat test` and `/wtytalk test`; real-game validation is still required.
+Preserved the in-game validated source baseline in `the-voice-validated-baseline`. Text memory now accepts up to 2048 bounded entries in the existing save format. Consistent learned definitions deserve retention even when intent remains unknown. Native text dialogue distinguishes common implicit questions, negative statements, tentative reports and simple contrast clauses. These are bounded heuristics, not a complete Portuguese parser or confirmed world facts. Existing private, clearly labeled artificial audio tests are unchanged. Test with `./gradlew.bat test` and `/wty test dialogue`; real-game validation is still required.
 
 ### THE VOICE — REFINEMENT / R2
 
-`/wtylanguage status` now includes a rolling 128-result recognition window (accepted, empty, filtered, failed; p50/p95 of accepted end-to-end recognition latency). These are not FPS or recognition-accuracy measurements. Invalid linguistic observations no longer inflate accepted counts or unnecessarily dirty the text save. Text memory applies its capacity limit once per utterance, protecting the current batch. Dialogue diagnostics expose only intent and certainty categories. No changes to the copied-voice waveform, extraction or assembly path.
+`/wty status` now includes a rolling 128-result recognition window (accepted, empty, filtered, failed; p50/p95 of accepted end-to-end recognition latency). These are not FPS or recognition-accuracy measurements. Invalid linguistic observations no longer inflate accepted counts or unnecessarily dirty the text save. Text memory applies its capacity limit once per utterance, protecting the current batch. Dialogue diagnostics expose only intent and certainty categories. No changes to the copied-voice waveform, extraction or assembly path.
 
 ### THE VOICE — REFINEMENT / R3
 
-Explicit private composition diagnostics now have a marked normal profile and a 1-in-5 intentional electronic dropout profile. Every composition retains its existing artificial effect and adds a short electronic identifier. Silence is rejected before playback; profile and sample count are logged without audio. No changes to word extraction, timing, grammar coverage, or recorded-voice similarity. The dropout is a fictional malfunction, not evidence of failed recognition. Test with `/wtyvoice express` and inspect `COMPOSITION_EFFECT`. Real-game listening tests still required.
+Explicit private composition diagnostics now have a marked normal profile and a 1-in-5 intentional electronic dropout profile. Every composition retains its existing artificial effect and adds a short electronic identifier. Silence is rejected before playback; profile and sample count are logged without audio. No changes to word extraction, timing, grammar coverage, or recorded-voice similarity. The dropout is a fictional malfunction, not evidence of failed recognition. Test with `/wty test` and inspect `COMPOSITION_EFFECT`. Real-game listening tests still required.
 
 ### THE VOICE — REFINEMENT / R4
 

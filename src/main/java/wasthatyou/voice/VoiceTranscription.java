@@ -9,11 +9,9 @@ import de.maxhenkel.voicechat.api.events.PlayerDisconnectedEvent;
 import de.maxhenkel.voicechat.api.events.PlayerStateChangedEvent;
 import de.maxhenkel.voicechat.api.opus.OpusDecoder;
 
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 
-import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -72,40 +70,6 @@ public final class VoiceTranscription {
                         cancel(handler.player.getUUID())
         );
 
-        CommandRegistrationCallback.EVENT.register(
-                (dispatcher, registry, environment) -> {
-
-                    dispatcher.register(
-                        Commands.literal("wtytranscribe")
-                            .then(
-                                Commands.literal("test")
-                                    .executes(context ->
-                                        start(
-                                            context.getSource()
-                                                .getPlayerOrException()
-                                        )
-                                    )
-                            )
-                            .then(
-                                Commands.literal("stop")
-                                    .executes(context -> {
-
-                                        ServerPlayer player =
-                                            context.getSource()
-                                                .getPlayerOrException();
-
-                                        cancel(player.getUUID());
-
-                                        tell(player,
-                                            "Transcription cancelled.");
-
-                                        return 1;
-                                    })
-                            )
-                    );
-                }
-        );
-
         log("Transcription test initialized.");
     }
 
@@ -160,7 +124,7 @@ public final class VoiceTranscription {
         active = new Session(player);
 
         tell(player,
-                "Local transcription authorized for 8 seconds. No recording saved. /wtytranscribe stop to cancel.");
+                "Local transcription authorized for 8 seconds. No recording saved. /wty consent deny to cancel.");
 
         log("Authorized transcription test started.");
 

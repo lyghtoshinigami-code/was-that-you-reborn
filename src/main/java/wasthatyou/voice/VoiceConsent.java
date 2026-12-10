@@ -1,6 +1,5 @@
 package wasthatyou.voice;
 
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.HolderLookup;
@@ -80,48 +79,49 @@ final class VoiceConsent extends SavedData {
         if (initialized) return;
         initialized = true;
         ServerTickEvents.END_SERVER_TICK.register(VoiceConsent::tick);
-        CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
-                dispatcher.register(Commands.literal("wtyvoiceconsent")
-                        .then(Commands.literal("allow").executes(c -> choose(c.getSource().getPlayerOrException(),true)))
-                        .then(Commands.literal("deny").executes(c -> choose(c.getSource().getPlayerOrException(),false)))
-                        .then(Commands.literal("fragments_on").executes(c -> chooseFragments(c.getSource().getPlayerOrException(),true)))
-                        .then(Commands.literal("fragments_off").executes(c -> chooseFragments(c.getSource().getPlayerOrException(),false)))
-                        .then(Commands.literal("fragments_notice").executes(c -> { var p=c.getSource().getPlayerOrException(); if (!privateOwner(p)) return 0; fragmentsNotice(p); return 1; }))
-                        .then(Commands.literal("important_on").executes(c -> chooseImportant(c.getSource().getPlayerOrException(),true)))
-                        .then(Commands.literal("important_off").executes(c -> chooseImportant(c.getSource().getPlayerOrException(),false)))
-                        .then(Commands.literal("important_notice").executes(c -> {
-                            var p=c.getSource().getPlayerOrException();if(!privateOwner(p))return 0;importantNotice(p);return 1;
-                        }))
-                        .then(Commands.literal("notice").executes(c -> {
-                            var p = c.getSource().getPlayerOrException();
-                            if (!privateOwner(p)) return 0; notice(p); return 1;
-                        }))));
+    }
+    static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> commands() {
+        return Commands.literal("consent")
+                .executes(c -> {
+                    var p=c.getSource().getPlayerOrException();
+                    if (!privateOwner(p)) return 0;
+                    notice(p); fragmentsNotice(p); importantNotice(p);
+                    return 1;
+                })
+                .then(Commands.literal("allow").executes(c -> choose(c.getSource().getPlayerOrException(),true)))
+                .then(Commands.literal("deny").executes(c -> choose(c.getSource().getPlayerOrException(),false)))
+                .then(Commands.literal("fragments")
+                    .then(Commands.literal("on").executes(c -> chooseFragments(c.getSource().getPlayerOrException(),true)))
+                    .then(Commands.literal("off").executes(c -> chooseFragments(c.getSource().getPlayerOrException(),false))))
+                .then(Commands.literal("archive")
+                    .then(Commands.literal("on").executes(c -> chooseImportant(c.getSource().getPlayerOrException(),true)))
+                    .then(Commands.literal("off").executes(c -> chooseImportant(c.getSource().getPlayerOrException(),false))));
     }
     private static void notice(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] Autorizar escuta, aprendizado e conversas neste mundo privado?").withStyle(ChatFormatting.GOLD));
         p.sendSystemMessage(Component.literal("Apenas sua voz transmitida pelo Simple Voice Chat. Áudio temporário em RAM, palavras curtas salvas no mundo, processamento local. Evite dados pessoais. Pode revogar quando quiser."));
         p.sendSystemMessage(Component.literal("[AUTORIZAR]").withStyle(s -> s.withColor(ChatFormatting.GREEN)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent allow")))
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent allow")))
                 .append(Component.literal("   "))
                 .append(Component.literal("[NÃO AUTORIZAR]").withStyle(s -> s.withColor(ChatFormatting.RED)
-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent deny")))));
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent deny")))));
     }
     private static void fragmentsNotice(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] Permitir que a criatura junte pequenos trechos da sua própria voz em frases novas de português cotidiano, além de expressões do Minecraft?").withStyle(ChatFormatting.GOLD));
         p.sendSystemMessage(Component.literal("Somente você ouve, neste mundo solo privado; trechos ficam em RAM e nunca são exportados. A voz terá efeito perceptível de criatura. Opção separada da gravação normal."));
         p.sendSystemMessage(Component.literal("[AUTORIZAR MONTAGEM]").withStyle(st -> st.withColor(ChatFormatting.GREEN)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent fragments_on")))
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent fragments on")))
                 .append(Component.literal("   "))
                 .append(Component.literal("[NÃO AUTORIZAR]").withStyle(st -> st.withColor(ChatFormatting.RED)
-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent fragments_off")))));
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent fragments off")))));
     }
     private static void importantNotice(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] Autorizar repertório separado de falas úteis? Até 2 minutos adicionais de áudio em RAM, descartado por desuso ou ao sair. Apenas sua voz, neste mundo privado.").withStyle(ChatFormatting.GOLD));
         p.sendSystemMessage(Component.literal("[AUTORIZAR]").withStyle(s->s.withColor(ChatFormatting.GREEN)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent important_on")))
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent archive on")))
                 .append(Component.literal("   "))
                 .append(Component.literal("[NÃO AUTORIZAR]").withStyle(s->s.withColor(ChatFormatting.RED)
-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wtyvoiceconsent important_off")))));
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent archive off")))));
     }
     static boolean importantAllowed(ServerPlayer p) {
         if(!privateOwner(p))return false;
@@ -135,7 +135,7 @@ final class VoiceConsent extends SavedData {
         if(!privateOwner(p)||!get(p).updateImportant(allow))return 0;
         importantPrompted=true;
         if(!allow)VoiceEcho.clearImportant();
-        p.sendSystemMessage(Component.literal(allow?"[WTY] Repertório importante autorizado. /wtyvoiceconsent important_off revoga."
+        p.sendSystemMessage(Component.literal(allow?"[WTY] Repertório importante autorizado. /wty consent archive off revoga."
                 :"[WTY] Repertório importante apagado e desativado."));
         return 1;
     }
@@ -163,7 +163,7 @@ final class VoiceConsent extends SavedData {
             VoiceEcho.clearFragments(); FirstWords.clearLanguageContext();
         }
         fragmentsPrompted = true;
-        p.sendSystemMessage(Component.literal(allow ? "[WTY] Montagem de falas autorizada neste mundo. /wtyvoiceconsent fragments_off revoga."
+        p.sendSystemMessage(Component.literal(allow ? "[WTY] Montagem de falas autorizada neste mundo. /wty consent fragments off revoga."
                 : "[WTY] Montagem de falas desligada. Os demais sistemas de voz não foram alterados."));
         return 1;
     }
@@ -189,10 +189,10 @@ final class VoiceConsent extends SavedData {
         }
         restored = !allow;
         p.sendSystemMessage(Component.literal(allow
-                ? "[WTY] Autorização salva neste mundo. Aguardando conexão de voz, se necessário. /wtyvoiceconsent deny revoga."
+                ? "[WTY] Autorização salva neste mundo. Aguardando conexão de voz, se necessário. /wty consent deny revoga."
                 : data.readOnly
                     ? "[WTY] Escuta desligada nesta sessão. O formato da preferência salva é incompatível."
-                    : "[WTY] Escuta, aprendizado e conversa desligados. /wtyvoiceconsent notice reabre a escolha."));
+                    : "[WTY] Escuta, aprendizado e conversa desligados. /wty consent reabre a escolha."));
         return 1;
     }
 
@@ -235,7 +235,7 @@ final class VoiceConsent extends SavedData {
             var data = get(p);
             if (data.readOnly) return;
             if (!data.decided) notice(p);
-            else if (data.echo) p.sendSystemMessage(Component.literal("[WTY] Preferência de voz deste mundo autorizada. /wtyvoiceconsent deny para revogar."));
+            else if (data.echo) p.sendSystemMessage(Component.literal("[WTY] Preferência de voz deste mundo autorizada. /wty consent deny para revogar."));
         }
         var data = get(p);
         if (!data.readOnly && data.language && !data.fragmentsDecided && !fragmentsPrompted) {

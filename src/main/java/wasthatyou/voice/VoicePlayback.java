@@ -6,9 +6,7 @@ import de.maxhenkel.voicechat.api.audiochannel.AudioPlayer;
 import de.maxhenkel.voicechat.api.audiochannel.LocationalAudioChannel;
 import de.maxhenkel.voicechat.api.opus.OpusEncoder;
 
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 
-import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -89,25 +87,7 @@ public final class VoicePlayback {
         registered = true;
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(VoicePlayback::tickPlayback);
 
-        CommandRegistrationCallback.EVENT.register(
-                (dispatcher, registryAccess, environment) -> {
-
-                    dispatcher.register(
-                            Commands.literal("wtyvoice")
-                                    .then(
-                                            Commands.literal("test")
-                                                    .executes(context ->
-                                                            test(
-                                                                context.getSource()
-                                                                    .getPlayerOrException()
-                                                            )
-                                                    )
-                                    )
-                    );
-                }
-        );
-
-        log("Playback commands registered.");
+        log("Playback lifecycle initialized.");
     }
 
     private static int test(ServerPlayer player) {

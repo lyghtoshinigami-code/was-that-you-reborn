@@ -4,7 +4,6 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.commands.Commands;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,56 +23,46 @@ public final class VoiceRuntime {
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> { FirstWords.reset(); AmbientExpression.reset(); });
         ServerTickEvents.END_SERVER_TICK.register(AmbientExpression::tick);
-        CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) -> dispatcher.register(
-            Commands.literal("wtydictionary")
-                .then(Commands.literal("status").executes(ctx -> {
-                    ctx.getSource().sendSuccess(() -> Component.literal("[WTY DICTIONARY] lemas=" + NativeDictionary.lemmas() + " | formas=" + NativeDictionary.size()), false);
-                    return 1;
-                }))
-                .then(Commands.literal("lookup").then(Commands.argument("expression",StringArgumentType.greedyString()).executes(ctx -> {
-                    var player = ctx.getSource().getPlayerOrException();
-                    if (!VoiceConsent.privateOwner(player)) return 0;
-                    var entry = NativeDictionary.lookup(StringArgumentType.getString(ctx,"expression"));
-                    player.sendSystemMessage(Component.literal(entry == null ? "[WTY DICTIONARY] Não encontrado." : "[WTY DICTIONARY] " + entry.lemma() + " | " + entry.part() + " | " + entry.meaning()));
-                    return entry == null ? 0 : 1;
-                })))));
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
-            dispatcher.register(Commands.literal("wtyvoice")
+            dispatcher.register(Commands.literal("wty")
+                .requires(source -> source.getEntity() instanceof ServerPlayer player && VoiceConsent.privateOwner(player))
+                .executes(ctx -> help(ctx.getSource().getPlayerOrException()))
                 .then(Commands.literal("status").executes(ctx -> {
-                    ctx.getSource().sendSuccess(()->Component.literal("[WTY] "+FirstWords.status()),false);
+                    var p=ctx.getSource().getPlayerOrException();
+                    p.sendSystemMessage(Component.literal("[WTY] "+FirstWords.status()));
+                    VoiceEcho.status(p);
+                    LanguageAcquisition.status(p,false);
+                    AmbientExpression.status(p);
                     return 1;
                 }))
-                .then(Commands.literal("on").executes(ctx -> {
-                    if (!VoiceConsent.privateOwner(ctx.getSource().getPlayerOrException())) return 0;
-                    FirstWords.setEnabled(true); return 1;
+                .then(Commands.literal("test")
+                    .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND))
+                    .then(Commands.literal("echo").executes(ctx -> VoiceEcho.testRecognized(ctx.getSource().getPlayerOrException())))
+                    .then(Commands.literal("dialogue").executes(ctx -> LanguageAcquisition.startDialogueTest(ctx.getSource().getPlayerOrException())))
+                    .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
+                    .then(Commands.literal("original").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.UNDERSTAND))))
+                .then(Commands.literal("cancel").executes(ctx -> {
+                    var p=ctx.getSource().getPlayerOrException();
+                    LanguageAcquisition.cancelDialogueTest(p);
+                    VoicePlayback.stopAll();
+                    FirstWords.clearLanguageContext();
+                    return 1;
                 }))
-                .then(Commands.literal("off").executes(ctx -> {
-                    if (!VoiceConsent.privateOwner(ctx.getSource().getPlayerOrException())) return 0;
-                    FirstWords.setEnabled(false); return 1;
-                }))
+                .then(Commands.literal("memory")
+                    .then(Commands.literal("words").executes(ctx -> LanguageAcquisition.status(ctx.getSource().getPlayerOrException(),true)))
+                    .then(Commands.literal("forget").executes(ctx -> LanguageAcquisition.disable(ctx.getSource().getPlayerOrException(),true)))
+                    .then(Commands.literal("archive").executes(ctx -> VoiceEcho.importantStatus(ctx.getSource().getPlayerOrException()))))
                 .then(Commands.literal("ambient")
                     .then(Commands.literal("text").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),1)))
                     .then(Commands.literal("original").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),2)))
-                    .then(Commands.literal("off").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),0)))
-                    .then(Commands.literal("status").executes(ctx -> AmbientExpression.status(ctx.getSource().getPlayerOrException()))))
-                .then(Commands.literal("express")
-                    .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND))
-                    .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(), NativeGrammar.Intent.UNDERSTAND))
-                        .then(Commands.literal("explore").executes(ctx -> preview(ctx.getSource().getPlayerOrException(), NativeGrammar.Intent.EXPLORE)))
-                        .then(Commands.literal("reflect").executes(ctx -> preview(ctx.getSource().getPlayerOrException(), NativeGrammar.Intent.REFLECT))))
-                    .then(Commands.literal("native").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
-                    .then(Commands.literal("explore").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.EXPLORE)))
-                    .then(Commands.literal("reflect").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.REFLECT)))
-                    .then(Commands.literal("synthetic").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.UNDERSTAND)))
-                    .then(Commands.literal("qwen").executes(ctx -> express(ctx.getSource().getPlayerOrException(),true,NativeGrammar.Intent.UNDERSTAND))))
-                .then(Commands.literal("synth").executes(ctx -> {
-                    var player=ctx.getSource().getPlayerOrException();
-                    if (!VoiceConsent.privateOwner(player) || !FirstWords.enabled()) return 0;
-                    var origin=source(player);
-                    if (origin==null) return 0;
-                    FirstWords.request(player,origin,FirstWords.Intent.GREETING,true);
-                    return 1;
-                }))));
+                    .then(Commands.literal("off").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),0))))
+                .then(VoiceConsent.commands())));
+    }
+
+    private static int help(ServerPlayer p) {
+        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [echo/dialogue/preview/original] | /wty cancel"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/forget/archive] | /wty ambient [text/original/off] | /wty consent"));
+        return 1;
     }
 
     private static int fragmentExpression(ServerPlayer player, NativeGrammar.Intent intent) {

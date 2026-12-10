@@ -1,9 +1,7 @@
 package wasthatyou.voice;
 
 import com.google.gson.JsonParser;
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -53,26 +51,8 @@ public final class LanguageAcquisition {
         if (initialized) return; initialized = true;
         ServerTickEvents.END_SERVER_TICK.register(LanguageAcquisition::tickStudy);
         ServerTickEvents.END_SERVER_TICK.register(LanguageAcquisition::tickDialogueTest);
-        CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
-                dispatcher.register(Commands.literal("wtylanguage")
-                        .then(Commands.literal("on").executes(c -> enable(c.getSource().getPlayerOrException())))
-                        .then(Commands.literal("off").executes(c -> disable(c.getSource().getPlayerOrException(),false)))
-                        .then(Commands.literal("forget").executes(c -> disable(c.getSource().getPlayerOrException(),true)))
-                        .then(Commands.literal("study").executes(c -> requestStudy(c.getSource().getPlayerOrException())))
-                        .then(Commands.literal("status").executes(c -> status(c.getSource().getPlayerOrException(),false)))
-                        .then(Commands.literal("words").executes(c -> status(c.getSource().getPlayerOrException(),true)))));
-        CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
-                dispatcher.register(Commands.literal("wtytalk")
-                        .then(Commands.literal("test").executes(c -> startDialogueTest(c.getSource().getPlayerOrException())))
-                        .then(Commands.literal("cancel").executes(c -> cancelDialogueTest(c.getSource().getPlayerOrException())))
-                        .then(Commands.literal("on").executes(c -> talk(c.getSource().getPlayerOrException(),true)))
-                        .then(Commands.literal("off").executes(c -> talk(c.getSource().getPlayerOrException(),false)))
-                        .then(Commands.literal("status").executes(c -> {
-                            var p = c.getSource().getPlayerOrException();
-                            tell(p,"Conversa " + (conversationEnabled(p) ? "ON" : "OFF") + " | escutando=" + (listeningToken != 0)); return 1;
-                        }))));
     }
-    private static synchronized int startDialogueTest(ServerPlayer p) {
+    static synchronized int startDialogueTest(ServerPlayer p) {
         if (!conversationEnabled(p)) {
             tell(p,"Teste de diálogo requer autorização de conversa no mundo solo privado.");
             return 0;
@@ -84,10 +64,10 @@ public final class LanguageAcquisition {
         dialogueTestToken = listen(p);
         if (dialogueTestToken == 0) return 0;
         dialogueSession = new NativeDialogue.Session();
-        tell(p,"[DIÁLOGO TEXTUAL] Fale normalmente pelo Voice Chat. Até três respostas pelo chat; 15 segundos por turno. /wtytalk cancel encerra.");
+        tell(p,"[DIÁLOGO TEXTUAL] Fale normalmente pelo Voice Chat. Até três respostas pelo chat; 15 segundos por turno. /wty cancel encerra.");
         return 1;
     }
-    private static synchronized int cancelDialogueTest(ServerPlayer p) {
+    static synchronized int cancelDialogueTest(ServerPlayer p) {
         if (!ownerMatches(p) || dialogueTestToken == 0) return 0;
         closeListening(dialogueTestToken);
         tell(p,"Teste de diálogo cancelado.");
@@ -153,7 +133,7 @@ public final class LanguageAcquisition {
     private static synchronized int enable(ServerPlayer p) {
         if (!usable(p)) { tell(p,"Disponível apenas no seu mundo solo privado com Voice Chat conectado."); return 0; }
         if (!VoiceConsent.preference(p, VoiceConsent.Feature.LANGUAGE, true)) {
-            tell(p, "Autorize /wtyecho on primeiro e verifique a preferência deste mundo.");
+            tell(p, "Autorize /wty consent primeiro e verifique a preferência deste mundo.");
             return 0;
         }
         return restoreAuthorized(p, false) ? 1 : 0;
@@ -161,14 +141,14 @@ public final class LanguageAcquisition {
     static synchronized boolean restoreAuthorized(ServerPlayer p,boolean conversation) {
         if (!usable(p)) return false;
         if (!ownerMatches(p)) { clear(); owner = p.getUUID(); world = p.getServer();
-            tell(p,"Aprendizado ativado: palavras e expressões curtas podem ser salvas neste mundo. Evite falar dados pessoais. /wtylanguage off suspende; /wtylanguage forget apaga o vocabulário.");
+            tell(p,"Aprendizado ativado: palavras e expressões curtas podem ser salvas neste mundo. Evite falar dados pessoais. /wty consent deny revoga a voz; /wty memory forget apaga o vocabulário.");
         }
         if (conversation && !talkAllowed)
-            tell(p,"Conversas ativadas. /wtytalk off desliga.");
+            tell(p,"Conversas ativadas. /wty consent deny desliga.");
         talkAllowed=conversation;
         return true;
     }
-    private static int disable(ServerPlayer p, boolean erase) {
+    static int disable(ServerPlayer p, boolean erase) {
         if (!VoiceConsent.privateOwner(p)) return 0;
         VoiceConsent.preference(p, VoiceConsent.Feature.LANGUAGE, false);
         synchronized (LanguageAcquisition.class) { if (ownerMatches(p)) clear(); }
@@ -180,7 +160,7 @@ public final class LanguageAcquisition {
     private static synchronized int talk(ServerPlayer p,boolean enabled) {
         if (!VoiceConsent.privateOwner(p)) return 0;
         if (enabled && (!ownerMatches(p) || !usable(p))) {
-            tell(p,"Autorize /wtyecho on e /wtylanguage on primeiro."); return 0;
+            tell(p,"Autorize /wty consent e /wty consent primeiro."); return 0;
         }
         if (!VoiceConsent.preference(p, VoiceConsent.Feature.TALK, enabled) && enabled) {
             tell(p, "A preferência deste mundo não autoriza conversa.");
@@ -188,7 +168,7 @@ public final class LanguageAcquisition {
         }
         if (!enabled && talkAllowed) FirstWords.clearLanguageContext();
         talkAllowed = enabled; closeListening(0);
-        tell(p, enabled ? "Conversas autorizadas nesta sessão. Respostas de voz podem ser interpretadas localmente durante breves diálogos; não fale dados pessoais. /wtytalk off encerra. O aprendizado textual separado continua conforme /wtylanguage."
+        tell(p, enabled ? "Conversas autorizadas nesta sessão. Respostas de voz podem ser interpretadas localmente durante breves diálogos; não fale dados pessoais. /wty consent deny encerra. O aprendizado textual separado continua conforme /wty memory."
                 : "Conversas desligadas e resposta temporária descartada.");
         return 1;
     }
@@ -223,7 +203,7 @@ public final class LanguageAcquisition {
     private static boolean ownerMatches(ServerPlayer p) {
         return p.getUUID().equals(owner) && p.getServer() == world;
     }
-    private static synchronized int status(ServerPlayer p, boolean show) {
+    static synchronized int status(ServerPlayer p, boolean show) {
         if (!VoiceConsent.privateOwner(p)) return 0;
         var entries = LanguageMemory.get(p).lexicon.entries();
         tell(p,"Aprendizado " + (ownerMatches(p) ? "ON" : "OFF") + " | palavras/expressões=" + entries.size()

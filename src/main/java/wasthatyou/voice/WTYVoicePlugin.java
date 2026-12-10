@@ -21,8 +21,6 @@ public final class WTYVoicePlugin implements VoicechatPlugin {
     public void initialize(VoicechatApi api) {
         log("Voice Chat API initialized.");
         VoicePlayback.registerCommands();
-        VoiceTranscription.initialize();
-        VoiceListener.initialize();
         VoiceEcho.initialize();
         LanguageAcquisition.initialize();
         VoiceConsent.initialize();
@@ -41,10 +39,8 @@ public final class WTYVoicePlugin implements VoicechatPlugin {
                 this::onServerStopped
         );
 
-        VoiceListener.registerEvents(registration);
         VoiceEcho.registerEvents(registration);
 
-        VoiceTranscription.registerEvents(registration);
         log("Voice events registered.");
     }
 

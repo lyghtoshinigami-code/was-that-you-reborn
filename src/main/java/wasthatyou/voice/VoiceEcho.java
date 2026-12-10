@@ -5,10 +5,8 @@ import de.maxhenkel.voicechat.api.events.MicrophonePacketEvent;
 import de.maxhenkel.voicechat.api.events.PlayerDisconnectedEvent;
 import de.maxhenkel.voicechat.api.events.PlayerStateChangedEvent;
 import de.maxhenkel.voicechat.api.opus.OpusDecoder;
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -59,37 +57,6 @@ public final class VoiceEcho {
         initialized = true;
         ServerTickEvents.END_SERVER_TICK.register(VoiceEcho::tick);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> forget(handler.player.getUUID()));
-        CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) ->
-                dispatcher.register(Commands.literal("wtyecho")
-                        .then(Commands.literal("on").executes(c -> enable(c.getSource().getPlayerOrException())))
-                        .then(Commands.literal("record").executes(c -> enable(c.getSource().getPlayerOrException())))
-                        .then(Commands.literal("test").executes(c -> test(c.getSource().getPlayerOrException())))
-                        .then(Commands.literal("recognized").executes(c -> testRecognized(c.getSource().getPlayerOrException())))
-                        .then(Commands.literal("compose")
-                                .then(Commands.literal("test").executes(c -> testComposition(c.getSource().getPlayerOrException()))))
-                        .then(importantCommands())
-                        .then(Commands.literal("status").executes(c -> status(c.getSource().getPlayerOrException())))
-                        .then(Commands.literal("off").executes(c -> {
-                            var p = c.getSource().getPlayerOrException();
-                            VoiceConsent.preference(p, VoiceConsent.Feature.ECHO, false);
-                            forget(p.getUUID()); tell(p, "Amostras apagadas. Escuta automática desativada."); return 1;
-                        }))));
-    }
-    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> importantCommands() {
-        var root=Commands.literal("important")
-                .then(Commands.literal("status").executes(c->importantStatus(c.getSource().getPlayerOrException())))
-                .then(Commands.literal("list").executes(c->importantList(c.getSource().getPlayerOrException())))
-                .then(Commands.literal("clear").executes(c->{
-                    var p=c.getSource().getPlayerOrException();
-                    if(!ownerMatches(p)||!allowed(p))return 0;
-                    clearImportant();tell(p,"Repertório importante limpo; temporário preservado.");return 1;
-                }));
-        var play=Commands.literal("play");
-        for(var purpose:LanguageLexicon.Purpose.values())
-            play.then(Commands.literal(purpose.name().toLowerCase(Locale.ROOT))
-                    .executes(c->testImportant(c.getSource().getPlayerOrException(),purpose)));
-        root.then(play);
-        return root;
     }
     public static void registerEvents(EventRegistration registration) {
         registration.registerEvent(MicrophonePacketEvent.class, VoiceEcho::receive);
@@ -131,7 +98,7 @@ public final class VoiceEcho {
         owner = p.getUUID();
         ownerWorld = p.getServer();
         nextEcho = p.getServer().overworld().getGameTime() + 600;
-        tell(p, "Escuta ativada: trechos do Voice Chat podem ser repetidos para você. Apenas RAM, até 20 minutos. /wtyecho off apaga e desativa também nos próximos acessos.");
+        tell(p, "Escuta ativada: trechos do Voice Chat podem ser repetidos para você. Apenas RAM, até 20 minutos. /wty consent deny apaga e desativa também nos próximos acessos.");
         System.out.println("[WTY ECHO] SESSION_ENABLED");
         return true;
     }
@@ -492,10 +459,10 @@ public final class VoiceEcho {
         if(owner!=null){VoicePlayback.stopScope(owner,VoicePlayback.Scope.LEARNED_ECHO);
             VoicePlayback.stopScope(owner,VoicePlayback.Scope.COMPOSITION);}
     }
-    private static synchronized int importantStatus(ServerPlayer p){
+    static synchronized int importantStatus(ServerPlayer p){
         if(!allowed(p)||!ownerMatches(p))return 0;
         repertoire.advance(p.getServer().overworld().getGameTime());
-        if(!VoiceConsent.importantAllowed(p)){tell(p,"Repertório importante não autorizado. /wtyvoiceconsent important_notice");return 0;}
+        if(!VoiceConsent.importantAllowed(p)){tell(p,"Repertório importante não autorizado. /wty consent");return 0;}
         var memory=repertoire.important;
         tell(p,"Importantes="+memory.size()+"/"+ImportantSpeech.LIMIT+" | segundos="+memory.samples()/STORED_RATE
                 +"/120 | promoções="+memory.promotions()+" | descartes="+memory.evictions());
@@ -620,11 +587,11 @@ public final class VoiceEcho {
             return 0;
         }
         if (!VoiceConsent.fragmentsAllowed(p)) {
-            tell(p,"Montagem não autorizada. Use /wtyvoiceconsent fragments_notice.");
+            tell(p,"Montagem não autorizada. Use /wty consent.");
             return 0;
         }
         if (!FirstWords.enabled()) {
-            tell(p,"Voz da entidade desligada. Use /wtyvoice on."); return 0;
+            tell(p,"Voz da entidade desligada. Use /wty consent."); return 0;
         }
         if (VoicePlayback.isPlaying(p.getUUID())) {
             tell(p,"Outro áudio está sendo reproduzido."); return 0;
@@ -748,7 +715,7 @@ public final class VoiceEcho {
     }
     private static synchronized int test(ServerPlayer p) {
         if (!allowed(p) || !ownerMatches(p)) {
-            tell(p, "Escuta indisponível ou não autorizada. Use /wtyecho on em um mundo solo privado."); return 0;
+            tell(p, "Escuta indisponível ou não autorizada. Use /wty consent em um mundo solo privado."); return 0;
         }
         if (repertoire.size() == 0) {
             tell(p, "Nenhuma fala aceita ainda. Fale e aguarde a filtragem."); return 0;
@@ -763,7 +730,7 @@ public final class VoiceEcho {
         return result ? 1 : 0;
     }
     /** Replay one unchanged, recognized recording as a clearly identified self-echo. */
-    private static synchronized int testRecognized(ServerPlayer p) {
+    static synchronized int testRecognized(ServerPlayer p) {
         if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.echoAllowed(p)
                 || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {
             tell(p,"Requer escuta e aprendizado autorizados no mundo solo privado."); return 0;
@@ -784,7 +751,7 @@ public final class VoiceEcho {
         System.out.println("[WTY ECHO] RECOGNIZED_REPLAY | samples=" + pcm.length + " | retained=" + repertoire.recognizedCount());
         return 1;
     }
-    private static synchronized int status(ServerPlayer p) {
+    static synchronized int status(ServerPlayer p) {
         long bytes = repertoire.samples() * 2L;
         tell(p, ownerMatches(p) ? "Escuta ON | fase=" + (suspended ? "SUSPENDED" : capture != null ? "CAPTURING" : DECODING.get() ? "FILTERING" : "IDLE")
                 + " | amostras=" + repertoire.size() + " | segundos=" + repertoire.samples() / STORED_RATE
