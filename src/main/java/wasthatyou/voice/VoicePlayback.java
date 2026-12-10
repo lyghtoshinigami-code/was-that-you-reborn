@@ -24,7 +24,7 @@ import java.util.function.Supplier;
 
 public final class VoicePlayback {
 
-    enum Scope { SYNTHETIC, ECHO, LEARNED_ECHO, COMPOSITION }
+    enum Scope { SYNTHETIC, ECHO, LEARNED_ECHO, COMPOSITION, WHOLE_ARCHIVE }
 
     private static final class Playback {
         final AudioPlayer player;
@@ -227,6 +227,7 @@ public final class VoicePlayback {
             case ECHO -> VoiceConsent.echoAllowed(target);
             case LEARNED_ECHO -> VoiceConsent.echoAllowed(target) && LanguageAcquisition.learningEnabled(target);
             case COMPOSITION -> LanguageAcquisition.learningEnabled(target) && VoiceConsent.fragmentsAllowed(target);
+            case WHOLE_ARCHIVE -> VoiceConsent.localArchiveAllowed(target);
         };
     }
 

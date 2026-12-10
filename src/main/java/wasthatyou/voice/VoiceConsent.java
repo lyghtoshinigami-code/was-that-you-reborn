@@ -16,7 +16,7 @@ import java.util.UUID;
 final class VoiceConsent extends SavedData {
     enum Feature { ECHO, LANGUAGE, TALK }
     private boolean echo, language, talk, decided, readOnly, fragments, fragmentsDecided;
-    private boolean important, importantDecided;
+    private boolean important, importantDecided, localArchive;
     private int ambientMode;
     private static MinecraftServer promptedWorld;
     private static UUID promptedOwner;
@@ -43,6 +43,7 @@ final class VoiceConsent extends SavedData {
         result.fragments = result.language && result.fragmentsDecided && currentScope && oldAllowed;
         result.importantDecided=tag.getBoolean("importantDecided");
         result.important=result.language && result.importantDecided && tag.getBoolean("important");
+        result.localArchive=result.language && tag.getBoolean("localWholeArchive");
         int savedMode = tag.getInt("ambientMode");
         result.ambientMode = result.talk && savedMode >= 1 && savedMode <= 2 ? savedMode : 0;
         return result;
@@ -52,6 +53,8 @@ final class VoiceConsent extends SavedData {
         tag.putBoolean("echo",echo); tag.putBoolean("language",language); tag.putBoolean("talk",talk);
         if (fragmentsDecided) { tag.putBoolean("fragmentsDecided",true); tag.putBoolean("fragments",fragments); tag.putInt("fragmentScope",2); }
         if(importantDecided){tag.putBoolean("importantDecided",true);tag.putBoolean("important",important);}
+        if(localArchive)tag.putBoolean("localWholeArchive",true);
+        else tag.remove("localWholeArchive");
         // Absence is the legacy/default OFF state; preserve old save round trips.
         if (ambientMode != 0) tag.putInt("ambientMode",ambientMode);
         else tag.remove("ambientMode");
@@ -85,7 +88,7 @@ final class VoiceConsent extends SavedData {
                 .executes(c -> {
                     var p=c.getSource().getPlayerOrException();
                     if (!privateOwner(p)) return 0;
-                    notice(p); fragmentsNotice(p); importantNotice(p);
+                    notice(p); fragmentsNotice(p); importantNotice(p); localArchiveNotice(p);
                     return 1;
                 })
                 .then(Commands.literal("allow").executes(c -> choose(c.getSource().getPlayerOrException(),true)))
@@ -95,7 +98,10 @@ final class VoiceConsent extends SavedData {
                     .then(Commands.literal("off").executes(c -> chooseFragments(c.getSource().getPlayerOrException(),false))))
                 .then(Commands.literal("archive")
                     .then(Commands.literal("on").executes(c -> chooseImportant(c.getSource().getPlayerOrException(),true)))
-                    .then(Commands.literal("off").executes(c -> chooseImportant(c.getSource().getPlayerOrException(),false))));
+                    .then(Commands.literal("off").executes(c -> chooseImportant(c.getSource().getPlayerOrException(),false)))
+                    .then(Commands.literal("local")
+                        .then(Commands.literal("on").executes(c -> chooseLocalArchive(c.getSource().getPlayerOrException(),true)))
+                        .then(Commands.literal("off").executes(c -> chooseLocalArchive(c.getSource().getPlayerOrException(),false)))));
     }
     private static void notice(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] Autorizar escuta, aprendizado e conversas neste mundo privado?").withStyle(ChatFormatting.GOLD));
@@ -122,6 +128,36 @@ final class VoiceConsent extends SavedData {
                 .append(Component.literal("   "))
                 .append(Component.literal("[NÃO AUTORIZAR]").withStyle(s->s.withColor(ChatFormatting.RED)
                         .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent archive off")))));
+    }
+    private static void localArchiveNotice(ServerPlayer p) {
+        p.sendSystemMessage(Component.literal("[WTY] Arquivo local opcional de gravações integrais: até seis falas salvas manualmente neste mundo, somente para reprodução integral identificada. Não faz parte da montagem. Pode conter sua voz; não compartilhe o mundo se quiser mantê-la privada."));
+        p.sendSystemMessage(Component.literal("[AUTORIZAR ARQUIVO LOCAL]").withStyle(st->st.withColor(ChatFormatting.GREEN)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent archive local on")))
+                .append(Component.literal("   "))
+                .append(Component.literal("[APAGAR E DESATIVAR]").withStyle(st->st.withColor(ChatFormatting.RED)
+                    .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/wty consent archive local off")))));
+    }
+    static boolean localArchiveAllowed(ServerPlayer p) {
+        if(!privateOwner(p))return false;
+        var d=get(p);
+        return !d.readOnly&&d.echo&&d.language&&d.localArchive;
+    }
+    boolean updateLocalArchive(boolean allow) {
+        if(readOnly||allow&&(!echo||!language))return false;
+        localArchive=allow;setDirty();return true;
+    }
+    private static int chooseLocalArchive(ServerPlayer p,boolean allow) {
+        if(!privateOwner(p)||!get(p).updateLocalArchive(allow))return 0;
+        boolean erased=true;
+        if(!allow) {
+            VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.WHOLE_ARCHIVE);
+            erased=WholeSpeechArchive.get(p).erase();
+        }
+        p.sendSystemMessage(Component.literal(allow
+            ? "[WTY] Arquivo local autorizado. Salve manualmente em /wty memory archive save <1-6>."
+            : erased?"[WTY] Arquivo local desativado e limpo; a exclusão será gravada ao salvar o mundo."
+            :"[WTY] Arquivo local desativado; formato incompatível impediu a exclusão."));
+        return erased?1:0;
     }
     static boolean importantAllowed(ServerPlayer p) {
         if(!privateOwner(p))return false;
@@ -175,7 +211,7 @@ final class VoiceConsent extends SavedData {
         if (!data.readOnly) {
             data.decided = true;
             data.echo = data.language = data.talk = allow;
-            if (!allow) {data.fragments = false;data.important=false;data.ambientMode=0;}
+            if (!allow) {data.fragments = false;data.important=false;data.localArchive=false;data.ambientMode=0;}
             data.setDirty();
         }
         if (!allow) {
@@ -186,6 +222,8 @@ final class VoiceConsent extends SavedData {
             LanguageAcquisition.clear();
             VoiceListener.forget(p.getUUID());
             VoiceTranscription.cancel(p.getUUID());
+            if(!WholeSpeechArchive.get(p).erase())
+                p.sendSystemMessage(Component.literal("[WTY] Arquivo local incompatível: não foi possível apagar seus dados."));
         }
         restored = !allow;
         if(allow) restored = restoreSession(p,data);
@@ -201,7 +239,12 @@ final class VoiceConsent extends SavedData {
     static boolean preference(ServerPlayer p, Feature feature, boolean on) {
         if (!privateOwner(p)) return false;
         boolean changed = get(p).updatePreference(feature,on);
-        if (!on && (feature==Feature.ECHO || feature==Feature.LANGUAGE)) fragmentRevision++;
+        if (!on && (feature==Feature.ECHO || feature==Feature.LANGUAGE)) {
+            fragmentRevision++;
+            VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.WHOLE_ARCHIVE);
+            if(!WholeSpeechArchive.get(p).erase())
+                p.sendSystemMessage(Component.literal("[WTY] Arquivo local incompatível: não foi possível apagar seus dados."));
+        }
         return changed;
     }
 
@@ -213,11 +256,11 @@ final class VoiceConsent extends SavedData {
         switch (feature) {
             case ECHO -> {
                 echo = on;
-                if (!on) { language = false; talk = false; fragments = false; important=false; }
+                if (!on) { language = false; talk = false; fragments = false; important=false; localArchive=false; }
             }
             case LANGUAGE -> {
                 language = on;
-                if (!on) { talk = false; fragments = false; important=false; }
+                if (!on) { talk = false; fragments = false; important=false; localArchive=false; }
             }
             case TALK -> talk = on;
         }

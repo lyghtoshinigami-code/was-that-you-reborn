@@ -753,6 +753,30 @@ public final class VoiceEcho {
         return result ? 1 : 0;
     }
     /** Replay one unchanged, recognized recording as a clearly identified self-echo. */
+    static synchronized int saveWholeArchive(ServerPlayer p,int slot) {
+        if(!allowed(p)||!ownerMatches(p)||suspended||!VoiceConsent.localArchiveAllowed(p)
+                ||!LanguageAcquisition.learningEnabled(p))return 0;
+        // Manual snapshot only. No transcript, fragment spans, or automatic indexing.
+        var pcm=repertoire.newestRecognized();
+        if(pcm==null){tell(p,"Nenhuma gravação integral reconhecida nesta sessão.");return 0;}
+        var archive=WholeSpeechArchive.get(p);
+        if(!archive.put(slot,pcm)){tell(p,"Gravação não salva: formato, duração ou nível incompatível.");return 0;}
+        tell(p,"Gravação integral salva no espaço "+(slot+1)+" | "+PlaybackLevel.measure(pcm).summary());
+        return 1;
+    }
+    static synchronized int playWholeArchive(ServerPlayer p,int slot) {
+        if(!allowed(p)||!ownerMatches(p)||suspended||!VoiceConsent.localArchiveAllowed(p)
+                ||FirstWords.busy()||VoicePlayback.isPlaying(p.getUUID()))return 0;
+        var pcm=WholeSpeechArchive.get(p).copy(slot);
+        if(pcm==null){tell(p,"Espaço vazio ou arquivo indisponível.");return 0;}
+        var origin=VoiceRuntime.source(p);
+        if(origin==null)return 0;
+        tell(p,"[REPRODUÇÃO INTEGRAL IDENTIFICADA] Arquivo local "+(slot+1));
+        if(!VoicePlayback.play(p,origin,preparePlayback(pcm),VoicePlayback.Scope.WHOLE_ARCHIVE,null))return 0;
+        if(capture!=null){capture.packets().clear();capture=null;}
+        suppressUntil=System.nanoTime()+1_000_000_000L;
+        return 1;
+    }
     static synchronized int testRecognized(ServerPlayer p) {
         if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.echoAllowed(p)
                 || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {

@@ -51,7 +51,14 @@ public final class VoiceRuntime {
                 .then(Commands.literal("memory")
                     .then(Commands.literal("words").executes(ctx -> LanguageAcquisition.status(ctx.getSource().getPlayerOrException(),true)))
                     .then(Commands.literal("forget").executes(ctx -> LanguageAcquisition.disable(ctx.getSource().getPlayerOrException(),true)))
-                    .then(Commands.literal("archive").executes(ctx -> importantArchive(ctx.getSource().getPlayerOrException()))))
+                    .then(Commands.literal("archive").executes(ctx -> importantArchive(ctx.getSource().getPlayerOrException()))
+                        .then(Commands.literal("save").then(Commands.argument("slot",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,WholeSpeechArchive.SLOTS))
+                            .executes(ctx -> VoiceEcho.saveWholeArchive(ctx.getSource().getPlayerOrException(),
+                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx,"slot")-1))))
+                        .then(Commands.literal("play").then(Commands.argument("slot",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,WholeSpeechArchive.SLOTS))
+                            .executes(ctx -> VoiceEcho.playWholeArchive(ctx.getSource().getPlayerOrException(),
+                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx,"slot")-1))))
+                        .then(Commands.literal("clear").executes(ctx -> clearWholeArchive(ctx.getSource().getPlayerOrException())))))
                 .then(Commands.literal("ambient")
                     .then(Commands.literal("text").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),1)))
                     .then(Commands.literal("original").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),2)))
@@ -73,7 +80,19 @@ public final class VoiceRuntime {
                     +(words.isBlank()?"":" | "+words)));
         }
         if(VoiceConsent.importantAllowed(p))VoiceEcho.importantStatus(p);
+        if(VoiceConsent.localArchiveAllowed(p)) {
+            var archive=WholeSpeechArchive.get(p);
+            p.sendSystemMessage(Component.literal("[WTY] Arquivo local integral | "+archive.summary()));
+        } else p.sendSystemMessage(Component.literal("[WTY] Arquivo local integral desativado. /wty consent archive local on"));
         return 1;
+    }
+    private static int clearWholeArchive(ServerPlayer p) {
+        if(!VoiceConsent.privateOwner(p))return 0;
+        VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.WHOLE_ARCHIVE);
+        boolean erased=WholeSpeechArchive.get(p).erase();
+        p.sendSystemMessage(Component.literal(erased?"[WTY] Arquivo local limpo. Exclusão gravada ao salvar o mundo."
+                :"[WTY] Formato incompatível: não foi possível limpar o arquivo."));
+        return erased?1:0;
     }
 
     private static int help(ServerPlayer p) {
