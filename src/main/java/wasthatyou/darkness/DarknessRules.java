@@ -2,7 +2,7 @@ package wasthatyou.darkness;
 
 /** Pure deterministic rules, shared by server and client. No Minecraft state. */
 public final class DarknessRules {
-    public static final int FATAL_TICKS = 60 * 20;
+    public static final int FATAL_TICKS = 40 * 20;
     private DarknessRules() {}
 
     public static double daylight(long dayTime) {
@@ -30,7 +30,7 @@ public final class DarknessRules {
     }
 
     public static int stage(int ticks) {
-        return Math.min(6, Math.max(0, ticks) / 200);
+        return Math.min(6, Math.min(FATAL_TICKS,Math.max(0,ticks)) * 6 / FATAL_TICKS);
     }
 
     // Cap the genuine terrain lightmap, not the final screen. Sky and block

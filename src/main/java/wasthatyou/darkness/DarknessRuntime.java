@@ -64,7 +64,7 @@ public final class DarknessRuntime {
             State state = new State(next, active);
             states.put(p, state);
             if (ServerPlayNetworking.canSend(p, DarknessPayload.TYPE) &&
-                    (tick % 10 == 0 || old.active != active || DarknessRules.stage(old.ticks) !=
+                    (tick % 10 == 0 || (old.ticks == 0 && next > 0) || next == TerrorCues.HUSH_TICK || next == DarknessRules.FATAL_TICKS || old.active != active || DarknessRules.stage(old.ticks) !=
                             DarknessRules.stage(next) || (old.ticks > 0 && next == 0))) {
                 ServerPlayNetworking.send(p, new DarknessPayload(active, next));
             }

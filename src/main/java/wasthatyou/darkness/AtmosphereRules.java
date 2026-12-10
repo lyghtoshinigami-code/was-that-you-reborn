@@ -26,13 +26,13 @@ public final class AtmosphereRules {
         float nextStart = Math.min(nextEnd-0.1f, (float)(start+(targetStart-start)*amount));
         return new FogRange(nextStart,nextEnd);
     }
-    // Progressive cues, with a restrained slow pulse only after 30 seconds.
+    // Progressive cues, with a restrained slow pulse only after 20 seconds.
     // The reduced mode never pulses.
     public static double warning(double ticks, boolean reduced) {
         double t = Math.max(0, Math.min(DarknessRules.FATAL_TICKS,ticks));
-        double base = 0.12*smooth(t/200) + 0.88*smooth(t/DarknessRules.FATAL_TICKS);
+        double base = 0.12*smooth(t/(DarknessRules.FATAL_TICKS/6.0)) + 0.88*smooth(t/DarknessRules.FATAL_TICKS);
         if (reduced) return base*0.35;
-        double pulse = 0.035*smooth((t-600)/200)*(0.5+0.5*Math.sin(t*Math.PI/50));
+        double pulse = 0.035*smooth((t-DarknessRules.FATAL_TICKS*0.5)/(DarknessRules.FATAL_TICKS/6.0))*(0.5+0.5*Math.sin(t*Math.PI/50));
         return unit(base+pulse);
     }
 }

@@ -4,29 +4,40 @@ import java.util.Random;
 
 public final class TerrorCues {
     private TerrorCues() {}
-    public record Schedule(int first, int second, int third) {
+    public static final int HUSH_TICK = DarknessRules.FATAL_TICKS-10;
+    public static final int HEART_START = 100;
+    public static final int TENSION_START = 130;
+    public static final int OVERTONE_START = 350;
+    public record Schedule(int first,int second,int third) {
         public int at(int i) { return switch(i){case 0->first;case 1->second;case 2->third;default->Integer.MAX_VALUE;}; }
     }
-    public static Schedule schedule(long seed) {
+    public static Schedule schedule(long seed){
         var r=new Random(seed);
-        return new Schedule(150+r.nextInt(121),380+r.nextInt(161),650+r.nextInt(181));
+        return new Schedule(100+r.nextInt(81),250+r.nextInt(111),430+r.nextInt(121));
     }
-    private static double smooth(double x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
-    public static double worldGain(double exposure) {
-        double progress=Math.max(0,Math.min(1,exposure/DarknessRules.FATAL_TICKS));
-        return 0.01+0.99*Math.pow(1-progress,2.25);
+    public static int lateCue(long seed){return 620+new Random(seed).nextInt(101);}
+    private static double unit(double x){return Math.max(0,Math.min(1,x));}
+    private static double smooth(double x){x=unit(x);return x*x*(3-2*x);}
+    public static double worldGain(double exposure){
+        double p=unit(exposure/DarknessRules.FATAL_TICKS);
+        return 0.01+0.99*Math.pow(1-p,2.25);
     }
-    public static double tremor(double exposure) { return smooth((exposure-100)/850); }
-    public static int heartbeatInterval(int exposure) {
-        double progress=Math.max(0,Math.min(1,(exposure-160)/1040.0));
-        return (int)Math.round(30-21*progress);
+    public static double tremor(double exposure){return smooth((exposure-60)/570);}
+    public static int heartbeatInterval(int exposure){
+        return (int)Math.round(30-21*unit((exposure-HEART_START)/(double)(HUSH_TICK-HEART_START)));
     }
-    public static boolean heartbeat(int exposure) { return exposure>=160 && exposure<DarknessRules.FATAL_TICKS; }
-    public static double tensionGain(double exposure) {
-        if(exposure<200 || exposure>=DarknessRules.FATAL_TICKS)return 0;
-        return 0.035+0.23*smooth((exposure-200)/1000);
+    public static boolean finalHush(int exposure){return exposure>=HUSH_TICK && exposure<DarknessRules.FATAL_TICKS;}
+    public static boolean heartbeat(int exposure){return exposure>=HEART_START && exposure<HUSH_TICK;}
+    public static double tensionGain(double exposure){
+        if(exposure<TENSION_START || exposure>=HUSH_TICK)return 0;
+        return 0.035+0.23*smooth((exposure-TENSION_START)/(HUSH_TICK-(double)TENSION_START));
     }
-    public static double sway(double time) {
-        return 0.66*Math.sin(time*0.72)+0.34*Math.sin(time*1.39);
+    public static double overtoneGain(double exposure){
+        if(exposure<OVERTONE_START || exposure>=HUSH_TICK)return 0;
+        return 0.025+0.115*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));
     }
+    public static double overtonePitch(double exposure){
+        return 0.60+0.13*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));
+    }
+    public static double sway(double time){return 0.66*Math.sin(time*0.72)+0.34*Math.sin(time*1.39);}
 }

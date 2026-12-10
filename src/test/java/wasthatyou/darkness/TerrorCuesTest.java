@@ -1,40 +1,42 @@
 package wasthatyou.darkness;
-
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TerrorCuesTest {
     @Test void attenuationIsGradualAndBounded(){
         assertEquals(1,TerrorCues.worldGain(0),1e-6);
-        assertEquals(0.01,TerrorCues.worldGain(1200),1e-6);
-        assertTrue(TerrorCues.worldGain(1)<1);
-        assertTrue(TerrorCues.worldGain(1000)<0.04);
-        for(int t=1;t<=1200;t++)assertTrue(TerrorCues.worldGain(t)<=TerrorCues.worldGain(t-1));
-        assertTrue(TerrorCues.worldGain(400)>TerrorCues.worldGain(800));
+        assertEquals(0.01,TerrorCues.worldGain(800),1e-6);
+        for(int t=1;t<=800;t++)assertTrue(TerrorCues.worldGain(t)<TerrorCues.worldGain(t-1));
+        assertTrue(TerrorCues.worldGain(700)<0.04);
         assertEquals(0,TerrorCues.tremor(0),1e-6);
-        assertTrue(TerrorCues.tremor(900)>TerrorCues.tremor(200));
-        for(int t=0;t<=1200;t++)assertTrue(Math.abs(TerrorCues.sway(t))<=1.000001);
+        assertTrue(TerrorCues.tremor(700)>TerrorCues.tremor(200));
+        for(int t=0;t<=800;t++)assertTrue(Math.abs(TerrorCues.sway(t))<=1.000001);
     }
-    @Test void tensionBuildsUntilTheFinalImpact(){
-        assertEquals(0,TerrorCues.tensionGain(199));
-        assertTrue(TerrorCues.tensionGain(200)>0);
-        assertTrue(TerrorCues.tensionGain(1199)>TerrorCues.tensionGain(600));
-        assertTrue(TerrorCues.tensionGain(1199)<=0.265);
-        assertEquals(0,TerrorCues.tensionGain(1200));
-        assertEquals(30,TerrorCues.heartbeatInterval(160));
-        assertEquals(9,TerrorCues.heartbeatInterval(1200));
-        for(int t=161;t<=1200;t++)assertTrue(TerrorCues.heartbeatInterval(t)<=TerrorCues.heartbeatInterval(t-1));
+    @Test void layersAndHeartBuildThenStopForHush(){
+        assertEquals(0,TerrorCues.tensionGain(129));
+        assertTrue(TerrorCues.tensionGain(130)>0);
+        assertTrue(TerrorCues.tensionGain(789)>TerrorCues.tensionGain(400));
+        assertEquals(0,TerrorCues.overtoneGain(349));
+        assertTrue(TerrorCues.overtoneGain(789)>TerrorCues.overtoneGain(350));
+        assertEquals(0,TerrorCues.tensionGain(790));
+        assertEquals(0,TerrorCues.overtoneGain(790));
+        assertFalse(TerrorCues.heartbeat(99));
+        assertTrue(TerrorCues.heartbeat(100));
+        assertTrue(TerrorCues.heartbeat(789));
+        assertFalse(TerrorCues.heartbeat(790));
+        assertTrue(TerrorCues.finalHush(790));
+        assertFalse(TerrorCues.finalHush(800));
+        assertEquals(30,TerrorCues.heartbeatInterval(100));
+        assertEquals(9,TerrorCues.heartbeatInterval(790));
+        for(int t=101;t<=790;t++)assertTrue(TerrorCues.heartbeatInterval(t)<=TerrorCues.heartbeatInterval(t-1));
     }
-    @Test void heartbeatAndStrangeSoundsHaveSeparateTiming(){
-        assertFalse(TerrorCues.heartbeat(159));
-        assertTrue(TerrorCues.heartbeat(160));
-        assertTrue(TerrorCues.heartbeat(1199));
-        assertFalse(TerrorCues.heartbeat(1200));
-        assertTrue(TerrorCues.heartbeatInterval(1199)<TerrorCues.heartbeatInterval(160));
+    @Test void allRandomCuesPrecedeFinalHush(){
         for(int seed=0;seed<200;seed++){
             var s=TerrorCues.schedule(seed);
-            assertTrue(s.first()>=150 && s.first()<=270);
-            assertTrue(s.second()>s.first() && s.third()>s.second() && s.third()<900);
+            int late=TerrorCues.lateCue(seed);
+            assertTrue(s.first()>=100 && s.first()<=180);
+            assertTrue(s.second()>s.first() && s.third()>s.second());
+            assertTrue(s.third()<late && late<TerrorCues.HUSH_TICK);
         }
     }
 }

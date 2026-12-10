@@ -14,7 +14,7 @@ class AtmosphereRulesTest {
     }
     @Test void exposureAddsFogWithoutIncreasingVanillaVisibility(){
         double base=AtmosphereRules.density(6000,0,0,0);
-        double late=AtmosphereRules.density(6000,0,0,1199);
+        double late=AtmosphereRules.density(6000,0,0,799);
         assertTrue(late>base);
         var clear=AtmosphereRules.fog(90,128,0,1);
         assertEquals(new AtmosphereRules.FogRange(90,128),clear);
@@ -27,8 +27,8 @@ class AtmosphereRulesTest {
     @Test void warningsAreBoundedAndReducedModeIsGentle(){
         assertEquals(0,AtmosphereRules.warning(0,false));
         assertTrue(AtmosphereRules.warning(200,false)>0);
-        assertTrue(AtmosphereRules.warning(1199,false)>AtmosphereRules.warning(600,false));
-        for(int i=0;i<=1200;i++){
+        assertTrue(AtmosphereRules.warning(799,false)>AtmosphereRules.warning(400,false));
+        for(int i=0;i<=800;i++){
             assertTrue(AtmosphereRules.warning(i,false)<=1);
             assertTrue(AtmosphereRules.warning(i,true)<=0.35);
         }
