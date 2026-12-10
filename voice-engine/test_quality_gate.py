@@ -1,5 +1,5 @@
 import unittest
-from quality_gate import evaluate, AXES
+from quality_gate import evaluate, evaluate_asr, AXES
 
 def row(i, good=True, outcome="answer", group="a"):
     return {"case_id":str(i),"group":group,"outcome":outcome,
@@ -20,6 +20,18 @@ class QualityGateTests(unittest.TestCase):
     def test_no_masking_groups(self):
         cases=[row(i) for i in range(99)]+[row(99,False,group="b")]
         self.assertFalse(evaluate(cases)["pass"])
+    def test_asr_threshold_and_group_failure(self):
+        def speech(errors):
+            return {"reference_words":400,"failed_reference_words":0,"errors":errors,
+                "worker_errors":0,"false_speech":0,"failed_silence_clips":0,"silence_clips":0}
+        quiet=speech(0);quiet["reference_words"]=0;quiet["silence_clips"]=10
+        groups={"a":speech(20),"b":speech(19),"c":speech(0),"quiet":quiet}
+        self.assertTrue(evaluate_asr({"groups":groups})["pass"])
+        groups["a"]["errors"]=21
+        self.assertFalse(evaluate_asr({"groups":groups})["pass"])
+        groups["a"]["errors"]=0
+        quiet["false_speech"]=1
+        self.assertFalse(evaluate_asr({"groups":groups})["pass"])
     def test_incomplete_and_duplicate(self):
         self.assertFalse(evaluate([row(i) for i in range(99)])["pass"])
         self.assertFalse(evaluate([row(i,outcome="unreviewed" if i==99 else "answer") for i in range(100)])["pass"])
