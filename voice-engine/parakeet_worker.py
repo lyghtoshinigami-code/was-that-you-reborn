@@ -1,6 +1,7 @@
-"""Experimental text-only Parakeet backend; explicit VAD setup, offline runtime."""
+"""Offline Parakeet recognition with optional aggregate token timing diagnostics."""
 import argparse
 import json
+import math
 import os
 import struct
 import sys
@@ -35,7 +36,31 @@ def response(text="", reason="NO_SPEECH", rms=0, segments=0):
             "timed_words": 0, "confident_words": 0}
 
 
-def infer(model, pcm):
+def timing_diagnostics(segments, duration):
+    """Check timing metadata only. Token timestamps are not verified word boundaries."""
+    valid = invalid = tokens = 0
+    for segment in segments:
+        if not segment.text.strip():
+            continue
+        try:
+            stamps = segment.timestamps
+            pieces = segment.tokens
+            if stamps is None or pieces is None or not len(stamps) or len(stamps) != len(pieces):
+                raise ValueError("missing or inconsistent timing")
+            stamps = [float(t) for t in stamps]
+            if (len(stamps) > 200 or
+                    any(not math.isfinite(t) or t < 0 or t > duration + 0.08 for t in stamps) or
+                    any(a > b for a, b in zip(stamps, stamps[1:]))):
+                raise ValueError("invalid timing")
+            valid += 1
+            tokens += len(stamps)
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            invalid += 1
+    return {"timing_valid_segments": valid, "timing_invalid_segments": invalid,
+            "timing_tokens": min(tokens, 200)}
+
+
+def infer(model, pcm, timing=False):
     import numpy as np
     from language_worker import foreign_hallucination
     audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
@@ -49,7 +74,10 @@ def infer(model, pcm):
         return response(rms=rms, segments=len(segments))
     if len(text) > 240 or foreign_hallucination(text):
         return response(reason="LOW_CONFIDENCE", rms=rms, segments=len(segments))
-    return response(text, "ACCEPTED", rms, len(segments))
+    result = response(text, "ACCEPTED", rms, len(segments))
+    if timing:
+        result.update(timing_diagnostics(segments, len(audio) / 16000))
+    return result
 
 
 def main():
@@ -64,20 +92,38 @@ def main():
             raise RuntimeError("VAD did not reject the zero signal")
         print("PARAKEET VAD OK")
         return
+    # Adapter shares the loaded model; no second ASR model is created.
+    timed = None
+    timing_checked = False
     while True:
         header = sys.stdin.buffer.read(4)
         if not header:
             return
         if len(header) != 4:
             return
-        size = struct.unpack(">I", header)[0] & 0x7fffffff
+        flags = struct.unpack(">I", header)[0]
+        timing = bool(flags & 0x80000000)
+        size = flags & 0x7fffffff
         if not 6400 <= size <= 192000 or size % 2:
             return
         pcm = sys.stdin.buffer.read(size)
         if len(pcm) != size:
             return
         try:
-            print(json.dumps(infer(model, pcm), ensure_ascii=True), flush=True)
+            if timing and not timing_checked:
+                timing_checked = True
+                try:
+                    timed = model.with_timestamps()
+                except (AttributeError, TypeError, NotImplementedError):
+                    timed = None
+            if timing and timed is not None:
+                result = infer(timed, pcm, timing=True)
+                result["timing_mode"] = 1
+            else:
+                result = infer(model, pcm)
+                if timing:
+                    result["timing_mode"] = 2
+            print(json.dumps(result, ensure_ascii=True), flush=True)
         except Exception:
             print('{"ok":false,"text":""}', flush=True)
 

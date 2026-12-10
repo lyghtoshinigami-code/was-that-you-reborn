@@ -254,7 +254,8 @@ public final class LanguageAcquisition {
         long generation = epoch;
         var server = p.getServer(); var id = p.getUUID(); var observed = context(p);
         short[] sample = pcm.clone();
-        boolean align = !parakeet() && VoiceConsent.fragmentsAllowed(p);
+        // Parakeet uses the consent-gated flag for timing diagnostics only.
+        boolean align = VoiceConsent.fragmentsAllowed(p);
         long fragmentRevision = VoiceConsent.fragmentRevision();
         try {
             WORKER.execute(() -> recognize(server,id,generation,observed,sample,tag,replyToken,align,fragmentRevision));
@@ -296,7 +297,7 @@ public final class LanguageAcquisition {
             var response = JsonParser.parseString(raw).getAsJsonObject();
             if (!response.get("ok").getAsBoolean()) throw new IOException("recognizer unavailable");
             text = response.get("text").getAsString();
-            if (align) spans = GameVoiceWords.spans(response.get("spans"),text,sample.length);
+            if (align && !parakeet()) spans = GameVoiceWords.spans(response.get("spans"),text,sample.length);
             // Only bounded diagnostic categories and counts, never recognized speech.
             String reason = response.has("reason") ? response.get("reason").getAsString() : "UNKNOWN";
             if (!RECOGNITION_REASONS.contains(reason)) reason = "UNKNOWN";
@@ -307,7 +308,11 @@ public final class LanguageAcquisition {
                     + " | timed=" + diagnosticCount(response, "timed_words", 200)
                     + " | confident=" + diagnosticCount(response, "confident_words", 200)
                     + " | proposed=" + diagnosticCount(response, "aligned", 20)
-                    + " | validated=" + spans.size());
+                    + " | validated=" + spans.size()
+                    + " | timing_mode=" + diagnosticCount(response, "timing_mode", 2)
+                    + " | timing_tokens=" + diagnosticCount(response, "timing_tokens", 200)
+                    + " | timing_valid_segments=" + diagnosticCount(response, "timing_valid_segments", 100)
+                    + " | timing_invalid_segments=" + diagnosticCount(response, "timing_invalid_segments", 100));
         } catch (Exception error) {
             synchronized (LanguageAcquisition.class) {
                 if (generation == epoch && process == active) stopProcess();
