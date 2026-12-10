@@ -51,20 +51,31 @@ final class GeneralizedExpression {
                 o.getAsJsonPrimitive("valid").isBoolean()&&o.get("valid").getAsBoolean();
         }catch(RuntimeException invalid){return false;}
     }
+    @FunctionalInterface interface Transport {
+        CompletableFuture<String> request(String evidence,JsonObject schema,boolean verification);
+    }
     static CompletableFuture<Proposal> generate(VoiceMind.Frame frame){
-        if(!frame.valid())return CompletableFuture.completedFuture(null);
+        return generate(frame,LocalLanguageModel::freeText);
+    }
+    /** Injectable text-only transport for deterministic failure tests. */
+    static CompletableFuture<Proposal> generate(VoiceMind.Frame frame,Transport transport){
+        if(frame==null||!frame.valid()||transport==null)return CompletableFuture.completedFuture(null);
         String evidence=evidence(frame);
-        var first=LocalLanguageModel.freeText(evidence,schema(false),false);
+        var first=request(transport,evidence,false);
         if(first==null)return CompletableFuture.completedFuture(null);
         return first.thenCompose(raw->{
             var proposal=parse(raw,frame);
             if(proposal==null)return CompletableFuture.completedFuture(null);
             var verify=JsonParser.parseString(evidence).getAsJsonObject();
             verify.addProperty("candidate",proposal.phrase());
-            var second=LocalLanguageModel.freeText(verify.toString(),schema(true),true);
+            var second=request(transport,verify.toString(),true);
             if(second==null)return CompletableFuture.completedFuture(null);
             // Independent call, same model: not proof of grammar or semantic correctness.
             return second.thenApply(answer->verified(answer)?proposal:null);
-        });
+        }).exceptionally(error->null);
+    }
+    private static CompletableFuture<String> request(Transport transport,String evidence,boolean verification){
+        try{return transport.request(evidence,schema(verification),verification);}
+        catch(RuntimeException unavailable){return CompletableFuture.completedFuture(null);}
     }
 }
