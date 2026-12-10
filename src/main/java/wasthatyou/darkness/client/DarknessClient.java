@@ -11,6 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.level.Level;
 import wasthatyou.darkness.DarknessPayload;
+import wasthatyou.darkness.AtmosphereRules;
 import wasthatyou.darkness.DarknessRules;
 
 public final class DarknessClient implements ClientModInitializer {
@@ -62,10 +63,11 @@ public final class DarknessClient implements ClientModInitializer {
         return switch (visualMode) { case "off" -> 0.0; case "reduced" -> 0.65; default -> 1.0; };
     }
 
+    public static double visualExposure() { return inActiveWorld() ? shownExposure : 0; }
+
     private static void renderWarning(GuiGraphics g) {
         if (!inActiveWorld() || visualMode.equals("off") || shownExposure < 2) return;
-        double severity = DarknessRules.warning((int)shownExposure);
-        if (visualMode.equals("reduced")) severity *= 0.35;
+        double severity = AtmosphereRules.warning(shownExposure,visualMode.equals("reduced"));
         int w = g.guiWidth(), h = g.guiHeight();
         int depth = Math.min(w, h) / 5;
         if (depth < 1) return;
