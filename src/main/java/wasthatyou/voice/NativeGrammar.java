@@ -51,6 +51,11 @@ final class NativeGrammar {
                 }
             }
         }
+        candidates.addAll(switch (intent) {
+            case UNDERSTAND -> List.of("Quero entender.","Preciso entender.","Quero saber.","Ainda não entendo.");
+            case EXPLORE -> List.of("Quero observar.","Preciso explorar.","Quero ver.","Quero conhecer.");
+            case REFLECT -> List.of("Ainda não sei.","Não entendi.","Preciso pensar.","Agora entendo.");
+        });
         return List.copyOf(candidates);
     }
     static String compose(Intent intent,boolean underground,String previous,Set<String> familiar,Random random) {

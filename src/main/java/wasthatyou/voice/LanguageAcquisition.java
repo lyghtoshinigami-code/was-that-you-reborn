@@ -375,11 +375,13 @@ public final class LanguageAcquisition {
             var response = JsonParser.parseString(raw).getAsJsonObject();
             if (!response.get("ok").getAsBoolean()) throw new IOException("recognizer unavailable");
             text = response.get("text").getAsString();
-            if (align && (!parakeet() || diagnosticCount(response,"isolated_candidates",1) == 1)) {
-                spans = GameVoiceWords.spans(response.get("spans"),text,sample.length);
-                // The span validator already requires the word to occur in the
-                // recognized transcript. A recording may now include other VAD intervals.
-                if (parakeet() && spans.size() != 1) spans = List.of();
+            if (align) {
+                var proposed = GameVoiceWords.spans(response.get("spans"),text,sample.length);
+                if (!parakeet()) spans = proposed;
+                else if (diagnosticCount(response,"isolated_candidates",1) == 1 && proposed.size() == 1)
+                    spans = proposed;
+                else if (diagnosticCount(response,"continuous_candidates",8) > 0)
+                    spans = proposed.stream().filter(s -> GameVoiceWords.nativeTestWord(s.word())).limit(8).toList();
             }
             // Only bounded diagnostic categories and counts, never recognized speech.
             String reason = response.has("reason") ? response.get("reason").getAsString() : "UNKNOWN";
@@ -398,6 +400,7 @@ public final class LanguageAcquisition {
                     + " | timing_invalid_segments=" + diagnosticCount(response, "timing_invalid_segments", 100)
                     + " | single_word_segments=" + diagnosticCount(response, "single_word_segments", 100)
                     + " | isolated_candidates=" + diagnosticCount(response, "isolated_candidates", 1)
+                    + " | continuous_candidates=" + diagnosticCount(response, "continuous_candidates", 8)
                     + " | inference_ms=" + diagnosticCount(response, "inference_ms", 45000));
         } catch (Exception error) {
             synchronized (LanguageAcquisition.class) {

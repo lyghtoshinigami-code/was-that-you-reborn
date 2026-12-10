@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from parakeet_worker import infer, timing_diagnostics, recognize_request, isolated_candidate
+from parakeet_worker import infer, timing_diagnostics, recognize_request, isolated_candidate, continuous_candidates
 
 class ParakeetTest(unittest.TestCase):
     def test_silence_not_decoded(self):
@@ -76,6 +76,30 @@ class ParakeetTest(unittest.TestCase):
         segments[1].timestamps = [float("nan"),0.25]
         self.assertEqual(isolated_candidate(segments,32000,
                          timing_diagnostics(segments,2.0)),[])
+
+    def test_continuous_native_candidates_are_bounded_and_transcript_matched(self):
+        segment = SimpleNamespace(text="Eu quero entender isso.",
+                                  tokens=[" Eu"," quero"," ent","ender"," isso","."],
+                                  timestamps=[0.1,0.25,0.5,0.6,0.85,1.0],
+                                  start=0.2,end=1.4)
+        result = continuous_candidates([segment],24000)
+        self.assertEqual(result, [{"word":"quero","start":7200,"end":11200},
+                                  {"word":"entender","start":11200,"end":16800}])
+        segment.text = "Eu preciso entender isso."
+        self.assertEqual(continuous_candidates([segment],24000),[])
+        segment.text = "Eu quero entender isso."
+        segment.timestamps[2] = segment.timestamps[1]
+        self.assertFalse(any(x["word"] == "quero" for x in continuous_candidates([segment],24000)))
+
+    def test_unsupported_words_and_shared_token_boundaries_are_rejected(self):
+        segment = SimpleNamespace(text="quero entender",
+                                  tokens=[" quero entender"], timestamps=[0.2],
+                                  start=0,end=1)
+        self.assertEqual(continuous_candidates([segment],16000),[])
+        segment = SimpleNamespace(text="palavra desconhecida.",
+                                  tokens=[" palavra"," desconhecida","."],
+                                  timestamps=[0.1,0.4,0.8],start=0,end=1)
+        self.assertEqual(continuous_candidates([segment],16000),[])
 
     def test_offsets_are_relative_to_segment(self):
         good = SimpleNamespace(text="Aqui", tokens=[" aqui"], timestamps=[0.1], start=3.0, end=3.5)

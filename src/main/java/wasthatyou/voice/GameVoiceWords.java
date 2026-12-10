@@ -53,11 +53,14 @@ final class GameVoiceWords {
             "dá","dava","vai","vão","fui","fossem","poderia","podia","quis","querendo","precisava","precisar",
             "cá","bora","né","num","pra","tô","tava","tamos","cê","entendeu","tranquila","fechou","ligado","ligada",
             "tanto","fazendo","manda","mandar","meio","inteiro","inteira","novo","nova","velho","velha","seguinte");
+    // Exactly the finite vocabulary shared with the private Parakeet montage diagnostic.
+    private static final Set<String> NATIVE_TEST = Set.of("quero","preciso","tento","entender","compreender","conhecer","explorar","examinar","observar","ver","olhar","saber","pensar","ainda","não","entendo","compreendo","conheço","sei","entendi","agora","bem","melhor","este","esta","lugar","ambiente","região","espaço","subterrâneo","subterrânea");
+    static boolean nativeTestWord(String word) { return NATIVE_TEST.contains(word); }
     private static final Pattern SINGLE = Pattern.compile("\\p{L}{1,24}");
     record Span(String word,int start,int end) {}
     static String word(String raw) {
         String token = LanguageLexicon.normalize(raw).replaceAll("^[^\\p{L}]+|[^\\p{L}]+$","");
-        return SINGLE.matcher(token).matches() && (GAME.contains(token) || CONNECT.contains(token) || EVERYDAY.contains(token)) ? token : "";
+        return SINGLE.matcher(token).matches() && (GAME.contains(token) || CONNECT.contains(token) || EVERYDAY.contains(token) || NATIVE_TEST.contains(token)) ? token : "";
     }
     static List<String> phrase(String text) {
         if (!LanguageLexicon.safeInput(text) || !text.matches("[\\p{L} ,.!?]+")) return List.of();
@@ -65,7 +68,7 @@ final class GameVoiceWords {
         if (clean.isEmpty()) return List.of();
         var tokens = Arrays.asList(clean.split(" "));
         if (tokens.size()<2 || tokens.size()>10 || tokens.stream().anyMatch(t -> word(t).isEmpty())
-                || tokens.stream().noneMatch(t -> GAME.contains(t) || EVERYDAY.contains(t))) return List.of();
+                || tokens.stream().noneMatch(t -> GAME.contains(t) || EVERYDAY.contains(t) || NATIVE_TEST.contains(t))) return List.of();
         return List.copyOf(tokens);
     }
     static List<Span> spans(JsonElement value,String transcript,int length) {

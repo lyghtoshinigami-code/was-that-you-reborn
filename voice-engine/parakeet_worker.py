@@ -2,6 +2,8 @@
 import argparse
 import json
 import math
+import re
+import unicodedata
 import time
 import os
 import struct
@@ -105,6 +107,68 @@ def isolated_candidate(segments, sample_count, diagnostic):
     return []
 
 
+# A finite vocabulary for the labeled private creature-effect test. No arbitrary
+# sentences or third-party speaker synthesis. Token times are approximate.
+NATIVE_TEST_WORDS = frozenset(["quero","preciso","tento","entender","compreender","conhecer","explorar","examinar","observar","ver","olhar","saber","pensar","ainda","não","entendo","compreendo","conheço","sei","entendi","agora","bem","melhor","este","esta","lugar","ambiente","região","espaço","subterrâneo","subterrânea"])
+WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
+def continuous_candidates(segments, sample_count):
+    """Conservative candidates for an audible artificial montage.
+    Match token spelling to the transcript before consulting approximate times.
+    Reject ambiguous metadata; do not claim acoustic word alignment.
+    """
+    candidates = []
+    duration = sample_count / 16000
+    last_end = 0
+    for segment in segments:
+        if timing_diagnostics([segment], duration)["timing_valid_segments"] != 1:
+            continue
+        pieces = [unicodedata.normalize("NFC", str(t).replace("▁", " "))
+                  for t in segment.tokens]
+        if any("<" in piece or ">" in piece for piece in pieces):
+            continue
+        joined = "".join(pieces)
+        spans = list(WORD_RE.finditer(joined))
+        expected = WORD_RE.findall(unicodedata.normalize("NFC", segment.text))
+        if len(spans) < 2 or [m.group().lower() for m in spans] != [w.lower() for w in expected]:
+            continue
+        # Map spelling ranges to token indexes. A piece that straddles words
+        # cannot establish a separate candidate boundary.
+        owners = [i for i, piece in enumerate(pieces) for _ in piece]
+        first = [owners[m.start()] for m in spans]
+        last = [owners[m.end()-1] for m in spans]
+        stamps = [float(t) for t in segment.timestamps]
+        base, limit = float(segment.start), float(segment.end)
+        for i, match in enumerate(spans):
+            word = match.group().lower()
+            if word not in NATIVE_TEST_WORDS:
+                continue
+            if i and last[i-1] >= first[i]:
+                continue
+            if i+1 < len(spans) and last[i] >= first[i+1]:
+                continue
+            begin = base + stamps[first[i]]
+            # Adjacent token times are only an estimate; omit the final word
+            # unless punctuation supplies a later timestamp inside the interval.
+            if i+1 < len(spans):
+                finish = base + stamps[first[i+1]]
+            elif last[i]+1 < len(stamps):
+                finish = base + stamps[last[i]+1]
+            else:
+                continue
+            if not (begin <= base + stamps[last[i]] < finish <= limit):
+                continue
+            start, end = round(begin*16000), min(sample_count, round(finish*16000))
+            if start < last_end or not 1280 <= end-start <= 24000:
+                continue
+            candidates.append({"word":word,"start":start,"end":end})
+            last_end = end
+            if len(candidates) == 8:
+                return candidates
+    return candidates
+
+
 def infer(model, pcm, timing=False):
     import numpy as np
     from language_worker import foreign_hallucination
@@ -123,9 +187,13 @@ def infer(model, pcm, timing=False):
     if timing:
         diagnostic = timing_diagnostics(segments, len(audio) / 16000)
         result.update(diagnostic)
-        candidates = isolated_candidate(segments, len(audio), diagnostic)
-        result["spans"] = candidates
-        result["isolated_candidates"] = len(candidates)
+        isolated = isolated_candidate(segments, len(audio), diagnostic)
+        # Keep whole isolated intervals on their existing path. Continuous
+        # candidates are deliberately separate, approximate and test-only.
+        continuous = [] if isolated else continuous_candidates(segments, len(audio))
+        result["spans"] = isolated or continuous
+        result["isolated_candidates"] = len(isolated)
+        result["continuous_candidates"] = len(continuous)
         result["single_word_segments"] = sum(
             1 for s in segments
             if s.text.strip().strip(".,!?").strip().isalpha()

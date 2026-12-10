@@ -12,13 +12,13 @@ class NativeFragmentTest {
     }
     @Test void nativeLineRequiresCompleteAuthorizedVocabularyAndDistinctClips() {
         var index = new GameVoiceWords.Index();
-        for (String word : List.of("quero","entender","este")) add(index,word);
+        add(index,"quero");
         assertNull(index.nativeLine(NativeGrammar.Intent.UNDERSTAND,false,0,Set.of()));
-        add(index,"lugar");
+        add(index,"entender");
         var line = index.nativeLine(NativeGrammar.Intent.UNDERSTAND,false,0,Set.of());
         assertNotNull(line);
-        assertEquals("quero entender este lugar",line.phrase());
-        assertEquals(4,line.sources().size());
+        assertEquals("quero entender",line.phrase());
+        assertEquals(2,line.sources().size());
         assertNull(index.nativeLine(NativeGrammar.Intent.UNDERSTAND,false,0,Set.of(line.phrase())));
         index.markNativePlayed(line);
         assertNull(index.nativeLine(NativeGrammar.Intent.UNDERSTAND,false,0,Set.of()));
