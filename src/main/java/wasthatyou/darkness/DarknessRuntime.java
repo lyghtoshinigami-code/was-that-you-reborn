@@ -24,6 +24,7 @@ public final class DarknessRuntime {
 
     public static void initialize() {
         PayloadTypeRegistry.playS2C().register(DarknessPayload.TYPE, DarknessPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(LightRepelledPayload.TYPE, LightRepelledPayload.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(DarknessRuntime::update);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> { states.clear(); tick = 0; });
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) ->
@@ -52,8 +53,9 @@ public final class DarknessRuntime {
                     !p.isSpectator() && !p.isSleeping() &&
                     level.hasChunkAt(feet) && level.hasChunkAt(eyes);
             boolean dark = false;
+            int block = 0;
             if (eligible) {
-                int block = Math.max(level.getBrightness(LightLayer.BLOCK, feet),
+                block = Math.max(level.getBrightness(LightLayer.BLOCK, feet),
                         level.getBrightness(LightLayer.BLOCK, eyes));
                 int sky = Math.max(level.getBrightness(LightLayer.SKY, feet),
                         level.getBrightness(LightLayer.SKY, eyes));
@@ -67,6 +69,11 @@ public final class DarknessRuntime {
                     (tick % 10 == 0 || (old.ticks == 0 && next > 0) || next == TerrorCues.HUSH_TICK || next == DarknessRules.FATAL_TICKS || old.active != active || DarknessRules.stage(old.ticks) !=
                             DarknessRules.stage(next) || (old.ticks > 0 && next == 0))) {
                 ServerPlayNetworking.send(p, new DarknessPayload(active, next));
+            }
+            if (next == 0 && DarknessRules.lightRepelled(old.ticks, eligible, block)
+                    && ServerPlayNetworking.canSend(p, LightRepelledPayload.TYPE)) {
+                // The ordinary reset packet is sent first; the reaction is one-shot.
+                ServerPlayNetworking.send(p, new LightRepelledPayload(old.ticks));
             }
             if (next == DarknessRules.FATAL_TICKS) {
                 states.put(p, new State(0, active));

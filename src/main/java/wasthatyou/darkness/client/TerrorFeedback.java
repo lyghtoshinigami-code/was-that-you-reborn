@@ -21,7 +21,7 @@ final class TerrorFeedback {
     private static final Random RANDOM=new Random();
     private static List<ScatteredSounds.Cue> schedule;
     private static int nextCue, previous, beatDelay, foregroundTicks;
-    private static SimpleSoundInstance beat, finale;
+    private static SimpleSoundInstance beat, finale, repelled;
     private static final ArrayDeque<List<SimpleSoundInstance>> scattered = new ArrayDeque<>();
     private static TensionLoop tension, overtone;
     private TerrorFeedback() {}
@@ -102,7 +102,7 @@ final class TerrorFeedback {
             return;
         }
         if(schedule==null || exposure<previous){
-            clearScattered();stop(beat);stop(finale);stopTension();beat=null;finale=null;
+            clearScattered();stop(beat);stop(finale);stop(repelled);stopTension();beat=null;finale=null;repelled=null;
             schedule=ScatteredSounds.plan(RANDOM.nextLong());nextCue=0;beatDelay=0;foregroundTicks=0;
             while(nextCue<schedule.size() && schedule.get(nextCue).tick()<exposure-10)nextCue++;
         }
@@ -146,7 +146,13 @@ final class TerrorFeedback {
             beatDelay=TerrorCues.heartbeatInterval(exposure);
         }
     }
+    static void lightRepelled(){
+        accept(0,false);
+        stop(repelled);
+        // A distinct, restrained creature recoil, exempt from world ducking.
+        repelled=play(SoundEvents.ENDERMAN_SCREAM,0.78f,0.48f);
+    }
     static void disconnect(){
-        accept(0,false);stop(finale);finale=null;
+        accept(0,false);stop(finale);finale=null;stop(repelled);repelled=null;
     }
 }

@@ -11,6 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.level.Level;
 import wasthatyou.darkness.DarknessPayload;
+import wasthatyou.darkness.LightRepelledPayload;
 import wasthatyou.darkness.AtmosphereRules;
 import wasthatyou.darkness.TerrorCues;
 import wasthatyou.darkness.DarknessRules;
@@ -30,6 +31,12 @@ public final class DarknessClient implements ClientModInitializer {
             exposure = Math.max(0, Math.min(DarknessRules.FATAL_TICKS, payload.exposure()));
             if (!active) shownExposure = 0;
             TerrorFeedback.accept(active ? exposure : 0, terrorSounds);
+        });
+        ClientPlayNetworking.registerGlobalReceiver(LightRepelledPayload.TYPE, (payload, context) -> {
+            if (terrorSounds && inActiveWorld() && exposure == 0
+                    && DarknessRules.lightRepelled(payload.previousExposure(), true, 1)) {
+                TerrorFeedback.lightRepelled();
+            }
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             active = false; exposure = 0; shownExposure = 0;

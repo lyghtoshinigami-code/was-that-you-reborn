@@ -29,6 +29,12 @@ public final class DarknessRules {
         return Math.min(FATAL_TICKS, Math.max(0, previous) + 1);
     }
 
+    /** Only a real emitted light source may trigger the late repulsion cue. */
+    public static boolean lightRepelled(int previous, boolean eligible, int blockLight) {
+        return eligible && blockLight > 0 && previous >= FATAL_TICKS - 5 * 20
+                && previous < FATAL_TICKS;
+    }
+
     public static int stage(int ticks) {
         return Math.min(6, Math.min(FATAL_TICKS,Math.max(0,ticks)) * 6 / FATAL_TICKS);
     }
