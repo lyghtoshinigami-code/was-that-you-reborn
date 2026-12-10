@@ -157,7 +157,7 @@ public final class VoiceRuntime {
 
     private static int generate(ServerPlayer p,String phrase){
         if(!VoiceConsent.privateOwner(p)||!LanguageAcquisition.learningEnabled(p))return 0;
-        if(!LanguageAcquisition.idleForSpeech(p)){
+        if(!LanguageAcquisition.idleForTextTest(p)){
             p.sendSystemMessage(Component.literal("[WTY GENERATE] Aguarde o reconhecimento e estudo ficarem ociosos."));
             return 0;
         }
