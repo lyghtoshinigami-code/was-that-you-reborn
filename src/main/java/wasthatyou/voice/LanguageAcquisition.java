@@ -36,7 +36,7 @@ public final class LanguageAcquisition {
     private static DataOutputStream writer;
     private static long epoch, nextSample, nextStudy, lastAudioOffer;
     private static boolean studying;
-    private static int studies, studyFailures;
+    private static int studies, studyFailures, consecutiveStudyFailures;
     private static int recognized, failed, skippedCadence, skippedBusy, attempts, emptyResults, filteredResults, alignedWords, skippedCpu;
     private static long lastRecognitionMs;
     private static boolean initialized, talkAllowed;
@@ -168,7 +168,9 @@ public final class LanguageAcquisition {
                 + " | ASR=" + (parakeet() ? "parakeet" : "whisper")
                 + " | modelo="+LocalLanguageModel.MODEL
                 + " | dicionário=" + LanguageMemory.get(p).lexicon.dictionaryKnown()
-                + " | significados=" + LanguageMemory.get(p).lexicon.studied()
+                + " | hipóteses=" + LanguageMemory.get(p).lexicon.studied()
+                + " | significados confirmados=" + LanguageMemory.get(p).lexicon.establishedMeanings()
+                + " | funções confirmadas=" + LanguageMemory.get(p).lexicon.establishedPurposes()
                 + " | estudos=" + studies + " | falhas semânticas=" + studyFailures + " | estudando=" + studying);
         if (show) tell(p,"As palavras exibidas podem aparecer no log local do Minecraft. Não compartilhe esse log se contiver dados pessoais.");
         if (show) entries.stream().sorted(Comparator.comparingInt(LanguageLexicon.Entry::count).reversed()).limit(20)
@@ -178,8 +180,9 @@ public final class LanguageAcquisition {
                     String interpretation = base != null ? base.part() + " | " + base.meaning() + " | dicionário"
                             : m == null ? e.bestPurpose() + " | hipótese inicial"
                             : m.purpose() + " | " + m.gloss() + " | revisões=" + m.revisions()
-                            + " | confiança estimada=" + Math.round(m.confidence()*100) + "%"
-                            + (m.usable() ? " | utilizável" : " | em estudo");
+                            + " | escore de evidência=" + Math.round(m.confidence()*100) + "/100"
+                            + (m.usable() ? " | função e significado consistentes" : m.meaningUsable()
+                            ? " | significado consistente, função incerta" : " | em estudo");
                     p.displayClientMessage(Component.literal(e.expression() + " | " + e.count() + " | " + interpretation),false);
                 });
         return 1;
@@ -232,8 +235,14 @@ public final class LanguageAcquisition {
         var p = server.getPlayerList().getPlayer(id);
         if (p == null || !usable(p)) return;
         if (answer == null || !LanguageMemory.get(p).applyStudy(candidate,answer)) {
-            studyFailures++; System.out.println("[WTY LANGUAGE] STUDY_UNAVAILABLE | reason=" + (answer == null ? "NO_VALID_ANSWER" : "STALE_OR_INVALID_HYPOTHESIS")); return;
+            studyFailures++;
+            consecutiveStudyFailures = Math.min(4,consecutiveStudyFailures+1);
+            long backoff = answer == null ? Math.min(300,30L << consecutiveStudyFailures) : 30;
+            nextStudy = System.nanoTime() + TimeUnit.SECONDS.toNanos(backoff);
+            System.out.println("[WTY LANGUAGE] STUDY_UNAVAILABLE | reason=" + (answer == null ? "NO_VALID_ANSWER" : "STALE_OR_INVALID_HYPOTHESIS")
+                    + " | retry_seconds=" + backoff); return;
         }
+        consecutiveStudyFailures = 0;
         studies++;
         System.out.println("[WTY LANGUAGE] STUDY_COMPLETED | studies=" + studies
                 + " | hypotheses=" + LanguageMemory.get(p).lexicon.studied());
@@ -426,7 +435,7 @@ public final class LanguageAcquisition {
     static synchronized void clear() {
         if (owner != null) FirstWords.clearLanguageContext();
         epoch++; owner = null; world = null; nextSample = nextStudy = lastAudioOffer = 0;
-        studying = false; studies = studyFailures = 0;
+        studying = false; studies = studyFailures = consecutiveStudyFailures = 0;
         talkAllowed = false; closeListening(0);
         recognized = failed = skippedCadence = skippedBusy = attempts = emptyResults = filteredResults = alignedWords = skippedCpu = 0; lastRecognitionMs=0; stopProcess();
     }

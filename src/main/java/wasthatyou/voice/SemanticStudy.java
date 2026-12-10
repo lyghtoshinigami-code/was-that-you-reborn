@@ -8,10 +8,11 @@ final class SemanticStudy {
     record Hypothesis(String gloss, LanguageLexicon.Purpose purpose, int observations,
                       int agreements, int revisions) {
         double confidence() {
-            if (purpose == LanguageLexicon.Purpose.OTHER || gloss.isBlank()) return 0;
+            if (gloss.isBlank()) return 0;
             return Math.min(.85, .20 + .08 * Math.min(6, observations) + .08 * Math.min(3, agreements));
         }
-        boolean usable() { return observations >= 3 && agreements >= 2 && confidence() >= .60; }
+        boolean meaningUsable() { return observations >= 3 && agreements >= 2 && confidence() >= .60; }
+        boolean usable() { return purpose != LanguageLexicon.Purpose.OTHER && meaningUsable(); }
     }
     record Candidate(LanguageLexicon.Entry entry, Hypothesis previous, List<String> examples) {
         String evidence() {
@@ -34,10 +35,8 @@ final class SemanticStudy {
                     definitions.addProperty(word,base.meaning());
             }
             data.add("dictionary_context",definitions);
-            if (previous != null) {
-                data.addProperty("previous_hypothesis", previous.gloss());
-                data.addProperty("previous_purpose", previous.purpose().name());
-            }
+            // A revision sees evidence, not its own previous answer. This avoids
+            // counting self-confirmation as independent agreement.
             return data.toString();
         }
     }
@@ -72,10 +71,15 @@ final class SemanticStudy {
             throw new IllegalArgumentException("semantic meaning bounds");
         return new Answer(gloss,purpose);
     }
+    private static String canonicalGloss(String value) {
+        return LanguageLexicon.normalize(value).replaceAll("[^\\p{L} ]"," ")
+                .replaceAll("\\s+"," ").strip();
+    }
     static Hypothesis revise(Candidate candidate, Answer answer) {
         var previous = candidate.previous();
         boolean agrees = previous != null && previous.purpose() == answer.purpose()
-                && previous.purpose() != LanguageLexicon.Purpose.OTHER;
+                && !answer.gloss().isBlank()
+                && canonicalGloss(previous.gloss()).equals(canonicalGloss(answer.gloss()));
         return new Hypothesis(answer.gloss(),answer.purpose(),candidate.entry().count(),
                 agrees ? Math.min(100,previous.agreements()+1) : 1,
                 previous == null ? 1 : Math.min(100000,previous.revisions()+1));

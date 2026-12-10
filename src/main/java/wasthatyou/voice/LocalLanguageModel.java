@@ -33,11 +33,14 @@ final class LocalLanguageModel {
                 CALL=chamado; INVITE=convite; DISCOVERY=achado; QUESTION=pergunta; SURPRISE=espanto.
                 WAIT=espera; WARNING=aviso; GREETING=saudação; FAREWELL=despedida; AGREEMENT=acordo;
                 REFUSAL=recusa; OBJECT=objeto ou lugar; ACTION=ação; DESCRIPTION=descrição ou localização.
-                OTHER=incerto ou outra função. Não invente fatos nem dados pessoais.
+                OTHER=função incerta ou outra função. Pode definir o significado mesmo se purpose=OTHER.
+                Não use o contexto para inventar fatos. Não confunda um verbo isolado com um pedido.
                 Exemplos de entrada e saída:
                 vem aqui -> {"purpose":"CALL","meaning":"pedir aproximação"}
                 aqui -> {"purpose":"DESCRIPTION","meaning":"local atual"}
-                nossa -> {"purpose":"OTHER","meaning":"interjeição"}
+                nossa -> {"purpose":"OTHER","meaning":"interjeição de espanto"}
+                não quero -> {"purpose":"REFUSAL","meaning":"expressar ausência de vontade"}
+                entender -> {"purpose":"ACTION","meaning":"compreender o sentido"}
                 Apenas JSON. Significado curto, não repita a entrada.
                 """);
         body.addProperty("prompt", "Classifique a expressão indicada nos dados JSON:\n" + evidence);

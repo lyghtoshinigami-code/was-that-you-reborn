@@ -65,6 +65,14 @@ final class LanguageLexicon {
                 && !PRIVATE.matcher(s).find();
     }
     static Purpose classify(String original, String clean) {
+        var known = NativeDictionary.lookup(clean);
+        // A fixed expression's meaning is stronger evidence than a keyword match.
+        if (known != null && known.part() == NativeDictionary.Part.PHRASE && !original.contains("?"))
+            return known.purpose();
+        if (original.contains("?")) return Purpose.QUESTION;
+        if (Set.of("oi","olá","opa").contains(clean)) return Purpose.GREETING;
+        if (Set.of("sim","claro","com certeza").contains(clean)) return Purpose.AGREEMENT;
+        if (Set.of("não","nem pensar","não quero","não obrigado").contains(clean)) return Purpose.REFUSAL;
         String padded = " " + clean + " ";
         if (padded.contains(" pera ") || padded.contains(" espera ") || padded.contains(" aguarda ")) return Purpose.WAIT;
         if (padded.contains(" cuidado ") || padded.contains(" atenção ")) return Purpose.WARNING;
@@ -119,8 +127,11 @@ final class LanguageLexicon {
             observed.add(words[i]+" "+words[i+1]);
         }
         observed.stream().filter(LanguageLexicon::eligible).limit(18).forEach(s -> {
-            Purpose observedPurpose = s.equals(clean) ? purpose
-                    : !s.contains(" ") ? lexicalPurpose(s) : Purpose.OTHER;
+            // Lexical and utterance roles are separate even for one-word utterances.
+            var base = NativeDictionary.lookup(s);
+            Purpose observedPurpose = !s.contains(" ") ? lexicalPurpose(s)
+                    : s.equals(clean) ? purpose
+                    : base != null && base.part() == NativeDictionary.Part.PHRASE ? base.purpose() : Purpose.OTHER;
             add(s,observedPurpose,context);
         });
     }
@@ -168,7 +179,9 @@ final class LanguageLexicon {
         var selected = candidates.stream().sorted(Comparator
                 .<Entry>comparingInt(e -> (meanings.containsKey(e.expression()) == revise) ? 0 : 1)
                 .thenComparingInt(e -> (!e.expression().contains(" ") == preferWord) ? 0 : 1)
-                .thenComparing(Comparator.comparingInt((Entry e) -> Math.min(8,e.count())).reversed()))
+                .thenComparing(Comparator.comparingInt((Entry e) -> Math.min(8,e.count())).reversed())
+                .thenComparingInt(e -> e.expression().contains(" ") && e.bestPurpose() == Purpose.OTHER ? 1 : 0)
+                .thenComparing(Entry::expression))
                 .findFirst();
         return selected.map(e -> new SemanticStudy.Candidate(e, meanings.get(e.expression()),
                         entries.values().stream().filter(x -> !x.expression().equals(e.expression())
@@ -188,17 +201,27 @@ final class LanguageLexicon {
         return true;
     }
     int studied() { return meanings.size(); }
+    long establishedMeanings() {
+        return meanings.values().stream().filter(SemanticStudy.Hypothesis::meaningUsable).count();
+    }
+    long establishedPurposes() {
+        return meanings.values().stream().filter(SemanticStudy.Hypothesis::usable).count();
+    }
     long dictionaryKnown() { return entries.keySet().stream().filter(s -> NativeDictionary.lookup(s) != null).count(); }
     Set<String> familiarWords() { return entries.keySet().stream().filter(s -> !s.contains(" ") && NativeDictionary.lookup(s) != null).collect(java.util.stream.Collectors.toUnmodifiableSet()); }
     Purpose purposeFor(String transcript) {
         String clean = normalize(transcript).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").strip();
-        var m = meanings.get(clean);
-        if (m != null) return m.usable() ? m.purpose() : Purpose.OTHER;
         var base = NativeDictionary.lookup(clean);
+        if (transcript != null && transcript.contains("?")) return Purpose.QUESTION;
         if (base != null && base.part() == NativeDictionary.Part.PHRASE) return base.purpose();
-        return classify(transcript,clean);
+        var m = meanings.get(clean);
+        if (m != null && m.usable()) return m.purpose();
+        var p = classify(transcript == null ? "" : transcript,clean);
+        return p == Purpose.OTHER && base != null && !clean.contains(" ") ? base.purpose() : p;
     }
     private Purpose effectivePurpose(Entry e) {
+        var base = NativeDictionary.lookup(e.expression());
+        if (base != null && base.part() == NativeDictionary.Part.PHRASE) return base.purpose();
         var m = meanings.get(e.expression());
         return m != null && m.usable() ? m.purpose() : e.bestPurpose();
     }
@@ -206,7 +229,10 @@ final class LanguageLexicon {
         var m = meanings.get(e.expression());
         // A disputed model interpretation must not silently override observed uncertainty.
         if (m != null) return m.usable();
-        return e.expression().contains(" ") && e.count() >= 3 && e.confidence() >= .65;
+        var base = NativeDictionary.lookup(e.expression());
+        return e.expression().contains(" ") && e.count() >= 3
+                && (base != null && base.part() == NativeDictionary.Part.PHRASE
+                && base.purpose() != Purpose.OTHER || e.confidence() >= .65);
     }
     List<String> callingPhrases() {
         return entries.values().stream().filter(this::usable)
@@ -250,7 +276,7 @@ final class LanguageLexicon {
                         || (" "+e.expression()+" ").contains(" "+x+" "))) continue;
                 var m = meanings.get(e.expression());
                 var base = NativeDictionary.lookup(e.expression());
-                String gloss = dictionaryPromptWord(e) ? base.meaning() : m != null && m.usable() ? m.gloss() : "";
+                String gloss = base != null ? base.meaning() : m != null && m.meaningUsable() ? m.gloss() : "";
                 String item = e.expression() + " (" + purpose + (gloss.isEmpty() ? "" : ": " + gloss) + ")";
                 if (result.length()+item.length()+2>400) continue;
                 result.add(item); included.add(e.expression()); purposes.add(purpose);

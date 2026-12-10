@@ -291,6 +291,18 @@ final class NativeDictionary {
                 faz sentido|PHRASE|NONE|AGREEMENT|reconhecer coerência||
                 que estranho|PHRASE|NONE|DESCRIPTION|expressar estranhamento||
                 não entendi|PHRASE|NONE|DESCRIPTION|expressar falta de compreensão||
+                boa tarde|PHRASE|NONE|GREETING|saudação durante a tarde||
+                até mais|PHRASE|NONE|FAREWELL|despedida informal||
+                não quero|PHRASE|NONE|REFUSAL|expressar ausência de vontade||
+                não obrigado|PHRASE|NONE|REFUSAL|recusar de forma cortês||
+                não sei|PHRASE|NONE|DESCRIPTION|expressar falta de conhecimento||
+                não tenho certeza|PHRASE|NONE|DESCRIPTION|expressar dúvida||
+                não faz sentido|PHRASE|NONE|DESCRIPTION|indicar falta de coerência||
+                pode ser|PHRASE|NONE|AGREEMENT|aceitar uma possibilidade||
+                deixa pra lá|PHRASE|NONE|REFUSAL|pedir para abandonar o assunto||
+                com certeza|PHRASE|NONE|AGREEMENT|expressar convicção||
+                é verdade|PHRASE|NONE|AGREEMENT|reconhecer veracidade||
+                nem pensar|PHRASE|NONE|REFUSAL|recusar enfaticamente||
                 """;
         for (String row : rows.lines().filter(s -> !s.isBlank()).toList()) {
             String[] f = row.strip().split("\\|",-1);
