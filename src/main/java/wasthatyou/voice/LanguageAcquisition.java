@@ -182,6 +182,7 @@ public final class LanguageAcquisition {
                 : "Conversas desligadas e resposta temporária descartada.");
         return 1;
     }
+    static synchronized long sessionGeneration(){return epoch;}
     static synchronized boolean learningEnabled(ServerPlayer p) { return ownerMatches(p) && usable(p); }
     static synchronized boolean idleForSpeech(ServerPlayer p) {
         return learningEnabled(p) && !recognizerBusy() && !studying && listeningToken == 0
