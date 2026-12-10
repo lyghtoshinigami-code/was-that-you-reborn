@@ -23,6 +23,8 @@ final class GeneralizedExpression {
         json.addProperty("certainty",frame.understanding().certainty().name());
         json.addProperty("purpose",frame.understanding().purpose().name());
         json.addProperty("topic",frame.topic()==null?"":frame.topic().lemma());
+        json.addProperty("topic_surface",frame.topic()==null?"":frame.topic().surface());
+        json.addProperty("negative",frame.understanding().negative());
         return json.toString();
     }
     static Proposal parse(String raw,VoiceMind.Frame frame){
@@ -37,14 +39,14 @@ final class GeneralizedExpression {
                 !LanguageLexicon.validObservation(line)||VoiceMind.tokens(line).size()>12||
                 !line.matches("[\\p{L} ,.!?'-]+"))return null;
             // The model may vary phrasing, but should not replace a known topic.
-            if(frame.goal()==VoiceMind.Goal.QUESTION&&frame.topic()!=null&&
+            if(frame.topic()!=null&&(frame.goal()==VoiceMind.Goal.QUESTION||frame.understanding().purpose()==LanguageLexicon.Purpose.DISCOVERY||frame.understanding().certainty()==NativeDialogue.Certainty.TENTATIVE)&&
                 !VoiceMind.tokens(line).contains(frame.topic().surface())&&
                 !VoiceMind.tokens(line).contains(frame.topic().lemma()))return null;
             return new Proposal(line,frame.goal());
         }catch(RuntimeException invalid){return null;}
     }
     static boolean verified(String raw){
-        if(raw==null)return false;
+        if(raw==null||raw.length()>1000)return false;
         try{
             var o=JsonParser.parseString(raw).getAsJsonObject();
             return o.keySet().equals(Set.of("valid"))&&o.get("valid").isJsonPrimitive()&&
