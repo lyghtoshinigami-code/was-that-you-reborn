@@ -103,3 +103,7 @@ Preserved the in-game validated source baseline in `the-voice-validated-baseline
 ### THE VOICE — REFINEMENT / R2
 
 `/wtylanguage status` now includes a rolling 128-result recognition window (accepted, empty, filtered, failed; p50/p95 of accepted end-to-end recognition latency). These are not FPS or recognition-accuracy measurements. Invalid linguistic observations no longer inflate accepted counts or unnecessarily dirty the text save. Text memory applies its capacity limit once per utterance, protecting the current batch. Dialogue diagnostics expose only intent and certainty categories. No changes to the copied-voice waveform, extraction or assembly path.
+
+### THE VOICE — REFINEMENT / R3
+
+Explicit private composition diagnostics now have a marked normal profile and a 1-in-5 intentional electronic dropout profile. Every composition retains its existing artificial effect and adds a short electronic identifier. Silence is rejected before playback; profile and sample count are logged without audio. No changes to word extraction, timing, grammar coverage, or recorded-voice similarity. The dropout is a fictional malfunction, not evidence of failed recognition. Test with `/wtyvoice express` and inspect `COMPOSITION_EFFECT`. Real-game listening tests still required.

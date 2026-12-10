@@ -555,10 +555,22 @@ public final class VoiceEcho {
                 || !p.serverLevel().hasChunkAt(BlockPos.containing(origin))) return false;
         repertoire.advance(p.getServer().overworld().getGameTime());
         var composed=repertoire.fragments.composeDetailed(phrase,p.getRandom().nextInt());
-        return composed!=null && playComposition(p,origin,phrase,composed.pcm(),composed.sources());
+        return composed!=null && playComposition(p,origin,phrase,composed.pcm(),composed.sources(),false);
     }
-    private static boolean playComposition(ServerPlayer p,Vec3 origin,String phrase,short[] clip,List<short[]> sources) {
-        if (clip == null || !VoicePlayback.play(p,origin,preparePlayback(clip), VoicePlayback.Scope.COMPOSITION, null)) return false;
+    private static boolean playComposition(ServerPlayer p,Vec3 origin,String phrase,short[] clip,List<short[]> sources,boolean diagnostic) {
+        if (clip == null || clip.length == 0 || !VoiceConsent.privateOwner(p)) return false;
+        short[] prepared = preparePlayback(clip);
+        if (!CompositionEffect.hasSignal(prepared)) {
+            System.out.println("[WTY ECHO] COMPOSITION_REJECTED | reason=EMPTY_SIGNAL");
+            return false;
+        }
+        // Deliberate dropouts are confined to explicit, labeled private tests.
+        // Never make a copied recording less distinguishable from real speech.
+        var profile = diagnostic ? CompositionEffect.choose(p.getRandom().nextInt(5))
+                : CompositionEffect.Profile.MARKED;
+        short[] output = CompositionEffect.render(prepared,profile);
+        if (!VoicePlayback.play(p,origin,output, VoicePlayback.Scope.COMPOSITION, null)) return false;
+        System.out.println("[WTY ECHO] COMPOSITION_EFFECT | profile="+profile+" | samples="+output.length);
         if (capture != null) { capture.packets().clear(); capture = null; }
         repertoire.markCompositionUsed(sources);
         if(LanguageAcquisition.learningEnabled(p))LanguageMemory.get(p).markUsed(phrase);
@@ -592,7 +604,7 @@ public final class VoiceEcho {
             return 0;
         }
         tell(p,"[EFEITO ARTIFICIAL — TESTE PRIVADO] " + line.phrase());
-        if (!playComposition(p,origin,line.phrase(),line.pcm(),line.sources())) {
+        if (!playComposition(p,origin,line.phrase(),line.pcm(),line.sources(),true)) {
             tell(p,"Reprodução indisponível."); return 0;
         }
         index.markNativePlayed(line);
@@ -640,7 +652,7 @@ public final class VoiceEcho {
                     +(complete ? "SOURCE_OR_NOVELTY" : "WORD_COVERAGE")+" | words="+repertoire.fragments.wordCount());
             return 0;
         }
-        if (!playComposition(p,origin,candidate.phrase(),candidate.pcm(),candidate.sources())) {
+        if (!playComposition(p,origin,candidate.phrase(),candidate.pcm(),candidate.sources(),true)) {
             tell(p,"Composição disponível, mas reprodução indisponível."); return 0;
         }
         repertoire.fragments.markTestPlayed(candidate.phrase());
