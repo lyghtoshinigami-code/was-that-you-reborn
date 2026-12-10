@@ -46,7 +46,7 @@ final class ContextualKnowledge {
     boolean restore(LanguageLexicon lex,Key key,SemanticStudy.Hypothesis h){
         if(!valid(key)||h==null||!room(key)||count(lex,key.word())==0
                 ||h.observations()<1||h.observations()>count(lex,key.example())
-                ||!SemanticStudy.validGloss(h.gloss())||h.gloss().isBlank()
+                ||!SemanticStudy.validGloss(h.gloss())||(h.gloss().isBlank()&&h.purpose()!=LanguageLexicon.Purpose.OTHER)
                 ||h.purpose()==null||h.agreements()<1||h.agreements()>100
                 ||h.revisions()<h.agreements()||h.revisions()>100000)return false;
         senses.put(key,h);return true;
@@ -77,9 +77,9 @@ final class ContextualKnowledge {
                 ||!Objects.equals(senses.get(c.key()),c.previous())
                 ||count(lex,c.key().example())<c.observations()||count(lex,c.key().word())==0
                 ||c.observations()<1||(c.previous()!=null&&c.observations()<=c.previous().observations())
-                ||!SemanticStudy.validGloss(answer.gloss())||answer.gloss().isBlank())return false;
+                ||!SemanticStudy.validGloss(answer.gloss())||(answer.gloss().isBlank()&&answer.purpose()!=LanguageLexicon.Purpose.OTHER))return false;
         var old=c.previous();
-        boolean agrees=old!=null&&old.purpose()==answer.purpose()&&norm(old.gloss()).equals(norm(answer.gloss()));
+        boolean agrees=old!=null&&!answer.gloss().isBlank()&&old.purpose()==answer.purpose()&&norm(old.gloss()).equals(norm(answer.gloss()));
         var h=new SemanticStudy.Hypothesis(answer.gloss(),answer.purpose(),c.observations(),
                 agrees?Math.min(100,old.agreements()+1):1,old==null?1:Math.min(100000,old.revisions()+1));
         return restore(lex,c.key(),h);
@@ -90,13 +90,14 @@ final class ContextualKnowledge {
         var options=forWord(word);
         int high=0;var best=new ArrayList<Sense>();
         for(var s:options){
+            if(s.hypothesis().gloss().isBlank())continue;
             var overlap=new HashSet<>(cues(s.key().example(),word));overlap.retainAll(cue);
             int score=overlap.size();
             if(score==0)continue;
             if(score>high){best.clear();high=score;}
             if(score==high)best.add(s);
         }
-        if(best.isEmpty())return new Resolution(options.size()>1?Status.AMBIGUOUS:Status.UNKNOWN,"",LanguageLexicon.Purpose.OTHER);
+        if(best.isEmpty())return new Resolution(options.stream().filter(s->!s.hypothesis().gloss().isBlank()).map(s->norm(s.hypothesis().gloss())).distinct().count()>1?Status.AMBIGUOUS:Status.UNKNOWN,"",LanguageLexicon.Purpose.OTHER);
         var identities=new HashSet<String>();
         for(var s:best)identities.add(s.hypothesis().purpose().name()+":"+norm(s.hypothesis().gloss()));
         if(identities.size()>1)return new Resolution(Status.AMBIGUOUS,"",LanguageLexicon.Purpose.OTHER);
