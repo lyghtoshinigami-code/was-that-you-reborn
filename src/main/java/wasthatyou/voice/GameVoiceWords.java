@@ -115,9 +115,19 @@ final class GameVoiceWords {
                 if (key.isEmpty() || span.start()<0 || span.end()>clip.length
                         || span.end()-span.start()<1280 || span.end()-span.start()>24000) continue;
                 var refs = words.computeIfAbsent(key,k -> new ArrayDeque<>());
+                if(refs.stream().anyMatch(ref -> ref.clip()==clip && ref.span().equals(span))) continue;
                 refs.addLast(new Ref(clip,span));
                 sources.computeIfAbsent(clip,k -> new HashSet<>()).add(key);
-                while (refs.size()>6) refs.removeFirst();
+                while (refs.size()>6) {
+                    var old=refs.removeFirst();
+                    if(refs.stream().noneMatch(ref->ref.clip()==old.clip())) {
+                        var keys=sources.get(old.clip());
+                        if(keys!=null) {
+                            keys.remove(key);
+                            if(keys.isEmpty())sources.remove(old.clip());
+                        }
+                    }
+                }
                 added++;
             }
             return added;

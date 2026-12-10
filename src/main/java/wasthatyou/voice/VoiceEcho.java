@@ -48,6 +48,7 @@ public final class VoiceEcho {
     private static boolean initialized, suspended;
     private static volatile long epoch;
     private static long nextEcho, lastPacket, suppressUntil, accepted, rejected, played, overloaded, invalidFrames;
+    private static PlaybackLevel.Reading lastCompositionLevel;
     private record Capture(UUID player, long started, List<byte[]> packets) {}
 
     private VoiceEcho() {}
@@ -536,8 +537,13 @@ public final class VoiceEcho {
         var profile = diagnostic ? CompositionEffect.choose(p.getRandom().nextInt(5))
                 : CompositionEffect.Profile.MARKED;
         short[] output = CompositionEffect.render(prepared,profile);
+        // Meter and cap the complete playback, not individual words. Never boost
+        // weak material automatically or change the artificial marker.
+        var level=PlaybackLevel.limit(output,28000);
         if (!VoicePlayback.play(p,origin,output, VoicePlayback.Scope.COMPOSITION, null)) return false;
+        lastCompositionLevel=level;
         System.out.println("[WTY ECHO] COMPOSITION_EFFECT | profile="+profile+" | samples="+output.length);
+        System.out.println("[WTY ECHO] PLAYBACK_LEVEL | "+level.summary());
         if (capture != null) { capture.packets().clear(); capture = null; }
         repertoire.markCompositionUsed(sources);
         if(LanguageAcquisition.learningEnabled(p))LanguageMemory.get(p).markUsed(phrase);
@@ -773,6 +779,7 @@ public final class VoiceEcho {
                 + " | gravações reconhecidas=" + repertoire.recognizedCount()
                 + " | palavras de áudio=" + repertoire.fragments.wordCount()
                 + " | importantes="+repertoire.important.size()+" | segundos importantes="+repertoire.important.samples()/STORED_RATE : "Eco OFF.");
+        if(ownerMatches(p) && lastCompositionLevel!=null) tell(p,"Última montagem | "+lastCompositionLevel.summary());
         return 1;
     }
     private static void tell(ServerPlayer p, String s) { p.sendSystemMessage(Component.literal("[WTY ECHO] " + s)); }
@@ -785,5 +792,6 @@ public final class VoiceEcho {
         pending.forEach(sample -> sample.packets().clear());
         pending.clear(); repertoire.clear();
         nextEcho = lastPacket = suppressUntil = accepted = rejected = played = overloaded = invalidFrames = 0;
+        lastCompositionLevel=null;
     }
 }

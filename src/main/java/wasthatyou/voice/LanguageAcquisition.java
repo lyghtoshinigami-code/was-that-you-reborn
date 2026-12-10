@@ -358,8 +358,17 @@ public final class LanguageAcquisition {
             String raw = boundedLine(in);
             var response = JsonParser.parseString(raw).getAsJsonObject();
             if (!response.get("ok").getAsBoolean()) throw new IOException("recognizer unavailable");
-            text = response.get("text").getAsString();
-            if (align) {
+            var value=response.get("text");
+            if(value==null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString())
+                throw new IOException("invalid recognizer text");
+            String candidate=value.getAsString();
+            String responseReason=response.has("reason") ? response.get("reason").getAsString() : "";
+            // Explicit no-speech/low-confidence responses must never be treated
+            // as successful linguistic observations, even if they include text.
+            if(Set.of("NO_SEGMENTS","NO_SPEECH","LOW_CONFIDENCE","BLANK_TEXT").contains(responseReason))
+                candidate="";
+            text = candidate;
+            if (align && !text.isBlank()) {
                 var proposed = GameVoiceWords.spans(response.get("spans"),text,sample.length);
                 if (!parakeet()) spans = proposed;
                 else if (diagnosticCount(response,"isolated_candidates",1) == 1 && proposed.size() == 1)
@@ -387,6 +396,7 @@ public final class LanguageAcquisition {
                     + " | continuous_candidates=" + diagnosticCount(response, "continuous_candidates", 8)
                     + " | inference_ms=" + diagnosticCount(response, "inference_ms", 45000));
         } catch (Exception error) {
+            text=null; spans=List.of();
             synchronized (LanguageAcquisition.class) {
                 if (generation == epoch && process == active) stopProcess();
             }
