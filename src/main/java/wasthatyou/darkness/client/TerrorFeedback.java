@@ -1,6 +1,10 @@
 package wasthatyou.darkness.client;
 
 import java.util.Random;
+import java.util.ArrayDeque;
+import java.util.List;
+import net.minecraft.resources.ResourceLocation;
+import wasthatyou.darkness.ScatteredSounds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
@@ -15,10 +19,10 @@ import wasthatyou.darkness.TerrorCues;
 /** Local game ambience only; never accesses microphone or speech. */
 final class TerrorFeedback {
     private static final Random RANDOM=new Random();
-    private static TerrorCues.Schedule schedule;
-    private static int nextCue, previous, beatDelay, lateAt;
-    private static boolean latePlayed;
-    private static SimpleSoundInstance cue, beat, finale;
+    private static List<ScatteredSounds.Cue> schedule;
+    private static int nextCue, previous, beatDelay;
+    private static SimpleSoundInstance beat, finale;
+    private static final ArrayDeque<SimpleSoundInstance> scattered = new ArrayDeque<>();
     private static TensionLoop tension, overtone;
     private TerrorFeedback() {}
 
@@ -29,6 +33,23 @@ final class TerrorFeedback {
     }
     private static void stop(SoundInstance sound) {
         if(sound!=null) Minecraft.getInstance().getSoundManager().stop(sound);
+    }
+    private static void clearScattered(){
+        while(!scattered.isEmpty())stop(scattered.removeFirst());
+    }
+    private static void playScattered(ScatteredSounds.Cue cue){
+        var client=Minecraft.getInstance();
+        if(client.player==null)return;
+        var p=client.player;
+        var id=ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.scatter."+cue.kind().id);
+        var sound=new SimpleSoundInstance(id,SoundSource.MASTER,cue.volume(),cue.pitch(),
+            RandomSource.create(),false,0,SoundInstance.Attenuation.LINEAR,
+            p.getX()+Math.cos(cue.angle())*cue.distance(),
+            p.getEyeY()+cue.height(),p.getZ()+Math.sin(cue.angle())*cue.distance(),false);
+        // At most two scattered effects. Do not cut the continuous layers or heart.
+        while(scattered.size()>=2)stop(scattered.removeFirst());
+        scattered.addLast(sound);
+        client.getSoundManager().play(sound);
     }
     private static void stopTension(){
         if(tension!=null){tension.finish();stop(tension);tension=null;}
@@ -60,37 +81,25 @@ final class TerrorFeedback {
 
     static void accept(int exposure,boolean enabled){
         if(exposure<=0 || !enabled){
-            stop(cue);stop(beat);stopTension();cue=null;beat=null;
-            schedule=null;nextCue=0;previous=0;beatDelay=0;latePlayed=false;
+            clearScattered();stop(beat);stopTension();beat=null;
+            schedule=null;nextCue=0;previous=0;beatDelay=0;
             return;
         }
         if(schedule==null || exposure<previous){
-            stop(cue);stop(beat);stop(finale);stopTension();cue=null;beat=null;finale=null;
-            schedule=TerrorCues.schedule(RANDOM.nextLong());nextCue=0;beatDelay=0;
-            lateAt=TerrorCues.lateCue(RANDOM.nextLong());latePlayed=exposure>lateAt+10;
-            while(nextCue<3 && schedule.at(nextCue)<exposure-10)nextCue++;
+            clearScattered();stop(beat);stop(finale);stopTension();beat=null;finale=null;
+            schedule=ScatteredSounds.plan(RANDOM.nextLong());nextCue=0;beatDelay=0;
+            while(nextCue<schedule.size() && schedule.get(nextCue).tick()<exposure-10)nextCue++;
         }
         if(exposure>=DarknessRules.FATAL_TICKS){
-            stop(cue);stop(beat);stopTension();cue=null;beat=null;
+            clearScattered();stop(beat);stopTension();beat=null;
             if(previous<DarknessRules.FATAL_TICKS)
                 finale=play(SoundEvents.WARDEN_SONIC_BOOM,0.80f,0.62f);
         }else if(TerrorCues.finalHush(exposure)){
-            stop(cue);stop(beat);stopTension();cue=null;beat=null;
-        }else if(exposure>=600){
-            if(!latePlayed && exposure>=lateAt){
-                stop(cue);
-                cue=play(SoundEvents.WARDEN_TENDRIL_CLICKS,0.63f+RANDOM.nextFloat()*0.12f,0.24f);
-                latePlayed=true;
-            }
-        }else if(nextCue<3 && exposure>=schedule.at(nextCue)){
-            SoundEvent event=switch(nextCue){
-                case 0 -> SoundEvents.AMBIENT_CAVE.value();
-                case 1 -> SoundEvents.ENDERMAN_STARE;
-                default -> RANDOM.nextBoolean()?SoundEvents.WARDEN_NEARBY_CLOSE:SoundEvents.WARDEN_TENDRIL_CLICKS;
-            };
-            stop(cue);
-            cue=play(event,0.72f+RANDOM.nextFloat()*0.2f,0.22f+nextCue*0.10f);
-            nextCue++;
+            clearScattered();stop(beat);stopTension();beat=null;
+        }else if(nextCue<schedule.size() && exposure>=schedule.get(nextCue).tick()){
+            // A delayed packet skips missed sounds rather than playing them all at once.
+            while(nextCue+1<schedule.size() && schedule.get(nextCue+1).tick()<=exposure)nextCue++;
+            playScattered(schedule.get(nextCue++));
         }
         previous=exposure;
     }

@@ -1,0 +1,98 @@
+{
+  "darkness.scatter.footstep": {
+    "sounds": [
+      {
+        "name": "minecraft:block.stone.step",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.wood": {
+    "sounds": [
+      {
+        "name": "minecraft:block.wood.step",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.chain": {
+    "sounds": [
+      {
+        "name": "minecraft:block.chain.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.stone": {
+    "sounds": [
+      {
+        "name": "minecraft:block.basalt.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.cave": {
+    "sounds": [
+      {
+        "name": "minecraft:ambient.cave",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.creak": {
+    "sounds": [
+      {
+        "name": "minecraft:block.wooden_door.close",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.click": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.tendril_clicks",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.rustle": {
+    "sounds": [
+      {
+        "name": "minecraft:block.grass.step",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.hollow": {
+    "sounds": [
+      {
+        "name": "minecraft:block.amethyst_block.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.scrape": {
+    "sounds": [
+      {
+        "name": "minecraft:block.gravel.break",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.distant": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.nearby_close",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.crack": {
+    "sounds": [
+      {
+        "name": "minecraft:block.bone_block.break",
+        "type": "event"
+      }
+    ]
+  }
+}
