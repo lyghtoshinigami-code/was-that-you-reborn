@@ -12,6 +12,7 @@ import net.minecraft.world.phys.Vec3;
 /** Voice diagnostics and opt-in fictional ambient expression. No body or world mutations. */
 public final class VoiceRuntime {
     private static boolean initialized;
+    private static final java.util.concurrent.atomic.AtomicLong composeGeneration=new java.util.concurrent.atomic.AtomicLong();
     private VoiceRuntime() {}
 
     public static void initialize() {
@@ -52,6 +53,7 @@ public final class VoiceRuntime {
                     .then(Commands.literal("original").executes(ctx -> synthesisPaused(ctx.getSource().getPlayerOrException()))))
                 .then(Commands.literal("cancel").executes(ctx -> {
                     var p=ctx.getSource().getPlayerOrException();
+                    composeGeneration.incrementAndGet();
                     LanguageAcquisition.cancelDialogueTest(p);
                     VoicePlayback.stopAll();
                     FirstWords.clearLanguageContext();
@@ -177,10 +179,12 @@ public final class VoiceRuntime {
         if(!snapshot.frame().valid())return 0;
         long generation=LanguageAcquisition.sessionGeneration();
         var server=p.getServer();var id=p.getUUID();
-        DynamicLanguageComposer.compose(snapshot,()->generation==LanguageAcquisition.sessionGeneration())
+        long request=composeGeneration.incrementAndGet();
+        DynamicLanguageComposer.compose(snapshot,()->generation==LanguageAcquisition.sessionGeneration()
+                && request==composeGeneration.get())
                 .whenComplete((result,error)->server.execute(()->{
             var current=server.getPlayerList().getPlayer(id);
-            if(current!=p||generation!=LanguageAcquisition.sessionGeneration()
+            if(current!=p||generation!=LanguageAcquisition.sessionGeneration()||request!=composeGeneration.get()
                     ||!VoiceConsent.privateOwner(p)||!LanguageAcquisition.learningEnabled(p))return;
             if(error!=null||result==null){
                 p.sendSystemMessage(Component.literal("[WTY COMPOSE] Falha no diagnóstico textual."));
