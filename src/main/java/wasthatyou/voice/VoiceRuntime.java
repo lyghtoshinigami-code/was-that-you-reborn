@@ -37,9 +37,18 @@ public final class VoiceRuntime {
                     RamSpeechArchive.diagnostics(p);
                     return 1;
                 }))
+                .then(Commands.literal("palavras")
+                    .executes(ctx -> VoiceEcho.wordStatus(ctx.getSource().getPlayerOrException()))
+                    .then(Commands.literal("salvar").executes(ctx -> VoiceEcho.saveWords(ctx.getSource().getPlayerOrException())))
+                    .then(Commands.literal("apagar").executes(ctx -> VoiceEcho.eraseWords(ctx.getSource().getPlayerOrException()))))
                 .then(Commands.literal("test")
                     .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND))
                     .then(Commands.literal("copy").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
+                    .then(Commands.literal("confront")
+                        .executes(ctx -> VoiceEcho.testConfrontation(ctx.getSource().getPlayerOrException(),0))
+                        .then(Commands.argument("numero",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,VoiceRoles.CONFRONTATION_LINES.size()))
+                            .executes(ctx -> VoiceEcho.testConfrontation(ctx.getSource().getPlayerOrException(),
+                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx,"numero")))))
                     .then(Commands.literal("signal").executes(ctx -> VoiceEcho.testSignal(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("echo")
                         .executes(ctx -> VoiceEcho.testRecognized(ctx.getSource().getPlayerOrException()))
@@ -118,8 +127,8 @@ public final class VoiceRuntime {
     }
 
     private static int help(ServerPlayer p) {
-        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/echo/roles/signal/dialogue/preview/original/meaning/generate/compose] | /wty cancel"));
-        p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/confront/echo/roles/signal/dialogue/preview/original/meaning/generate/compose] | /wty cancel"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty palavras [salvar/apagar] | /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
 

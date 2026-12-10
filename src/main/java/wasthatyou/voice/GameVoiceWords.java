@@ -55,6 +55,8 @@ final class GameVoiceWords {
             "tanto","fazendo","manda","mandar","meio","inteiro","inteira","novo","nova","velho","velha","seguinte");
     // Exactly the finite vocabulary shared with the private Parakeet montage diagnostic.
     private static final Set<String> NATIVE_TEST = Set.of("quero","preciso","tento","entender","compreender","conhecer","explorar","examinar","observar","ver","olhar","saber","pensar","ainda","não","entendo","compreendo","conheço","sei","entendi","agora","bem","melhor","este","esta","lugar","ambiente","região","espaço","subterrâneo","subterrânea");
+    // Words needed only by the VoiceCopy confrontation lines. Fragment path only.
+    private static final Set<String> CONFRONTATION = Set.of("real","voltei","devia","estar","fiz");
     static boolean nativeTestWord(String word) { return NATIVE_TEST.contains(word); }
     private static final Pattern SINGLE = Pattern.compile("\\p{L}{1,24}");
     record Span(String word,int start,int end) {}
@@ -62,13 +64,18 @@ final class GameVoiceWords {
         String token = LanguageLexicon.normalize(raw).replaceAll("^[^\\p{L}]+|[^\\p{L}]+$","");
         return SINGLE.matcher(token).matches() && (GAME.contains(token) || CONNECT.contains(token) || EVERYDAY.contains(token) || NATIVE_TEST.contains(token)) ? token : "";
     }
+    /** Open vocabulary for fragments only; word() stays restricted for every other system. */
+    static String fragmentWord(String raw) {
+        String token = LanguageLexicon.normalize(raw).replaceAll("^[^\\p{L}]+|[^\\p{L}]+$","");
+        return SINGLE.matcher(token).matches() ? token : "";
+    }
     static List<String> phrase(String text) {
         if (!LanguageLexicon.safeInput(text) || !text.matches("[\\p{L} ,.!?]+")) return List.of();
         String clean = LanguageLexicon.normalize(text).replaceAll("[,.!?]"," ").replaceAll("\\s+"," ").strip();
         if (clean.isEmpty()) return List.of();
         var tokens = Arrays.asList(clean.split(" "));
-        if (tokens.size()<2 || tokens.size()>10 || tokens.stream().anyMatch(t -> word(t).isEmpty())
-                || tokens.stream().noneMatch(t -> GAME.contains(t) || EVERYDAY.contains(t) || NATIVE_TEST.contains(t))) return List.of();
+        if (tokens.size()<2 || tokens.size()>10 || tokens.stream().anyMatch(t -> fragmentWord(t).isEmpty())
+                || tokens.stream().noneMatch(t -> GAME.contains(t) || EVERYDAY.contains(t) || NATIVE_TEST.contains(t) || CONFRONTATION.contains(t))) return List.of();
         return List.copyOf(tokens);
     }
     static List<Span> spans(JsonElement value,String transcript,int length) {
@@ -84,7 +91,7 @@ final class GameVoiceWords {
                 var obj = v.getAsJsonObject();
                 if (!obj.keySet().equals(Set.of("word", "start", "end"))) continue;
                 if (!obj.get("start").getAsJsonPrimitive().isNumber() || !obj.get("end").getAsJsonPrimitive().isNumber()) continue;
-                String token = word(obj.get("word").getAsString());
+                String token = fragmentWord(obj.get("word").getAsString());
                 int start = obj.get("start").getAsBigDecimal().intValueExact();
                 int end = obj.get("end").getAsBigDecimal().intValueExact();
                 if (token.isEmpty() || start < lastEnd || start < 0 || end > length
@@ -111,7 +118,7 @@ final class GameVoiceWords {
             if (clip == null || spans == null || spans.size()>20) return 0;
             int added = 0;
             for (var span : spans) {
-                String key = word(span.word());
+                String key = fragmentWord(span.word());
                 if (key.isEmpty() || span.start()<0 || span.end()>clip.length
                         || span.end()-span.start()<1280 || span.end()-span.start()>24000) continue;
                 var refs = words.computeIfAbsent(key,k -> new ArrayDeque<>());
@@ -144,6 +151,9 @@ final class GameVoiceWords {
         }
         void clear() { words.clear(); sources.clear(); playedTestLines.clear(); playedNativeLines.clear(); }
         int wordCount() { return words.size(); }
+        List<String> missingWords(String line) {
+            return phrase(line).stream().distinct().filter(w -> !words.containsKey(w)).toList();
+        }
 
         // Fixed, harmless NPC test lines. No operator-supplied text or model inference.
         private static final List<String> TEST_LINES = List.of(

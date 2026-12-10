@@ -33,6 +33,10 @@ final class VoiceRoles {
         final String eventId, authoredLine;
         Scene(String eventId,String authoredLine){this.eventId=eventId;this.authoredLine=authoredLine;}
     }
+    /** Fixed confrontation lines, assembled only by the explicit owner-only test command. */
+    static final List<String> CONFRONTATION_LINES=List.of(
+            "Eu sou real.","Eu sou melhor que você.","Eu voltei.","Esse lugar é meu.",
+            "Você não devia estar aqui.","Eu fiz igual.","Esse é meu lugar.");
     // The existing recorded-fragment catalog is a manual acoustic test,
     // not a narrative phrase catalog. No automatic delivery of player fragments.
     static boolean casualCopyAllowed(){return false;}
