@@ -5,13 +5,15 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
-/** Seeded, bounded shuffled ambience. No captured voices or actual mob actions. */
+/** Seeded bounded nonverbal ambience, not physical mobs or captured speech. */
 public final class ScatteredSounds {
     private ScatteredSounds() {}
+    public static final int PRESENCE_TICK = TerrorCues.HUSH_TICK-50;
     public enum Kind {
         FOOTSTEP("footstep"), WOOD("wood"), CHAIN("chain"), STONE("stone"),
         CAVE("cave"), CREAK("creak"), CLICK("click"), RUSTLE("rustle"),
-        HOLLOW("hollow"), SCRAPE("scrape"), DISTANT("distant"), CRACK("crack");
+        HOLLOW("hollow"), SCRAPE("scrape"), DISTANT("distant"), CRACK("crack"),
+        HEAVY_STEP("heavy_step"), BREATH("breath"), GROWL("growl"), PRESENCE("presence");
         public final String id;
         Kind(String id){this.id=id;}
     }
@@ -19,12 +21,18 @@ public final class ScatteredSounds {
     public static List<Cue> plan(long seed){
         Random r=new Random(seed);
         var bag=new ArrayList<>(List.of(Kind.values()));
+        bag.remove(Kind.PRESENCE);
         Collections.shuffle(bag,r);
+        // Guarantee the three new textures even in the shortest schedule.
+        for(Kind kind:List.of(Kind.HEAVY_STEP,Kind.BREATH,Kind.GROWL))bag.remove(kind);
+        bag.add(1+r.nextInt(2),Kind.HEAVY_STEP);
+        bag.add(4+r.nextInt(2),Kind.BREATH);
+        bag.add(7+r.nextInt(2),Kind.GROWL);
         int index=0;
         Kind last=null;
         int tick=45+r.nextInt(36);
         var result=new ArrayList<Cue>();
-        while(tick<TerrorCues.HUSH_TICK-22){
+        while(tick<=PRESENCE_TICK-34){
             if(index==bag.size()){
                 Collections.shuffle(bag,r);
                 if(bag.getFirst()==last)Collections.swap(bag,0,1);
@@ -35,11 +43,22 @@ public final class ScatteredSounds {
             double distance=3.0+r.nextDouble()*5.0;
             float pitch=(float)(0.68+r.nextDouble()*0.35);
             float volume=(float)(0.12+0.13*progress+r.nextDouble()*0.04);
-            result.add(new Cue(tick,kind,r.nextDouble()*Math.PI*2,distance,r.nextDouble()*2-1,pitch,volume));
+            double height=r.nextDouble()*2-1;
+            if(kind==Kind.HEAVY_STEP){
+                pitch=0.68f+r.nextFloat()*0.12f;
+                height=-1.4;
+            }else if(kind==Kind.BREATH || kind==Kind.GROWL){
+                distance=2.0+r.nextDouble()*2.0;
+                pitch=0.75f+r.nextFloat()*0.15f;
+                height=-0.3+r.nextDouble()*0.6;
+            }
+            result.add(new Cue(tick,kind,r.nextDouble()*Math.PI*2,distance,height,pitch,volume));
             last=kind;
-            // Retain space between details, with modestly denser late sequences.
-            tick+=Math.max(34, (int)(57-13*progress)+r.nextInt(13)-6);
+            tick+=Math.max(34,(int)(57-13*progress)+r.nextInt(13)-6);
         }
+        // One unmistakable nearby presence, before the existing final hush.
+        result.add(new Cue(PRESENCE_TICK,Kind.PRESENCE,r.nextDouble()*Math.PI*2,
+                1.8+r.nextDouble()*0.7,0,0.72f,0.27f));
         return List.copyOf(result);
     }
 }

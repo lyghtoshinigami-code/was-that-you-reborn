@@ -15,7 +15,7 @@ class ScatteredSoundsTest {
             ScatteredSounds.Cue previous=null;
             for(var cue:cues){
                 assertTrue(cue.tick()>=45 && cue.tick()<TerrorCues.HUSH_TICK-22);
-                assertTrue(cue.distance()>=3 && cue.distance()<=8);
+                assertTrue(cue.distance()>=1.8 && cue.distance()<=8);
                 assertTrue(cue.volume()>=0.12 && cue.volume()<=0.30);
                 assertTrue(cue.pitch()>=0.68 && cue.pitch()<=1.04);
                 if(previous!=null){
@@ -25,7 +25,11 @@ class ScatteredSoundsTest {
                 used.add(cue.kind());
                 previous=cue;
             }
-            assertTrue(used.size()>=11);
+            assertTrue(used.contains(ScatteredSounds.Kind.HEAVY_STEP));
+            assertTrue(used.contains(ScatteredSounds.Kind.BREATH));
+            assertTrue(used.contains(ScatteredSounds.Kind.GROWL));
+            assertEquals(ScatteredSounds.Kind.PRESENCE,cues.getLast().kind());
+            assertEquals(ScatteredSounds.PRESENCE_TICK,cues.getLast().tick());
         }
     }
 }

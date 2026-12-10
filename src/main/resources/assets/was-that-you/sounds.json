@@ -94,5 +94,45 @@
         "type": "event"
       }
     ]
+  },
+  "darkness.scatter.heavy_step": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.step",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.iron_golem.step",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.breath": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.sniff",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.growl": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.ambient",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.ravager.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.scatter.presence": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.nearby_closest",
+        "type": "event"
+      }
+    ]
   }
 }
