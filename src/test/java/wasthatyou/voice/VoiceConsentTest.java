@@ -18,6 +18,18 @@ class VoiceConsentTest {
         for (String key : new String[]{"decided","echo","language","talk"}) tag.putBoolean(key,true);
         assertEquals(tag,VoiceConsent.load(tag,null).save(new CompoundTag(),null));
     }
+    @Test void explicitAmbientPreferenceSurvivesSaveAndRevocation() {
+        var tag = new CompoundTag();
+        tag.putInt("version",1);
+        for (String key : new String[]{"decided","echo","language","talk"}) tag.putBoolean(key,true);
+        tag.putInt("ambientMode",2);
+        var consent = VoiceConsent.load(tag,null);
+        assertEquals(tag,consent.save(new CompoundTag(),null));
+        assertTrue(consent.updatePreference(VoiceConsent.Feature.TALK,false));
+        assertEquals(0,consent.save(new CompoundTag(),null).getInt("ambientMode"));
+        tag.putInt("ambientMode",99);
+        assertEquals(0,VoiceConsent.load(tag,null).save(new CompoundTag(),null).getInt("ambientMode"));
+    }
     @Test void revokedEchoCannotRestoreDependentFeatures() {
         var tag = new CompoundTag();
         tag.putInt("version",1);

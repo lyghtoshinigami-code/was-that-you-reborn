@@ -44,7 +44,8 @@ final class VoiceConsent extends SavedData {
         result.fragments = result.language && result.fragmentsDecided && currentScope && oldAllowed;
         result.importantDecided=tag.getBoolean("importantDecided");
         result.important=result.language && result.importantDecided && tag.getBoolean("important");
-        result.ambientMode = result.talk ? Math.max(0,Math.min(2,tag.getInt("ambientMode"))) : 0;
+        int savedMode = tag.getInt("ambientMode");
+        result.ambientMode = result.talk && savedMode >= 1 && savedMode <= 2 ? savedMode : 0;
         return result;
     }
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
@@ -52,7 +53,9 @@ final class VoiceConsent extends SavedData {
         tag.putBoolean("echo",echo); tag.putBoolean("language",language); tag.putBoolean("talk",talk);
         if (fragmentsDecided) { tag.putBoolean("fragmentsDecided",true); tag.putBoolean("fragments",fragments); tag.putInt("fragmentScope",2); }
         if(importantDecided){tag.putBoolean("importantDecided",true);tag.putBoolean("important",important);}
-        tag.putInt("ambientMode",ambientMode);
+        // Absence is the legacy/default OFF state; preserve old save round trips.
+        if (ambientMode != 0) tag.putInt("ambientMode",ambientMode);
+        else tag.remove("ambientMode");
         return tag;
     }
     static int ambientMode(ServerPlayer p) {
