@@ -40,10 +40,6 @@ public final class VoiceRuntime {
                 .then(Commands.literal("test")
                     .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND,true))
                     .then(Commands.literal("copy").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND,false)))
-                    .then(Commands.literal("fictional").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
-                        .executes(ctx -> fictional(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase"),true))))
-                    .then(Commands.literal("tts").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
-                        .executes(ctx -> fictional(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase"),false))))
                     .then(Commands.literal("signal").executes(ctx -> VoiceEcho.testSignal(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("echo").executes(ctx -> VoiceEcho.testRecognized(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("dialogue").executes(ctx -> LanguageAcquisition.startDialogueTest(ctx.getSource().getPlayerOrException())))
@@ -118,7 +114,7 @@ public final class VoiceRuntime {
     }
 
     private static int help(ServerPlayer p) {
-        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/echo/signal/dialogue/preview/original/meaning/generate/compose/fictional/tts] | /wty cancel"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/echo/signal/dialogue/preview/original/meaning/generate/compose] | /wty cancel"));
         p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
@@ -171,17 +167,6 @@ public final class VoiceRuntime {
         if(!decision.realized().isBlank())
             p.sendSystemMessage(Component.literal("[WTY MEANING] Variante disponível: "+decision.realized()));
         return 1;
-    }
-
-    private static int fictional(ServerPlayer p,String phrase,boolean fragments){
-        if(!VoiceConsent.privateOwner(p))return 0;
-        if(FictionalAudioTest.words(phrase).isEmpty()){
-            p.sendSystemMessage(Component.literal("[WTY AUDIO] Use uma frase curta de até oito palavras."));
-            return 0;
-        }
-        int result=FirstWords.syntheticDiagnostic(p,phrase,fragments);
-        if(result==0)p.sendSystemMessage(Component.literal("[WTY AUDIO] Voz ocupada, desligada ou Voice Chat indisponível."));
-        return result;
     }
 
     private static int generate(ServerPlayer p,String phrase){
