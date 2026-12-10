@@ -185,12 +185,16 @@ final class GameVoiceWords {
         }
         TestLine nativeLine(NativeGrammar.Intent intent, boolean underground,
                             int variation, Set<String> previouslyRecorded) {
+            return nativeLine(intent,underground,variation,previouslyRecorded,true);
+        }
+        private TestLine nativeLine(NativeGrammar.Intent intent, boolean underground,
+                            int variation, Set<String> previouslyRecorded,boolean freshOnly) {
             var candidates = nativeLines(intent,underground);
             for (int i=0; i<candidates.size(); i++) {
                 String line = candidates.get(Math.floorMod(variation+i,candidates.size()));
-                if (playedNativeLines.contains(line) || previouslyRecorded.contains(line)) continue;
+                if ((freshOnly && playedNativeLines.contains(line)) || previouslyRecorded.contains(line)) continue;
                 if (!GameVoiceWords.phrase(line).stream().allMatch(words::containsKey)) continue;
-                var composed = composeDetailed(line,variation+i);
+                var composed = composeDiagnostic(line,variation+i);
                 if (composed != null) return new TestLine(line,composed.pcm(),composed.sources());
             }
             return null;
@@ -222,8 +226,27 @@ final class GameVoiceWords {
                 "talvez não","que legal","até mais","deixa pra lá");
         TestLine everydayLine(int variation,Set<String> previouslyRecorded) {
             // Calls get first chance; fall back to ordinary reactions/greetings.
-            var call=findTestLine(ATTENTION_TEST,variation,previouslyRecorded,true);
-            return call!=null ? call : findTestLine(EVERYDAY_TEST,variation,previouslyRecorded,true);
+            return everydayLine(variation,previouslyRecorded,true);
+        }
+        private TestLine everydayLine(int variation,Set<String> previouslyRecorded,boolean freshOnly) {
+            var call=findTestLine(ATTENTION_TEST,variation,previouslyRecorded,freshOnly);
+            return call!=null ? call : findTestLine(EVERYDAY_TEST,variation,previouslyRecorded,freshOnly);
+        }
+
+        record AvailableLine(TestLine line,boolean nativeGrammar,boolean reused) {}
+        AvailableLine availableDiagnostic(NativeGrammar.Intent intent,boolean underground,
+                                          int variation,Set<String> previouslyRecorded) {
+            // Prefer new complete fixed diagnostics, then allow repetition rather
+            // than demanding that the owner supply specific missing words.
+            for(boolean fresh : new boolean[]{true,false}) {
+                var ordinary=everydayLine(variation,previouslyRecorded,fresh);
+                if(ordinary!=null) return new AvailableLine(ordinary,false,!fresh);
+                var nativeLine=nativeLine(intent,underground,variation,previouslyRecorded,fresh);
+                if(nativeLine!=null) return new AvailableLine(nativeLine,true,!fresh);
+                var other=findTestLine(variation,previouslyRecorded,fresh);
+                if(other!=null) return new AvailableLine(other,false,!fresh);
+            }
+            return null;
         }
         TestLine testLine(int variation,Set<String> previouslyRecorded) {
             return findTestLine(variation,previouslyRecorded,true);
@@ -241,7 +264,7 @@ final class GameVoiceWords {
             for (int i=0;i<candidates.size();i++) {
                 String line=candidates.get(Math.floorMod(variation+i,candidates.size()));
                 if (previouslyRecorded.contains(line) || freshOnly && playedTestLines.contains(line)) continue;
-                var result=composeDetailed(line,variation+i);
+                var result=composeDiagnostic(line,variation+i);
                 if (result!=null) return new TestLine(line,result.pcm(),result.sources());
             }
             return null;
@@ -270,6 +293,12 @@ final class GameVoiceWords {
             return result==null?null:result.pcm();
         }
         Composition composeDetailed(String line,int variation) {
+            return composeDetailed(line,variation,false);
+        }
+        private Composition composeDiagnostic(String line,int variation) {
+            return composeDetailed(line,variation,true);
+        }
+        private Composition composeDetailed(String line,int variation,boolean diagnostic) {
             var tokens = phrase(line);
             if (tokens.isEmpty()) return null;
             var options = new ArrayList<List<Ref>>();
@@ -299,8 +328,11 @@ final class GameVoiceWords {
                 int fade=Math.min(160,length/2);
                 for (int i=0;i<length;i++) {
                     double edge=Math.min(1.0,Math.min(i,length-1-i)/(double)fade);
-                    double modulation=.62+.16*Math.sin(i*2*Math.PI*32/16000.0);
-                    result[offset+i]=(short)(ref.clip()[ref.span().start()+i]*edge*modulation);
+                    // Explicit private diagnostics use a fixed gain, not the
+                    // continuous tremolo. Audible identification is added by
+                    // CompositionEffect; existing gaps and source bounds remain.
+                    double gain=diagnostic ? .62 : .62+.16*Math.sin(i*2*Math.PI*32/16000.0);
+                    result[offset+i]=(short)(ref.clip()[ref.span().start()+i]*edge*gain);
                 }
                 offset += length + GAP_SAMPLES;
             }

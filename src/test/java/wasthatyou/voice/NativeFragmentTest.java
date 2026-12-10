@@ -40,6 +40,29 @@ class NativeFragmentTest {
         assertEquals("que estranho",second.phrase());
         assertNull(index.everydayLine(0,Set.of("que estranho")));
     }
+    @Test void diagnosticReusesAnAvailablePhraseWithoutAskingForWords() {
+        var index=new GameVoiceWords.Index();
+        add(index,"quero");
+        add(index,"entender");
+        var first=index.availableDiagnostic(NativeGrammar.Intent.UNDERSTAND,false,0,Set.of());
+        assertNotNull(first);
+        assertEquals("quero entender",first.line().phrase());
+        assertFalse(first.reused());
+        index.markNativePlayed(first.line());
+        var second=index.availableDiagnostic(NativeGrammar.Intent.UNDERSTAND,false,0,Set.of());
+        assertNotNull(second);
+        assertTrue(second.reused());
+        assertEquals(first.line().phrase(),second.line().phrase());
+        assertNull(index.availableDiagnostic(NativeGrammar.Intent.UNDERSTAND,false,0,Set.of("quero entender")));
+    }
+    @Test void privateDiagnosticHasConstantInteriorGain() {
+        var index=new GameVoiceWords.Index();
+        add(index,"quero"); add(index,"entender");
+        var line=index.nativeLine(NativeGrammar.Intent.UNDERSTAND,false,0,Set.of());
+        assertNotNull(line);
+        assertEquals(620,line.pcm()[200]);
+        assertEquals(620,line.pcm()[375]);
+    }
     @Test void nativeFramesDoNotAcceptExternalText() {
         var index = new GameVoiceWords.Index();
         for (String word : List.of("quero","entender","este","lugar")) add(index,word);

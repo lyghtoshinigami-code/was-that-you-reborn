@@ -2,7 +2,8 @@ package wasthatyou.voice;
 
 /** Audible fictional marker and occasional intentional malfunction.
  * Operates on already prepared PCM; never changes segmentation, alignment or voice identity.
- * All compositions retain an audible electronic marker and the existing effect. */
+ * All compositions retain an audible electronic marker. The explicit private
+ * diagnostic can omit the legacy tremolo and echo while keeping this marker. */
 final class CompositionEffect {
     enum Profile { MARKED, GLITCH }
     static final int FRAME = 960;

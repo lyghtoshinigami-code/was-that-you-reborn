@@ -526,13 +526,13 @@ public final class VoiceEcho {
     }
     private static boolean playComposition(ServerPlayer p,Vec3 origin,String phrase,short[] clip,List<short[]> sources,boolean diagnostic) {
         if (clip == null || clip.length == 0 || !VoiceConsent.privateOwner(p)) return false;
-        short[] prepared = preparePlayback(clip);
+        short[] prepared = preparePlayback(clip,!diagnostic);
         if (!CompositionEffect.hasSignal(prepared)) {
             System.out.println("[WTY ECHO] COMPOSITION_REJECTED | reason=EMPTY_SIGNAL");
             return false;
         }
         // Marker glitches are confined to explicit, labeled private tests.
-        // Never make a copied recording less distinguishable from real speech.
+        // Every diagnostic retains the audible electronic identifier.
         var profile = diagnostic ? CompositionEffect.choose(p.getRandom().nextInt(5))
                 : CompositionEffect.Profile.MARKED;
         short[] output = CompositionEffect.render(prepared,profile);
@@ -561,26 +561,28 @@ public final class VoiceEcho {
         var index = repertoire.fragments;
         int variation=p.getRandom().nextInt();
         var recorded=repertoire.recordedExpressions();
-        var line=index.everydayLine(variation,recorded);
-        boolean everyday=line!=null;
-        if (line==null) line=index.nativeLine(intent,underground,variation,recorded);
-        if (line == null) {
-            int coverage = index.nativeCoverage(intent,underground);
-            var missing = index.missingForNative(intent,underground);
-            tell(p,"Sem expressão nova reproduzível. Palavras de áudio=" + index.wordCount()
-                    + " | combinações cobertas=" + coverage
-                    + (missing.isEmpty() ? " | faltam fontes distintas ou variações inéditas." : " | faltam: " + String.join(", ",missing)));
+        var selected=index.availableDiagnostic(intent,underground,variation,recorded);
+        if (selected == null) {
             System.out.println("[WTY EXPRESSION] FRAGMENT_UNAVAILABLE | intent=" + intent
-                    + " | audio_words=" + index.wordCount() + " | coverage=" + coverage);
+                    + " | audio_words=" + index.wordCount());
+            // A whole, explicitly identified self-echo is distinct from a new
+            // composed expression. Never fabricate missing speech.
+            if (repertoire.newestRecognized()!=null) {
+                System.out.println("[WTY EXPRESSION] FALLBACK | kind=IDENTIFIED_WHOLE_ECHO");
+                return testRecognized(p);
+            }
+            tell(p,"Nenhuma expressão reproduzível nesta sessão.");
             return 0;
         }
+        var line=selected.line();
         tell(p,"[EFEITO ARTIFICIAL — TESTE PRIVADO] " + line.phrase());
         if (!playComposition(p,origin,line.phrase(),line.pcm(),line.sources(),true)) {
             tell(p,"Reprodução indisponível."); return 0;
         }
-        if (everyday) index.markTestPlayed(line.phrase());
-        else index.markNativePlayed(line);
-        System.out.println("[WTY EXPRESSION] FRAGMENT_STARTED | intent=" + (everyday ? "EVERYDAY_TEST" : intent.name())
+        if (selected.nativeGrammar()) index.markNativePlayed(line);
+        else index.markTestPlayed(line.phrase());
+        System.out.println("[WTY EXPRESSION] FRAGMENT_STARTED | intent=" + (selected.nativeGrammar() ? intent.name() : "EVERYDAY_TEST")
+                + " | reused=" + selected.reused()
                 + " | words=" + GameVoiceWords.phrase(line.phrase()).size() + " | sources=" + line.sources().size());
         return 1;
     }
@@ -644,7 +646,12 @@ public final class VoiceEcho {
     }
     /** Smooth clip boundaries and attenuate excessive peaks, without pitch shifting. */
     static short[] preparePlayback(short[] stored) {
-        short[] pcm = effect(expand(stored));
+        return preparePlayback(stored,true);
+    }
+    private static short[] preparePlayback(short[] stored,boolean addEcho) {
+        short[] expanded=expand(stored);
+        short[] pcm=addEcho ? effect(expanded)
+                : Arrays.copyOf(expanded,((expanded.length+959)/960)*960);
         int actual = Math.min(stored.length * 3, pcm.length);
         int peak = 0;
         for (int i = 0; i < actual; i++) peak = Math.max(peak, Math.abs((int)pcm[i]));

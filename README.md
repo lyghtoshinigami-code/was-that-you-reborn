@@ -105,3 +105,7 @@ The R3 deliberate dropout could overlap a syllable. Both profiles now preserve t
 ### Everyday expression diagnostics
 
 The same `/wty test` now considers existing short attention calls first, then existing everyday greetings and reactions, and finally the native comprehension grammar. It still requires complete available indexed words from distinct sources and explicit private montage permission. No change to recognizer, word extraction, audio vocabulary allowlist, original synthesized voice, ambient behavior or consent. No arbitrary sentence generation; some everyday lines may remain unavailable under the current recognizer and existing audio coverage.
+
+### Private voice diagnostic refinement
+
+`/wty test` checks existing everyday, native and other fixed diagnostic candidates for complete available coverage. It prefers unused expressions but reuses an eligible phrase when no fresh one is available. If no montage is possible, it can replay a separately labeled complete recognized self-recording; if none exists, it reports only that no expression is available, without a missing-word prompt. Explicit private composition diagnostics omit the legacy continuous tremolo and echo overlay while retaining an audible electronic identifier, existing gaps, source bounds and occasional marker malfunction. Autonomous composition and the original fictional synthesized voice are unchanged. No expansion of extraction, timing, arbitrary utterance generation, third-party delivery or permissions. Syllable completeness still requires real-game evaluation.
