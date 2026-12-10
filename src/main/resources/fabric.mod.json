@@ -14,10 +14,14 @@
   "environment": "*",
   "entrypoints": {
     "main": [
-      "wasthatyou.WasThatYou"
+      "wasthatyou.WasThatYou",
+      "wasthatyou.darkness.DarknessInitializer"
     ],
     "voicechat": [
       "wasthatyou.voice.WTYVoicePlugin"
+    ],
+    "client": [
+      "wasthatyou.darkness.client.DarknessClient"
     ]
   },
   "depends": {
@@ -26,5 +30,11 @@
     "java": ">=21",
     "fabric-api": "*",
     "voicechat": "*"
-  }
+  },
+  "mixins": [
+    {
+      "config": "wty-darkness.client.mixins.json",
+      "environment": "client"
+    }
+  ]
 }
