@@ -119,7 +119,9 @@ public final class LanguageAcquisition {
         var p = server.getPlayerList().getPlayer(owner);
         if (p != null && usable(p) && System.nanoTime()>=nextStudy) {
             // Alternate contextual and existing lexical studies under the same admission gate.
-            if(!preferLexicalAfterContextFailure && (studies%2==0 || LanguageMemory.get(p).lexicon.nextStudy().isEmpty()) && studyContext(p))return;
+            boolean lexicalAvailable=LanguageMemory.get(p).lexicon.nextStudy().isPresent();
+            boolean contextFirst=!preferLexicalAfterContextFailure && studies%2==0;
+            if((contextFirst || !lexicalAvailable) && studyContext(p))return;
             preferLexicalAfterContextFailure=false;
             study(p,LocalLanguageModel::submit);
         }
