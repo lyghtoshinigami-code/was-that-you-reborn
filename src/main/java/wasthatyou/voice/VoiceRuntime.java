@@ -2,6 +2,7 @@ package wasthatyou.voice;
 
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.commands.Commands;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.core.BlockPos;
@@ -9,7 +10,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
-/** Manual voice test harness. No autonomous speech, entity, planner or world mutations. */
+/** Voice diagnostics and opt-in fictional ambient expression. No body or world mutations. */
 public final class VoiceRuntime {
     private static boolean initialized;
     private VoiceRuntime() {}
@@ -21,7 +22,8 @@ public final class VoiceRuntime {
             FirstWords.reset();
             FirstWords.setEnabled(true);
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> FirstWords.reset());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> { FirstWords.reset(); AmbientExpression.reset(); });
+        ServerTickEvents.END_SERVER_TICK.register(AmbientExpression::tick);
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) -> dispatcher.register(
             Commands.literal("wtydictionary")
                 .then(Commands.literal("status").executes(ctx -> {
@@ -49,6 +51,11 @@ public final class VoiceRuntime {
                     if (!VoiceConsent.privateOwner(ctx.getSource().getPlayerOrException())) return 0;
                     FirstWords.setEnabled(false); return 1;
                 }))
+                .then(Commands.literal("ambient")
+                    .then(Commands.literal("text").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),1)))
+                    .then(Commands.literal("original").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),2)))
+                    .then(Commands.literal("off").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),0)))
+                    .then(Commands.literal("status").executes(ctx -> AmbientExpression.status(ctx.getSource().getPlayerOrException()))))
                 .then(Commands.literal("express")
                     .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND))
                     .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(), NativeGrammar.Intent.UNDERSTAND))
@@ -120,7 +127,7 @@ public final class VoiceRuntime {
 
     }
 
-    private static Vec3 source(ServerPlayer player) {
+    static Vec3 source(ServerPlayer player) {
         var level=player.serverLevel();
         Vec3 direction=player.getLookAngle().multiply(1,0,1).normalize();
         if (direction.lengthSqr()<.01) direction=new Vec3(0,0,1);

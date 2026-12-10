@@ -18,6 +18,7 @@ final class VoiceConsent extends SavedData {
     enum Feature { ECHO, LANGUAGE, TALK }
     private boolean echo, language, talk, decided, readOnly, fragments, fragmentsDecided;
     private boolean important, importantDecided;
+    private int ambientMode;
     private static MinecraftServer promptedWorld;
     private static UUID promptedOwner;
     private static boolean restored, fragmentsPrompted, importantPrompted;
@@ -43,6 +44,7 @@ final class VoiceConsent extends SavedData {
         result.fragments = result.language && result.fragmentsDecided && currentScope && oldAllowed;
         result.importantDecided=tag.getBoolean("importantDecided");
         result.important=result.language && result.importantDecided && tag.getBoolean("important");
+        result.ambientMode = result.talk ? Math.max(0,Math.min(2,tag.getInt("ambientMode"))) : 0;
         return result;
     }
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
@@ -50,7 +52,21 @@ final class VoiceConsent extends SavedData {
         tag.putBoolean("echo",echo); tag.putBoolean("language",language); tag.putBoolean("talk",talk);
         if (fragmentsDecided) { tag.putBoolean("fragmentsDecided",true); tag.putBoolean("fragments",fragments); tag.putInt("fragmentScope",2); }
         if(importantDecided){tag.putBoolean("importantDecided",true);tag.putBoolean("important",important);}
+        tag.putInt("ambientMode",ambientMode);
         return tag;
+    }
+    static int ambientMode(ServerPlayer p) {
+        if (!privateOwner(p)) return 0;
+        var data = get(p);
+        return !data.readOnly && data.language && data.talk ? data.ambientMode : 0;
+    }
+    static boolean setAmbientMode(ServerPlayer p,int mode) {
+        if (!privateOwner(p) || mode < 0 || mode > 2) return false;
+        var data = get(p);
+        if (data.readOnly || mode != 0 && (!data.language || !data.talk)) return false;
+        data.ambientMode = mode;
+        data.setDirty();
+        return true;
     }
     static boolean privateOwner(ServerPlayer p) {
         var s = p.getServer();
@@ -156,7 +172,7 @@ final class VoiceConsent extends SavedData {
         if (!data.readOnly) {
             data.decided = true;
             data.echo = data.language = data.talk = allow;
-            if (!allow) {data.fragments = false;data.important=false;}
+            if (!allow) {data.fragments = false;data.important=false;data.ambientMode=0;}
             data.setDirty();
         }
         if (!allow) {
@@ -201,6 +217,7 @@ final class VoiceConsent extends SavedData {
             }
             case TALK -> talk = on;
         }
+        if (!language || !talk) ambientMode = 0;
         setDirty();
         return true;
     }
