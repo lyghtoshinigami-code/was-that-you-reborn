@@ -215,11 +215,21 @@ final class LanguageLexicon {
                 .sorted(Comparator.comparingInt(Entry::count).reversed().thenComparing(Entry::expression))
                 .map(Entry::expression).distinct().toList();
     }
+    private boolean dictionaryPromptWord(Entry e) {
+        var base = NativeDictionary.lookup(e.expression());
+        return e.count() >= 2 && base != null && Set.of(NativeDictionary.Part.NOUN,NativeDictionary.Part.VERB,
+                NativeDictionary.Part.ADJECTIVE,NativeDictionary.Part.ADVERB).contains(base.part())
+                && base.purpose() != Purpose.OTHER;
+    }
+    private Purpose promptPurpose(Entry e) {
+        var base = NativeDictionary.lookup(e.expression());
+        return dictionaryPromptWord(e) ? base.purpose() : effectivePurpose(e);
+    }
     String prompt(boolean alone, Context context) {
         // Repeated observations only. Do not include personal identifiers deliberately; lexical filters are imperfect.
-        var ranked = entries.values().stream().filter(this::usable)
+        var ranked = entries.values().stream().filter(e -> usable(e) || dictionaryPromptWord(e))
                 .filter(e -> !alone || Set.of(Purpose.SURPRISE,Purpose.DISCOVERY,Purpose.DESCRIPTION,
-                        Purpose.OBJECT,Purpose.ACTION).contains(effectivePurpose(e)))
+                        Purpose.OBJECT,Purpose.ACTION).contains(promptPurpose(e)))
                 .sorted(Comparator.<Entry>comparingDouble(e ->
                         (double)e.contexts().getOrDefault(context,0)/Math.max(1,e.count())
                         + .15*Math.log1p(Math.min(12,e.count()))).reversed()).toList();
@@ -233,14 +243,15 @@ final class LanguageLexicon {
         var purposes = EnumSet.noneOf(Purpose.class);
         for (int pass=0;pass<2;pass++) {
             for (var e : rotated) {
-                Purpose purpose = effectivePurpose(e);
+                Purpose purpose = promptPurpose(e);
                 if (included.contains(e.expression()) || pass==0 && purposes.contains(purpose)) continue;
                 // Avoid near-identical phrases crowding out other learned words.
                 if (included.stream().anyMatch(x -> (" "+x+" ").contains(" "+e.expression()+" ")
                         || (" "+e.expression()+" ").contains(" "+x+" "))) continue;
                 var m = meanings.get(e.expression());
-                String item = e.expression() + " (" + purpose
-                        + (m != null && m.usable() ? ": " + m.gloss() : "") + ")";
+                var base = NativeDictionary.lookup(e.expression());
+                String gloss = dictionaryPromptWord(e) ? base.meaning() : m != null && m.usable() ? m.gloss() : "";
+                String item = e.expression() + " (" + purpose + (gloss.isEmpty() ? "" : ": " + gloss) + ")";
                 if (result.length()+item.length()+2>400) continue;
                 result.add(item); included.add(e.expression()); purposes.add(purpose);
                 if (included.size()>=8) return result.toString();

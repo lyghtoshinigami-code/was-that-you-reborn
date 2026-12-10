@@ -22,6 +22,18 @@ final class SemanticStudy {
             // Heuristic intent is deliberately omitted to avoid anchoring the model.
             data.add("observed_contexts", new Gson().toJsonTree(entry.contexts()));
             data.add("short_examples", new Gson().toJsonTree(examples));
+            var definitions = new JsonObject();
+            var words = new LinkedHashSet<String>();
+            for (String sample : examples) words.addAll(Arrays.asList(sample.split(" ")));
+            words.addAll(Arrays.asList(entry.expression().split(" ")));
+            for (String word : words) {
+                if (definitions.size() >= 5) break;
+                var base = NativeDictionary.lookup(word);
+                if (base != null && Set.of(NativeDictionary.Part.NOUN,NativeDictionary.Part.VERB,
+                        NativeDictionary.Part.ADJECTIVE,NativeDictionary.Part.ADVERB).contains(base.part()))
+                    definitions.addProperty(word,base.meaning());
+            }
+            data.add("dictionary_context",definitions);
             if (previous != null) {
                 data.addProperty("previous_hypothesis", previous.gloss());
                 data.addProperty("previous_purpose", previous.purpose().name());

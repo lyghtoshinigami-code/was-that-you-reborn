@@ -84,7 +84,8 @@ final class NativeDictionary {
                 criatura|NOUN|F|OBJECT|ser vivo ou ficcional||criaturas
                 jogador|NOUN|M|OTHER|pessoa que participa do jogo||jogadores
                 pessoa|NOUN|F|OTHER|indivíduo humano||pessoas
-                amigo|NOUN|M|OTHER|pessoa com vínculo de amizade||amigos amiga amigas
+                amigo|NOUN|M|OTHER|pessoa com vínculo de amizade||amigos
+                amiga|NOUN|F|OTHER|pessoa com vínculo de amizade||amigas
                 som|NOUN|M|OTHER|vibração que pode ser ouvida||sons
                 voz|NOUN|F|OTHER|som produzido para comunicação||vozes
                 barulho|NOUN|M|OTHER|som perceptível ou incômodo||barulhos
@@ -227,6 +228,7 @@ final class NativeDictionary {
                 mais|ADVERB|NONE|OTHER|indica aumento ou acréscimo||
                 menos|ADVERB|NONE|OTHER|indica redução||
                 melhor|ADVERB|NONE|OTHER|de maneira mais adequada||
+                bem|ADVERB|NONE|OTHER|de maneira adequada ou satisfatória||
                 devagar|ADVERB|NONE|OTHER|com pouca velocidade||
                 rápido|ADVERB|NONE|OTHER|com velocidade elevada||
                 não|ADVERB|NONE|OTHER|indica negação||

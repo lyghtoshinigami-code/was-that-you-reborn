@@ -30,10 +30,25 @@ final class NativeGrammar {
         for (String m : modal) for (String v : verbs) for (String n : nouns) {
             if (NativeDictionary.lookup(v) == null) continue;
             String object = nounPhrase(n);
-            String base = present(m) + " " + v + " " + object;
-            for (String phrase : List.of(base, "ainda " + base, present(m) + " " + v + " melhor " + object)) {
-                String line = Character.toUpperCase(phrase.charAt(0)) + phrase.substring(1) + ".";
-                if (!LanguageLexicon.normalize(line).equals(LanguageLexicon.normalize(previous))) candidates.add(line);
+            var objects = new ArrayList<String>();
+            objects.add(object);
+            // This modifier is available only when the game actually reports the underground context.
+            if (underground) {
+                var noun = NativeDictionary.lookup(n);
+                objects.add(object + (noun.gender() == NativeDictionary.Gender.F ? " subterrânea" : " subterrâneo"));
+            }
+            for (String target : objects) {
+                String base = present(m) + " " + v + " " + target;
+                var phrases = new ArrayList<>(List.of(base, "ainda " + base, present(m) + " " + v + " melhor " + target));
+                if (intent == Intent.REFLECT && !v.equals("examinar")) {
+                    phrases.add("ainda não " + present(v) + " " + target);
+                    phrases.add("não " + present(v) + " bem " + target);
+                }
+                for (String phrase : phrases) {
+                    String line = Character.toUpperCase(phrase.charAt(0)) + phrase.substring(1) + ".";
+                    if (!LanguageLexicon.normalize(line).equals(LanguageLexicon.normalize(previous)) && !candidates.contains(line))
+                        candidates.add(line);
+                }
             }
         }
         if (candidates.isEmpty()) return "";

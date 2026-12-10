@@ -28,6 +28,25 @@ class NativeLanguageTest {
         }
         assertTrue(seen.size() > 10);
     }
+    @Test void boundedContextUsesDictionaryDefinitions() {
+        var lex = new LanguageLexicon();
+        for (int i=0;i<3;i++) lex.observe("caverna",LanguageLexicon.Context.IDLE);
+        String prompt = lex.prompt(true,LanguageLexicon.Context.IDLE);
+        assertTrue(prompt.contains("cavidade natural subterrânea"));
+        assertTrue(prompt.length() <= 400);
+    }
+    @Test void undergroundModifierAgreesAndIsGrounded() {
+        var rng = new Random(7);
+        boolean seen = false;
+        for (int i=0;i<200;i++) {
+            String underground = NativeGrammar.compose(NativeGrammar.Intent.REFLECT,true,"",Set.of(),rng);
+            assertFalse(underground.contains("região subterrâneo"));
+            assertFalse(underground.contains("lugar subterrânea"));
+            if (underground.contains("subterrân")) seen = true;
+            assertFalse(NativeGrammar.compose(NativeGrammar.Intent.REFLECT,false,"",Set.of(),rng).contains("subterrân"));
+        }
+        assertTrue(seen);
+    }
     @Test void observedDictionaryWordsNeedNoModelStudy() {
         var lex = new LanguageLexicon();
         lex.observe("caverna",LanguageLexicon.Context.IDLE);
