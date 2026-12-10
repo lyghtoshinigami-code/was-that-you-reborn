@@ -511,6 +511,22 @@ public final class VoiceEcho {
         tell(p,"Reprodução de fala importante: "+section.name().toLowerCase(Locale.ROOT)+".");
         return 1;
     }
+    /** Dry-run only. Never plays or marks samples used. Preserve private diagnostic boundaries. */
+    static synchronized ExpressionManager.Decision planExpression(ServerPlayer p,List<String> variants,Set<String> familiar) {
+        boolean eligible=allowed(p) && ownerMatches(p) && !suspended && FirstWords.enabled()
+                && LanguageAcquisition.learningEnabled(p);
+        if(!eligible)return ExpressionManager.plan(variants,List.of(),familiar,s->false,s->false);
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        boolean echo=VoiceConsent.echoAllowed(p);
+        boolean copy=VoiceConsent.fragmentsAllowed(p) && !LanguageAcquisition.parakeet();
+        // Existing composition validator remains authoritative. This preview
+        // neither expands its allowlist nor changes the waveform/playback path.
+        return ExpressionManager.plan(variants,List.copyOf(repertoire.recentExpressions),familiar,
+                line->echo && repertoire.exact(LanguageLexicon.normalize(line)
+                        .replaceAll("[^\\p{L} ]"," ").replaceAll("\\s+"," ").strip())!=null,
+                line->copy && repertoire.fragments.composeDetailed(line,0)!=null);
+    }
+
     static synchronized void clearFragments() {
         repertoire.fragments.clear();
         if (owner != null) VoicePlayback.stopScope(owner, VoicePlayback.Scope.COMPOSITION);
