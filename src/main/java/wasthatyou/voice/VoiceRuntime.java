@@ -38,8 +38,8 @@ public final class VoiceRuntime {
                     return 1;
                 }))
                 .then(Commands.literal("test")
-                    .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND,true))
-                    .then(Commands.literal("copy").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND,false)))
+                    .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND))
+                    .then(Commands.literal("copy").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
                     .then(Commands.literal("signal").executes(ctx -> VoiceEcho.testSignal(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("echo").executes(ctx -> VoiceEcho.testRecognized(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("dialogue").executes(ctx -> LanguageAcquisition.startDialogueTest(ctx.getSource().getPlayerOrException())))
@@ -119,7 +119,7 @@ public final class VoiceRuntime {
         return 1;
     }
 
-    private static int fragmentExpression(ServerPlayer player, NativeGrammar.Intent intent,boolean fallback) {
+    private static int fragmentExpression(ServerPlayer player, NativeGrammar.Intent intent) {
         if (!VoiceConsent.privateOwner(player)) return 0;
         if(!VoiceConsent.fragmentsAllowed(player) || !LanguageAcquisition.learningEnabled(player)) {
             player.sendSystemMessage(Component.literal("[WTY COPY] Montagem e aprendizado precisam estar autorizados."));
@@ -134,10 +134,6 @@ public final class VoiceRuntime {
                 && player.getY() < player.serverLevel().getSeaLevel();
         int result=VoiceCopy.test(player,player.getEyePosition(),intent,underground);
         if(result<0) {
-            if(fallback && VoiceConsent.echoAllowed(player)){
-                player.sendSystemMessage(Component.literal("[WTY COPY] Montagem indisponível. Teste separado: eco integral identificado, não conta como VoiceCopy."));
-                return VoiceEcho.testRecognized(player);
-            }
             player.sendSystemMessage(Component.literal("[WTY COPY] Sem montagem válida. /wty test signal testa apenas a saída de áudio."));
             return 0;
         }
