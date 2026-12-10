@@ -15,9 +15,13 @@ class ScatteredSoundsTest {
             ScatteredSounds.Cue previous=null;
             for(var cue:cues){
                 assertTrue(cue.tick()>=45 && cue.tick()<TerrorCues.HUSH_TICK-22);
-                assertTrue(cue.distance()>=1.8 && cue.distance()<=8);
-                assertTrue(cue.volume()>=0.12 && cue.volume()<=0.30);
+                assertTrue(cue.distance()>=1.4 && cue.distance()<=6);
+                assertTrue(cue.volume()>=0.23f && cue.volume()<=0.57f);
                 assertTrue(cue.pitch()>=0.68 && cue.pitch()<=1.04);
+                if(cue.kind().foreground()){
+                    assertTrue(cue.volume()>=0.43f);
+                    assertTrue(cue.distance()<=3.5);
+                }else assertTrue(cue.volume()<=0.41f);
                 if(previous!=null){
                     assertNotEquals(previous.kind(),cue.kind());
                     assertTrue(cue.tick()-previous.tick()>=34);

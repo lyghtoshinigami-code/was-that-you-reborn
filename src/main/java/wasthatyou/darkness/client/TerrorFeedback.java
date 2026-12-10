@@ -20,7 +20,7 @@ import wasthatyou.darkness.TerrorCues;
 final class TerrorFeedback {
     private static final Random RANDOM=new Random();
     private static List<ScatteredSounds.Cue> schedule;
-    private static int nextCue, previous, beatDelay;
+    private static int nextCue, previous, beatDelay, foregroundTicks;
     private static SimpleSoundInstance beat, finale;
     private static final ArrayDeque<SimpleSoundInstance> scattered = new ArrayDeque<>();
     private static TensionLoop tension, overtone;
@@ -41,6 +41,7 @@ final class TerrorFeedback {
         var client=Minecraft.getInstance();
         if(client.player==null)return;
         var p=client.player;
+        if(cue.kind().foreground())foregroundTicks=36;
         var id=ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.scatter."+cue.kind().id);
         var sound=new SimpleSoundInstance(id,SoundSource.MASTER,cue.volume(),cue.pitch(),
             RandomSource.create(),false,0,SoundInstance.Attenuation.LINEAR,
@@ -70,6 +71,7 @@ final class TerrorFeedback {
         }
         void update(int exposure){
             desired=(float)(upper?TerrorCues.overtoneGain(exposure):TerrorCues.tensionGain(exposure));
+            if(foregroundTicks>0)desired*=0.40f;
             desiredPitch=upper?(float)TerrorCues.overtonePitch(exposure):0.55f+0.12f*(float)TerrorCues.tremor(exposure);
         }
         @Override public void tick(){
@@ -82,12 +84,12 @@ final class TerrorFeedback {
     static void accept(int exposure,boolean enabled){
         if(exposure<=0 || !enabled){
             clearScattered();stop(beat);stopTension();beat=null;
-            schedule=null;nextCue=0;previous=0;beatDelay=0;
+            schedule=null;nextCue=0;previous=0;beatDelay=0;foregroundTicks=0;
             return;
         }
         if(schedule==null || exposure<previous){
             clearScattered();stop(beat);stop(finale);stopTension();beat=null;finale=null;
-            schedule=ScatteredSounds.plan(RANDOM.nextLong());nextCue=0;beatDelay=0;
+            schedule=ScatteredSounds.plan(RANDOM.nextLong());nextCue=0;beatDelay=0;foregroundTicks=0;
             while(nextCue<schedule.size() && schedule.get(nextCue).tick()<exposure-10)nextCue++;
         }
         if(exposure>=DarknessRules.FATAL_TICKS){
@@ -106,6 +108,7 @@ final class TerrorFeedback {
 
     static void tick(int exposure,boolean enabled){
         if(!enabled || exposure<=0 || exposure>=DarknessRules.FATAL_TICKS)return;
+        if(foregroundTicks>0)foregroundTicks--;
         if(TerrorCues.tensionGain(exposure)>0){
             if(tension==null){
                 tension=new TensionLoop(false);
@@ -125,7 +128,7 @@ final class TerrorFeedback {
         if(TerrorCues.heartbeat(exposure) && --beatDelay<=0){
             stop(beat);
             float pressure=(float)TerrorCues.tremor(exposure);
-            beat=play(SoundEvents.WARDEN_HEARTBEAT,0.88f+pressure*0.27f,0.18f+pressure*0.31f);
+            beat=play(SoundEvents.WARDEN_HEARTBEAT,0.88f+pressure*0.27f,(0.18f+pressure*0.31f)*(foregroundTicks>0?0.65f:1.0f));
             beatDelay=TerrorCues.heartbeatInterval(exposure);
         }
     }
