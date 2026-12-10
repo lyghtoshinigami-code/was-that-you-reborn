@@ -51,6 +51,9 @@ public final class VoiceRuntime {
                 }))
                 .then(Commands.literal("express")
                     .executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.UNDERSTAND))
+                    .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(), NativeGrammar.Intent.UNDERSTAND))
+                        .then(Commands.literal("explore").executes(ctx -> preview(ctx.getSource().getPlayerOrException(), NativeGrammar.Intent.EXPLORE)))
+                        .then(Commands.literal("reflect").executes(ctx -> preview(ctx.getSource().getPlayerOrException(), NativeGrammar.Intent.REFLECT))))
                     .then(Commands.literal("native").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.UNDERSTAND)))
                     .then(Commands.literal("explore").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.EXPLORE)))
                     .then(Commands.literal("reflect").executes(ctx -> express(ctx.getSource().getPlayerOrException(),false,NativeGrammar.Intent.REFLECT)))
@@ -63,6 +66,17 @@ public final class VoiceRuntime {
                     FirstWords.request(player,origin,FirstWords.Intent.GREETING,true);
                     return 1;
                 }))));
+    }
+
+    private static int preview(ServerPlayer player, NativeGrammar.Intent intent) {
+        if (!VoiceConsent.privateOwner(player)) return 0;
+        boolean underground = !player.serverLevel().canSeeSky(player.blockPosition())
+                && player.getY() < player.serverLevel().getSeaLevel();
+        var familiar = LanguageAcquisition.learningEnabled(player)
+                ? LanguageMemory.get(player).lexicon.familiarWords() : java.util.Set.<String>of();
+        String line = NativeGrammar.compose(intent,underground,"",familiar,java.util.concurrent.ThreadLocalRandom.current());
+        player.sendSystemMessage(Component.literal("[WTY PREVIEW | " + intent + "] " + line));
+        return line.isBlank() ? 0 : 1;
     }
 
     private static int express(ServerPlayer player, boolean qwen, NativeGrammar.Intent intent) {

@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import time
 import os
 import struct
 import sys
@@ -47,9 +48,14 @@ def timing_diagnostics(segments, duration):
             pieces = segment.tokens
             if stamps is None or pieces is None or not len(stamps) or len(stamps) != len(pieces):
                 raise ValueError("missing or inconsistent timing")
+            # v0.12 reports timestamps relative to the VAD segment.
+            start, end = float(segment.start), float(segment.end)
+            if not (math.isfinite(start) and math.isfinite(end) and
+                    0 <= start < end <= duration + 0.08):
+                raise ValueError("invalid segment bounds")
             stamps = [float(t) for t in stamps]
             if (len(stamps) > 200 or
-                    any(not math.isfinite(t) or t < 0 or t > duration + 0.08 for t in stamps) or
+                    any(not math.isfinite(t) or t < 0 or t > end - start + 0.08 for t in stamps) or
                     any(a > b for a, b in zip(stamps, stamps[1:]))):
                 raise ValueError("invalid timing")
             valid += 1
@@ -77,6 +83,26 @@ def infer(model, pcm, timing=False):
     result = response(text, "ACCEPTED", rms, len(segments))
     if timing:
         result.update(timing_diagnostics(segments, len(audio) / 16000))
+    return result
+
+
+def recognize_request(model, timed, pcm, timing):
+    """A timing failure must not disable ordinary recognition."""
+    started = time.perf_counter()
+    mode = 0
+    if timing and timed is not None:
+        try:
+            result = infer(timed, pcm, timing=True)
+            mode = 1
+        except Exception:
+            result = infer(model, pcm)
+            mode = 3
+    else:
+        result = infer(model, pcm)
+        if timing:
+            mode = 2
+    result["timing_mode"] = mode
+    result["inference_ms"] = round((time.perf_counter() - started) * 1000)
     return result
 
 
@@ -116,13 +142,9 @@ def main():
                     timed = model.with_timestamps()
                 except (AttributeError, TypeError, NotImplementedError):
                     timed = None
-            if timing and timed is not None:
-                result = infer(timed, pcm, timing=True)
-                result["timing_mode"] = 1
-            else:
-                result = infer(model, pcm)
-                if timing:
-                    result["timing_mode"] = 2
+            result = recognize_request(model, timed, pcm, timing)
+            if result["timing_mode"] == 3:
+                timed = None  # no repeated double inference until a worker restart
             print(json.dumps(result, ensure_ascii=True), flush=True)
         except Exception:
             print('{"ok":false,"text":""}', flush=True)

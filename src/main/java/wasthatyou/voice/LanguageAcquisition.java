@@ -309,10 +309,11 @@ public final class LanguageAcquisition {
                     + " | confident=" + diagnosticCount(response, "confident_words", 200)
                     + " | proposed=" + diagnosticCount(response, "aligned", 20)
                     + " | validated=" + spans.size()
-                    + " | timing_mode=" + diagnosticCount(response, "timing_mode", 2)
+                    + " | timing_mode=" + diagnosticCount(response, "timing_mode", 3)
                     + " | timing_tokens=" + diagnosticCount(response, "timing_tokens", 200)
                     + " | timing_valid_segments=" + diagnosticCount(response, "timing_valid_segments", 100)
-                    + " | timing_invalid_segments=" + diagnosticCount(response, "timing_invalid_segments", 100));
+                    + " | timing_invalid_segments=" + diagnosticCount(response, "timing_invalid_segments", 100)
+                    + " | inference_ms=" + diagnosticCount(response, "inference_ms", 45000));
         } catch (Exception error) {
             synchronized (LanguageAcquisition.class) {
                 if (generation == epoch && process == active) stopProcess();
