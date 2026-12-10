@@ -45,12 +45,15 @@ def summarize(cases, responses):
     groups = {}
     for (group, reference), answer in zip(cases, responses, strict=True):
         metrics = groups.setdefault(group, dict(clips=0, reference_words=0, errors=0,
-            missed_speech=0, false_speech=0, silence_clips=0, worker_errors=0))
+            missed_speech=0, false_speech=0, silence_clips=0, worker_errors=0,
+            failed_reference_words=0, failed_silence_clips=0))
         metrics["clips"] += 1
+        ref = tokens(reference)
         if not isinstance(answer, dict) or answer.get("ok") is not True or not isinstance(answer.get("text"), str):
             metrics["worker_errors"] += 1
+            metrics["failed_reference_words"] += len(ref)
+            metrics["failed_silence_clips"] += not ref
             continue
-        ref = tokens(reference)
         hyp = [] if answer.get("reason") in REJECTED else tokens(answer["text"])
         if not ref:
             metrics["silence_clips"] += 1
@@ -61,6 +64,9 @@ def summarize(cases, responses):
         metrics["missed_speech"] += not hyp
     for m in groups.values():
         m["wer_percent"] = round(100*m["errors"]/m["reference_words"], 2) if m["reference_words"] else None
+        denominator=m["reference_words"]+m["failed_reference_words"]
+        m["wer_including_failures_percent"]=round(100*(m["errors"]+m["failed_reference_words"])/denominator,2) if denominator else None
+        m["coverage_percent"]=round(100*(m["clips"]-m["worker_errors"])/m["clips"],2)
     return groups
 
 def main():
