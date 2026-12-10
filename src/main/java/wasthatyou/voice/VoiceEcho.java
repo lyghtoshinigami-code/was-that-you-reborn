@@ -66,7 +66,8 @@ public final class VoiceEcho {
                         .then(Commands.literal("test").executes(c -> test(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("recognized").executes(c -> testRecognized(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("compose")
-                                .then(Commands.literal("test").executes(c -> testComposition(c.getSource().getPlayerOrException()))))
+                                .then(Commands.literal("test").executes(c -> testComposition(c.getSource().getPlayerOrException())))
+                                .then(Commands.literal("reject").executes(c -> rejectComposition(c.getSource().getPlayerOrException()))))
                         .then(importantCommands())
                         .then(Commands.literal("status").executes(c -> status(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("off").executes(c -> {
@@ -557,6 +558,17 @@ public final class VoiceEcho {
         var composed=repertoire.fragments.composeDetailed(phrase,p.getRandom().nextInt());
         return composed!=null && playComposition(p,origin,phrase,composed.pcm(),composed.sources(),false);
     }
+    /** Explicitly discard the experimental fragment index, without altering the
+     * owner's text vocabulary or whole-recording repertoire. */
+    private static synchronized int rejectComposition(ServerPlayer p) {
+        if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.fragmentsAllowed(p)) return 0;
+        VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.COMPOSITION);
+        int discarded = repertoire.fragments.wordCount();
+        repertoire.fragments.clear();
+        tell(p,"Montagens descartadas: "+discarded+" palavras de áudio. Aprendizado textual e gravações integrais preservados.");
+        System.out.println("[WTY ECHO] COMPOSITION_REJECTED | reason=OWNER_REPORT | discarded_words="+discarded);
+        return 1;
+    }
     private static boolean playComposition(ServerPlayer p,Vec3 origin,String phrase,short[] clip,List<short[]> sources,boolean diagnostic) {
         if (clip == null || clip.length == 0 || !VoiceConsent.privateOwner(p)) return false;
         short[] prepared = preparePlayback(clip);
@@ -564,7 +576,7 @@ public final class VoiceEcho {
             System.out.println("[WTY ECHO] COMPOSITION_REJECTED | reason=EMPTY_SIGNAL");
             return false;
         }
-        // Deliberate dropouts are confined to explicit, labeled private tests.
+        // Marker glitches are confined to explicit, labeled private tests.
         // Never make a copied recording less distinguishable from real speech.
         var profile = diagnostic ? CompositionEffect.choose(p.getRandom().nextInt(5))
                 : CompositionEffect.Profile.MARKED;

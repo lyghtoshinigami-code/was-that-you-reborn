@@ -107,3 +107,7 @@ Preserved the in-game validated source baseline in `the-voice-validated-baseline
 ### THE VOICE — REFINEMENT / R3
 
 Explicit private composition diagnostics now have a marked normal profile and a 1-in-5 intentional electronic dropout profile. Every composition retains its existing artificial effect and adds a short electronic identifier. Silence is rejected before playback; profile and sample count are logged without audio. No changes to word extraction, timing, grammar coverage, or recorded-voice similarity. The dropout is a fictional malfunction, not evidence of failed recognition. Test with `/wtyvoice express` and inspect `COMPOSITION_EFFECT`. Real-game listening tests still required.
+
+### THE VOICE — REFINEMENT / R4
+
+The R3 deliberate dropout could overlap a syllable. Both profiles now preserve the already processed speech region; the intermittent malfunction affects only the electronic marker. The existing artificial speech effect and explicit private labeling are preserved. If a montage contains an incomplete word, `/wtyecho compose reject` stops composition playback and clears the session fragment index (all indexed audio words, not only the latest phrase). Text vocabulary and whole-recording repertoire are unaffected. This does not reconstruct syllables missing from source spans or change continuous-speech extraction. Rebuild the diagnostic vocabulary through authorized normal gameplay. Verify the new regression test and the real-game result before further audio changes.

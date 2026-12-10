@@ -23,16 +23,13 @@ final class CompositionEffect {
         System.arraycopy(prepared,0,result,MARKER,n);
         // Two short, unmistakably electronic tones, with a quiet gap before speech.
         tone(result,0,FRAME,720);
-        tone(result,FRAME,FRAME,1080);
-        if(profile == Profile.GLITCH && n >= 8*FRAME) {
-            // A deliberate brief transmission interruption, not a real alignment failure.
-            int start=MARKER+((n/2)/FRAME)*FRAME;
-            int width=3*FRAME, ramp=240;
-            for(int i=0;i<width && start+i<MARKER+n;i++) {
-                double gain = i<ramp ? 1.0-i/(double)ramp
-                        : i>=width-ramp ? (i-(width-ramp))/(double)ramp : 0.0;
-                result[start+i]=(short)(result[start+i]*gain);
-            }
+        // In the glitch profile only the electronic identifier stutters.
+        // Do not deliberately interrupt a phoneme or erase speech samples.
+        if(profile == Profile.GLITCH) {
+            tone(result,FRAME,FRAME/3,1080);
+            tone(result,FRAME+2*FRAME/3,FRAME/3,540);
+        } else {
+            tone(result,FRAME,FRAME,1080);
         }
         return result;
     }

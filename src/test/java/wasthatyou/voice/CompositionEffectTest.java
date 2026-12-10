@@ -14,14 +14,16 @@ class CompositionEffectTest {
         assertTrue(CompositionEffect.hasSignal(Arrays.copyOf(result,CompositionEffect.MARKER)));
         assertEquals(1000,source[4800]);
     }
-    @Test void glitchIsLocalAndDoesNotModifySource() {
+    @Test void glitchChangesOnlyMarkerAndNeverCutsPreparedSpeech() {
         short[] source=new short[9600];Arrays.fill(source,(short)1000);
+        short[] original=source.clone();
         short[] result=CompositionEffect.render(source,CompositionEffect.Profile.GLITCH);
-        int middle=CompositionEffect.MARKER+4800;
-        assertEquals(0,result[middle+480]);
-        assertEquals(1000,result[CompositionEffect.MARKER+100]);
-        assertEquals(1000,result[result.length-1]);
-        assertEquals(1000,source[5280]);
+        short[] normal=CompositionEffect.render(source,CompositionEffect.Profile.MARKED);
+        assertArrayEquals(original,Arrays.copyOfRange(result,CompositionEffect.MARKER,result.length));
+        assertArrayEquals(original,source);
+        assertFalse(Arrays.equals(Arrays.copyOf(result,CompositionEffect.MARKER),
+                Arrays.copyOf(normal,CompositionEffect.MARKER)));
+        assertTrue(CompositionEffect.hasSignal(Arrays.copyOf(result,CompositionEffect.MARKER)));
         assertEquals(CompositionEffect.Profile.GLITCH,CompositionEffect.choose(0));
         for(int i=1;i<5;i++)assertEquals(CompositionEffect.Profile.MARKED,CompositionEffect.choose(i));
     }
