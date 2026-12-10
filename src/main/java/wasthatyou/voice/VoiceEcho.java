@@ -559,7 +559,11 @@ public final class VoiceEcho {
         }
         repertoire.advance(p.getServer().overworld().getGameTime());
         var index = repertoire.fragments;
-        var line = index.nativeLine(intent,underground,p.getRandom().nextInt(),repertoire.recordedExpressions());
+        int variation=p.getRandom().nextInt();
+        var recorded=repertoire.recordedExpressions();
+        var line=index.everydayLine(variation,recorded);
+        boolean everyday=line!=null;
+        if (line==null) line=index.nativeLine(intent,underground,variation,recorded);
         if (line == null) {
             int coverage = index.nativeCoverage(intent,underground);
             var missing = index.missingForNative(intent,underground);
@@ -574,8 +578,9 @@ public final class VoiceEcho {
         if (!playComposition(p,origin,line.phrase(),line.pcm(),line.sources(),true)) {
             tell(p,"Reprodução indisponível."); return 0;
         }
-        index.markNativePlayed(line);
-        System.out.println("[WTY EXPRESSION] FRAGMENT_STARTED | intent=" + intent
+        if (everyday) index.markTestPlayed(line.phrase());
+        else index.markNativePlayed(line);
+        System.out.println("[WTY EXPRESSION] FRAGMENT_STARTED | intent=" + (everyday ? "EVERYDAY_TEST" : intent.name())
                 + " | words=" + GameVoiceWords.phrase(line.phrase()).size() + " | sources=" + line.sources().size());
         return 1;
     }

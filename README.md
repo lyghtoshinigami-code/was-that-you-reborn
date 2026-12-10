@@ -52,7 +52,7 @@ All active commands are under `/wty`. Speak normally after granting separate wor
 |---|---|
 | `/wty` | Help |
 | `/wty status` | Voice, echo, language and ambient diagnostics |
-| `/wty test` | Labeled private native fragment montage |
+| `/wty test` | Labeled private montage: existing everyday/attention diagnostics, then native expression |
 | `/wty test echo` | Labeled whole-recording self-echo |
 | `/wty test dialogue` | Three-turn spoken-input/text-output dialogue |
 | `/wty test preview` | Text-only native expression |
@@ -101,3 +101,7 @@ Explicit private composition diagnostics now have a marked normal profile and a 
 ### THE VOICE — REFINEMENT / R4
 
 The R3 deliberate dropout could overlap a syllable. Both profiles now preserve the already processed speech region; the intermittent malfunction affects only the electronic marker. The existing artificial speech effect and explicit private labeling are preserved. This does not reconstruct syllables missing from source spans or change continuous-speech extraction. Verify the new regression test and the real-game result before further audio changes.
+
+### Everyday expression diagnostics
+
+The same `/wty test` now considers existing short attention calls first, then existing everyday greetings and reactions, and finally the native comprehension grammar. It still requires complete available indexed words from distinct sources and explicit private montage permission. No change to recognizer, word extraction, audio vocabulary allowlist, original synthesized voice, ambient behavior or consent. No arbitrary sentence generation; some everyday lines may remain unavailable under the current recognizer and existing audio coverage.

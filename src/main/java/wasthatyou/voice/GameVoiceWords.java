@@ -211,6 +211,20 @@ final class GameVoiceWords {
 
         record Composition(short[] pcm,List<short[]> sources) {}
         record TestLine(String phrase,short[] pcm,List<short[]> sources) {}
+        // Reuse a subset of existing labeled diagnostic lines, without expanding
+        // the capture vocabulary or enabling arbitrary phrases.
+        private static final List<String> ATTENTION_TEST = List.of(
+                "vem aqui","vem cá","pera aí","espera aí","olha aqui","olha isso");
+        private static final List<String> EVERYDAY_TEST = List.of(
+                "e aí","bom dia","boa tarde","boa noite","tudo bem","tá bom",
+                "tá certo","ah entendi","não entendi","sei lá","que estranho",
+                "faz sentido","tanto faz","agora entendi","não sei","talvez sim",
+                "talvez não","que legal","até mais","deixa pra lá");
+        TestLine everydayLine(int variation,Set<String> previouslyRecorded) {
+            // Calls get first chance; fall back to ordinary reactions/greetings.
+            var call=findTestLine(ATTENTION_TEST,variation,previouslyRecorded,true);
+            return call!=null ? call : findTestLine(EVERYDAY_TEST,variation,previouslyRecorded,true);
+        }
         TestLine testLine(int variation,Set<String> previouslyRecorded) {
             return findTestLine(variation,previouslyRecorded,true);
         }
@@ -221,7 +235,9 @@ final class GameVoiceWords {
             return !playedTestLines.isEmpty() && findTestLine(variation,previouslyRecorded,false)!=null;
         }
         private TestLine findTestLine(int variation,Set<String> previouslyRecorded,boolean freshOnly) {
-            var candidates=TEST_CANDIDATES;
+            return findTestLine(TEST_CANDIDATES,variation,previouslyRecorded,freshOnly);
+        }
+        private TestLine findTestLine(List<String> candidates,int variation,Set<String> previouslyRecorded,boolean freshOnly) {
             for (int i=0;i<candidates.size();i++) {
                 String line=candidates.get(Math.floorMod(variation+i,candidates.size()));
                 if (previouslyRecorded.contains(line) || freshOnly && playedTestLines.contains(line)) continue;

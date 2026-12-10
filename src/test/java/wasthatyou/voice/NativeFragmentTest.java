@@ -25,6 +25,21 @@ class NativeFragmentTest {
         index.clear();
         assertEquals(0,index.nativeCoverage(NativeGrammar.Intent.UNDERSTAND,false));
     }
+    @Test void everydayDiagnosticPrefersExistingAttentionLinesAndAvoidsRepeats() {
+        var index=new GameVoiceWords.Index();
+        add(index,"pera");
+        add(index,"aí");
+        add(index,"que");
+        add(index,"estranho");
+        var first=index.everydayLine(0,Set.of());
+        assertNotNull(first);
+        assertEquals("pera aí",first.phrase());
+        index.markTestPlayed(first.phrase());
+        var second=index.everydayLine(0,Set.of());
+        assertNotNull(second);
+        assertEquals("que estranho",second.phrase());
+        assertNull(index.everydayLine(0,Set.of("que estranho")));
+    }
     @Test void nativeFramesDoNotAcceptExternalText() {
         var index = new GameVoiceWords.Index();
         for (String word : List.of("quero","entender","este","lugar")) add(index,word);
