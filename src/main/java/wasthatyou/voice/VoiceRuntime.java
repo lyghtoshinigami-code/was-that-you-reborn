@@ -37,7 +37,9 @@ public final class VoiceRuntime {
                     return 1;
                 }))
                 .then(Commands.literal("test")
-                    .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND))
+                    .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND,true))
+                    .then(Commands.literal("copy").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND,false)))
+                    .then(Commands.literal("signal").executes(ctx -> VoiceEcho.testSignal(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("echo").executes(ctx -> VoiceEcho.testRecognized(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("dialogue").executes(ctx -> LanguageAcquisition.startDialogueTest(ctx.getSource().getPlayerOrException())))
                     .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
@@ -108,23 +110,31 @@ public final class VoiceRuntime {
     }
 
     private static int help(ServerPlayer p) {
-        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [echo/dialogue/preview/original/meaning/generate] | /wty cancel"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/echo/signal/dialogue/preview/original/meaning/generate] | /wty cancel"));
         p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
 
-    private static int fragmentExpression(ServerPlayer player, NativeGrammar.Intent intent) {
+    private static int fragmentExpression(ServerPlayer player, NativeGrammar.Intent intent,boolean fallback) {
         if (!VoiceConsent.privateOwner(player)) return 0;
-        boolean underground = !player.serverLevel().canSeeSky(player.blockPosition())
-                && player.getY() < player.serverLevel().getSeaLevel();
-        if(!VoiceConsent.fragmentsAllowed(player) || !LanguageAcquisition.conversationEnabled(player)
-                || !FirstWords.enabled() || FirstWords.busy() || VoicePlayback.isPlaying(player.getUUID())) {
-            player.sendSystemMessage(Component.literal("[WTY] Teste indisponível: confira autorizações e reprodução."));
+        if(!VoiceConsent.fragmentsAllowed(player) || !LanguageAcquisition.learningEnabled(player)) {
+            player.sendSystemMessage(Component.literal("[WTY COPY] Montagem e aprendizado precisam estar autorizados."));
             return 0;
         }
-        int result=VoiceCopy.test(player,source(player),intent,underground);
+        if(!FirstWords.enabled() || FirstWords.busy() || VoicePlayback.isPlaying(player.getUUID())) {
+            player.sendSystemMessage(Component.literal("[WTY COPY] Voz desligada ou reprodução ocupada."));
+            return 0;
+        }
+        // A manual acoustic diagnostic is not a conversation or a spatial horror event.
+        boolean underground = !player.serverLevel().canSeeSky(player.blockPosition())
+                && player.getY() < player.serverLevel().getSeaLevel();
+        int result=VoiceCopy.test(player,player.getEyePosition(),intent,underground);
         if(result<0) {
-            player.sendSystemMessage(Component.literal("[WTY] Sem expressão disponível. Síntese suspensa; nenhum eco automático."));
+            if(fallback && VoiceConsent.echoAllowed(player)){
+                player.sendSystemMessage(Component.literal("[WTY COPY] Montagem indisponível. Teste separado: eco integral identificado, não conta como VoiceCopy."));
+                return VoiceEcho.testRecognized(player);
+            }
+            player.sendSystemMessage(Component.literal("[WTY COPY] Sem montagem válida. /wty test signal testa apenas a saída de áudio."));
             return 0;
         }
         return result;
