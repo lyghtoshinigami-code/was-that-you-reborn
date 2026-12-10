@@ -117,7 +117,7 @@ public final class LanguageAcquisition {
                 || server.overworld().getGameTime()%40 != 0
                 || System.nanoTime() < nextSample + TimeUnit.SECONDS.toNanos(3)) return;
         var p = server.getPlayerList().getPlayer(owner);
-        if (p != null && usable(p)) {
+        if (p != null && usable(p) && System.nanoTime()>=nextStudy) {
             // Alternate contextual and existing lexical studies under the same admission gate.
             if(!preferLexicalAfterContextFailure && (studies%2==0 || LanguageMemory.get(p).lexicon.nextStudy().isEmpty()) && studyContext(p))return;
             preferLexicalAfterContextFailure=false;
