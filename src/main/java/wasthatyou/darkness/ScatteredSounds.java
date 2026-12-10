@@ -19,7 +19,7 @@ public final class ScatteredSounds {
         Kind(String id){this.id=id;}
     }
     public record Cue(int tick,Kind kind,double angle,double distance,double height,float pitch,float volume){}
-    private static final List<Kind> CORE=List.of(Kind.HEAVY_STEP,Kind.BREATH,Kind.GROWL,Kind.BREATH,Kind.HEAVY_STEP);
+    private static final List<Kind> CORE=List.of(Kind.HEAVY_STEP,Kind.BREATH,Kind.HEAVY_STEP,Kind.BREATH,Kind.GROWL);
     public static List<Cue> plan(long seed){
         Random r=new Random(seed);
         var bag=new ArrayList<>(List.of(Kind.values()));
@@ -32,10 +32,10 @@ public final class ScatteredSounds {
         while(tick<=PRESENCE_TICK-24){
             int slot=index++%7;
             Kind kind;
-            if(slot==2 || slot==5){
+            if(slot==2 || slot==6){
                 if(detail==bag.size()){Collections.shuffle(bag,r);detail=0;}
                 kind=bag.get(detail++);
-            }else kind=CORE.get(slot<2?slot:slot<5?slot-1:4);
+            }else kind=CORE.get(slot<2?slot:slot-1);
             // Keep footsteps and breaths recurring, but do not repeat adjacent sounds.
             if(kind==last)kind=Kind.GROWL;
             double progress=tick/(double)DarknessRules.FATAL_TICKS;
