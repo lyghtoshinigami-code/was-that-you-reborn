@@ -50,13 +50,13 @@ public final class ScatteredSounds {
             if(kind==Kind.HEAVY_STEP){
                 pitch=0.68f+r.nextFloat()*0.12f;
                 height=-1.4;
-                distance=2.0+r.nextDouble()*1.5;
+                distance=0.65+r.nextDouble()*0.35;
                 volume=(float)(0.46+0.10*progress);
             }else if(kind==Kind.BREATH || kind==Kind.GROWL){
-                distance=1.4+r.nextDouble()*1.0;
+                distance=kind==Kind.BREATH ? 0.25+r.nextDouble()*0.25 : 0.40+r.nextDouble()*0.40;
                 volume=(float)(0.43+0.12*progress);
                 pitch=0.75f+r.nextFloat()*0.15f;
-                height=-0.3+r.nextDouble()*0.6;
+                height=-0.12+r.nextDouble()*0.24;
             }
             result.add(new Cue(tick,kind,r.nextDouble()*Math.PI*2,distance,height,pitch,volume));
             last=kind;
@@ -64,7 +64,7 @@ public final class ScatteredSounds {
         }
         // One unmistakable nearby presence, before the existing final hush.
         result.add(new Cue(PRESENCE_TICK,Kind.PRESENCE,r.nextDouble()*Math.PI*2,
-                1.4+r.nextDouble()*0.5,0,0.80f,0.57f));
+                0.18+r.nextDouble()*0.12,0,0.80f,0.57f));
         return List.copyOf(result);
     }
 }

@@ -44,9 +44,10 @@ final class TerrorFeedback {
         if(cue.kind().foreground())foregroundTicks=36;
         var id=ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.scatter."+cue.kind().id);
         var sound=new SimpleSoundInstance(id,SoundSource.MASTER,cue.volume(),cue.pitch(),
-            RandomSource.create(),false,0,SoundInstance.Attenuation.LINEAR,
+            RandomSource.create(),false,0,
+            cue.kind().foreground() ? SoundInstance.Attenuation.NONE : SoundInstance.Attenuation.LINEAR,
             p.getX()+Math.cos(cue.angle())*cue.distance(),
-            p.getEyeY()+cue.height(),p.getZ()+Math.sin(cue.angle())*cue.distance(),false);
+            (cue.kind()==ScatteredSounds.Kind.HEAVY_STEP ? p.getY() : p.getEyeY()+cue.height()),p.getZ()+Math.sin(cue.angle())*cue.distance(),false);
         // At most two scattered effects. Do not cut the continuous layers or heart.
         while(scattered.size()>=2)stop(scattered.removeFirst());
         scattered.addLast(sound);
