@@ -16,7 +16,7 @@ final class LanguageGenerator {
         if(frame.goal()==VoiceMind.Goal.QUESTION) {
             for(String verb:List.of("entender","compreender","saber mais"))
                 for(String modal:List.of("Preciso","Quero"))
-                    lines.add(modal+" "+verb+" "+t.about()+".");
+                    lines.add(modal+" "+verb+" "+(verb.equals("saber mais")?t.about(): "melhor "+t.definite())+".");
         } else if(frame.understanding().certainty()==NativeDialogue.Certainty.TENTATIVE) {
             for(String hedge:List.of("Ainda","Por enquanto"))
                 lines.add(hedge+" não tenho certeza "+t.about()+".");
