@@ -27,8 +27,12 @@ class DarknessRulesTest {
         assertEquals(0.5,DarknessRules.daylight(23000),0.00001);
         assertEquals(DarknessRules.daylight(0),DarknessRules.daylight(24000));
     }
-    @Test void lightmapPreservesLocalLightAndCannotBrightenAbsoluteDarkness() {
-        assertEquals(0.0,DarknessRules.lightCap(0,0,6000));
+    @Test void lightmapSoftensCavesButPreservesOpenSkyNight() {
+        assertEquals(0.065,DarknessRules.lightCap(0,0,6000),0.00001);
+        assertTrue(DarknessRules.lightCap(1,0,18000)>Math.pow(1.0/15,0.85));
+        assertTrue(DarknessRules.lightCap(0,2,18000)<DarknessRules.lightCap(0,0,18000));
+        assertEquals(0.0,DarknessRules.lightCap(0,4,18000),0.00001);
+        assertTrue(DarknessRules.isDark(0,0,6000),"visual lift must not reset exposure");
         assertEquals(0.0,DarknessRules.lightCap(0,15,18000));
         assertEquals(1.0,DarknessRules.lightCap(0,15,6000));
         assertTrue(DarknessRules.lightCap(14,0,18000)>0.9);
