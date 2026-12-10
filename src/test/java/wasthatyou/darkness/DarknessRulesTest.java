@@ -1,0 +1,38 @@
+package wasthatyou.darkness;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class DarknessRulesTest {
+    @Test void darknessWorksUndergroundAndAtNight() {
+        assertTrue(DarknessRules.isDark(0,0,6000));
+        assertTrue(DarknessRules.isDark(0,15,18000));
+        assertFalse(DarknessRules.isDark(0,15,6000));
+        assertFalse(DarknessRules.isDark(1,0,18000));
+    }
+    @Test void exposureIsConsecutiveAndEndsAtExactly1200Ticks() {
+        int ticks=0;
+        for(int i=0;i<1199;i++) ticks=DarknessRules.nextExposure(ticks,true,true);
+        assertEquals(1199,ticks);
+        assertEquals(1200,DarknessRules.nextExposure(ticks,true,true));
+        assertEquals(0,DarknessRules.nextExposure(ticks,true,false));
+        assertEquals(0,DarknessRules.nextExposure(ticks,false,true));
+        assertEquals(1,DarknessRules.nextExposure(0,true,true));
+        assertEquals(1200,DarknessRules.nextExposure(1200,true,true));
+    }
+    @Test void daylightTransitionsAreContinuous() {
+        assertEquals(1.0,DarknessRules.daylight(11000),0.00001);
+        assertEquals(0.5,DarknessRules.daylight(12500),0.00001);
+        assertEquals(0.0,DarknessRules.daylight(14000),0.00001);
+        assertEquals(0.5,DarknessRules.daylight(23000),0.00001);
+        assertEquals(DarknessRules.daylight(0),DarknessRules.daylight(24000));
+    }
+    @Test void lightmapPreservesLocalLightAndCannotBrightenAbsoluteDarkness() {
+        assertEquals(0.0,DarknessRules.lightCap(0,0,6000));
+        assertEquals(0.0,DarknessRules.lightCap(0,15,18000));
+        assertEquals(1.0,DarknessRules.lightCap(0,15,6000));
+        assertTrue(DarknessRules.lightCap(14,0,18000)>0.9);
+        assertTrue(DarknessRules.warning(1000)>DarknessRules.warning(200));
+        assertEquals(6,DarknessRules.stage(1200));
+    }
+}
