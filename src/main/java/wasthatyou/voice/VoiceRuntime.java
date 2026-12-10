@@ -43,6 +43,8 @@ public final class VoiceRuntime {
                     .then(Commands.literal("preview").executes(ctx -> preview(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
                     .then(Commands.literal("meaning").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                         .executes(ctx -> meaning(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
+                    .then(Commands.literal("generate").then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                        .executes(ctx -> generate(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
                     .then(Commands.literal("original").executes(ctx -> synthesisPaused(ctx.getSource().getPlayerOrException()))))
                 .then(Commands.literal("cancel").executes(ctx -> {
                     var p=ctx.getSource().getPlayerOrException();
@@ -106,7 +108,7 @@ public final class VoiceRuntime {
     }
 
     private static int help(ServerPlayer p) {
-        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [echo/dialogue/preview/original/meaning] | /wty cancel"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [echo/dialogue/preview/original/meaning/generate] | /wty cancel"));
         p.sendSystemMessage(Component.literal("[WTY] /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
@@ -153,12 +155,29 @@ public final class VoiceRuntime {
         return 1;
     }
 
+    private static int generate(ServerPlayer p,String phrase){
+        if(!VoiceConsent.privateOwner(p)||!LanguageAcquisition.learningEnabled(p))return 0;
+        var frame=VoiceMind.analyze(phrase,LanguageMemory.get(p).lexicon,null);
+        if(!frame.valid())return 0;
+        long generation=LanguageAcquisition.sessionGeneration();
+        var server=p.getServer();var id=p.getUUID();
+        GeneralizedExpression.generate(frame).whenComplete((proposal,error)->server.execute(()->{
+            var current=server.getPlayerList().getPlayer(id);
+            if(current!=p||generation!=LanguageAcquisition.sessionGeneration()
+                    ||!VoiceConsent.privateOwner(p)||!LanguageAcquisition.learningEnabled(p))return;
+            p.sendSystemMessage(Component.literal(error!=null||proposal==null?
+                    "[WTY GENERATE] Modelo ocupado, indisponível ou proposta rejeitada.":
+                    "[WTY GENERATE | TEXTO EXPERIMENTAL] "+proposal.phrase()));
+        }));
+        return 1;
+    }
+
     private static int concept(ServerPlayer p,String expression) {
         if(!VoiceConsent.privateOwner(p)||!LanguageAcquisition.learningEnabled(p))return 0;
         var concept=SemanticNetwork.inspect(LanguageMemory.get(p).lexicon,expression);
         if(concept.expression().isBlank())return 0;
         p.sendSystemMessage(Component.literal("[WTY CONCEPT] "+concept.knowledge()+" | revisão="+concept.reviewDue()
-                +" | relações="+concept.links().size()));
+                +" | relações="+concept.links().size()+" | contextos aprendidos="+LanguageMemory.get(p).lexicon.contextual.forWord(concept.expression()).size()));
         // Metadata only: no raw learned expressions or personal data in the diagnostic.
         for(var kind:SemanticNetwork.Relation.values()){
             long count=concept.links().stream().filter(l->l.relation()==kind).count();
