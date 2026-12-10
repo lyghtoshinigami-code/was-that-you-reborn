@@ -57,12 +57,37 @@ def evaluate(rows):
             "pass":overall["cases"]>=MIN_CASES and overall["passes_95"] and all(m["passes_95"] for m in groups.values()),
             "notes":"Observed holdout score only; Wilson lower bound is informational. No automatic model judge counts as independent review."}
 
+def evaluate_asr(report):
+    groups=report.get("groups",{})
+    if not groups:
+        raise ValueError("Missing ASR groups")
+    results={}
+    for group,m in groups.items():
+        speech_words=m["reference_words"]+m["failed_reference_words"]
+        errors=m["errors"]+m["failed_reference_words"]
+        # Use integer counts, not rounded WER; no hiding failed worker responses.
+        speech_pass=speech_words==0 or errors*100<=5*speech_words
+        results[group]={"reference_words":speech_words,"errors":errors,
+            "speech_pass":speech_pass,"pass":speech_pass and m["worker_errors"]==0
+                and m["false_speech"]==0 and m["failed_silence_clips"]==0}
+    total_words=sum(v["reference_words"] for v in results.values())
+    speech_groups=sum(v["reference_words"]>0 for v in results.values())
+    return {"groups":results,"reference_words":total_words,"speech_groups":speech_groups,
+        "pass":total_words>=1000 and speech_groups>=3 and
+            all(v["pass"] for v in results.values()) and
+            any(m["silence_clips"]>=10 for m in groups.values()),
+        "notes":"Target WER <=5% in every speech group; at least three groups, 1000 reference words, ten silence clips in one group. No proof of universal robustness."}
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("review_csv",type=Path)
+    p.add_argument("--asr-report",type=Path)
     args=p.parse_args()
     with args.review_csv.open(encoding="utf-8-sig",newline="") as f:
         result=evaluate(csv.DictReader(f))
+    if args.asr_report:
+        result["asr"]=evaluate_asr(json.loads(args.asr_report.read_text(encoding="utf-8-sig")))
+        result["pass"]=result["pass"] and result["asr"]["pass"]
     print(json.dumps(result,indent=2))
     if not result["pass"]:raise SystemExit(2)
 
