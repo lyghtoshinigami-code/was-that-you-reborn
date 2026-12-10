@@ -36,9 +36,15 @@ public final class DarknessRules {
     // Cap the genuine terrain lightmap, not the final screen. Sky and block
     // sources stay independent; a nearby torch restores visible surfaces.
     public static double lightCap(int block, int sky, long dayTime) {
-        double b = Math.pow(Math.max(0, Math.min(15, block)) / 15.0, 0.85);
-        double s = Math.pow(Math.max(0, Math.min(15, sky)) / 15.0, 1.35) * daylight(dayTime);
-        return Math.min(1.0, b + s);
+        double blockLevel = Math.max(0, Math.min(15, block)) / 15.0;
+        double skyLevel = Math.max(0, Math.min(15, sky));
+        // Surfaces with little or no skylight receive a modest visual lift.
+        // This is purely a render cap, not a light source or survival exemption.
+        double sheltered = 1.0 - smooth(skyLevel / 4.0);
+        double b = Math.pow(blockLevel, 0.85 - 0.13 * sheltered);
+        double s = Math.pow(skyLevel / 15.0, 1.35) * daylight(dayTime);
+        double floor = 0.065 * sheltered;
+        return Math.min(1.0, floor + (1.0 - floor) * b + s);
     }
 
     public static double warning(int ticks) {
