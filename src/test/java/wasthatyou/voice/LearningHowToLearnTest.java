@@ -49,6 +49,8 @@ class LearningHowToLearnTest {
         assertEquals(ContextualKnowledge.Status.AMBIGUOUS,lex.contextual.resolve("xirul","xirul").status());
         assertEquals(ContextualKnowledge.Status.AMBIGUOUS,lex.contextual.resolve("xirul","xirul caverna rio").status());
         assertEquals(VoiceMind.Sense.CONTEXTUAL,VoiceMind.analyze("xirul caverna",lex,null).sense());
+        assertEquals("pedra",VoiceMind.analyze("xirul caverna",lex,null).topic().lemma());
+        assertNotEquals(ContextualKnowledge.Status.ESTABLISHED,lex.contextual.resolve("xirul","xirul não caverna").status());
         assertTrue(SemanticNetwork.assess(lex,"xirul",VoiceMind.analyze("xirul",lex,null)).ambiguous());
         assertEquals(VoiceMind.Sense.OPINION,VoiceMind.analyze("acho que tem ferro",lex,null).sense());
         assertEquals(VoiceMind.Sense.FIND,VoiceMind.analyze("achei ferro",lex,null).sense());
