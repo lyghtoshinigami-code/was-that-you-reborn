@@ -70,6 +70,7 @@ public final class DarknessRuntime {
             }
             if (next == DarknessRules.FATAL_TICKS) {
                 states.put(p, new State(0, active));
+                p.sendSystemMessage(Component.translatable("message.was-that-you.dark_terror"));
                 p.kill();
             }
         }

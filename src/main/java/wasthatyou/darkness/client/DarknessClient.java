@@ -12,6 +12,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.level.Level;
 import wasthatyou.darkness.DarknessPayload;
 import wasthatyou.darkness.AtmosphereRules;
+import wasthatyou.darkness.TerrorCues;
 import wasthatyou.darkness.DarknessRules;
 
 public final class DarknessClient implements ClientModInitializer {
@@ -19,6 +20,8 @@ public final class DarknessClient implements ClientModInitializer {
     private static int exposure;
     private static double shownExposure;
     private static String visualMode = "full";
+    private static boolean terrorSounds = true;
+    private static boolean terrorTremor = true;
 
     @Override public void onInitializeClient() {
         loadOptions();
@@ -26,13 +29,16 @@ public final class DarknessClient implements ClientModInitializer {
             active = payload.active();
             exposure = Math.max(0, Math.min(DarknessRules.FATAL_TICKS, payload.exposure()));
             if (!active) shownExposure = 0;
+            TerrorFeedback.accept(active ? exposure : 0, terrorSounds);
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             active = false; exposure = 0; shownExposure = 0;
+            TerrorFeedback.disconnect();
         });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (!inActiveWorld()) { shownExposure = 0; return; }
+            if (!inActiveWorld()) { shownExposure = 0; TerrorFeedback.accept(0,false); return; }
             shownExposure += (exposure - shownExposure) * 0.25;
+            TerrorFeedback.tick(exposure,terrorSounds);
         });
         HudRenderCallback.EVENT.register((graphics, deltaTracker) -> renderWarning(graphics));
     }
@@ -42,10 +48,12 @@ public final class DarknessClient implements ClientModInitializer {
         try {
             Files.createDirectories(file.getParent());
             if (!Files.exists(file)) Files.writeString(file,
-                    "# Visual accessibility: full, reduced or off\nvisualMode=full\n");
+                    "# Visual accessibility: full, reduced or off\nvisualMode=full\nterrorSounds=true\nterrorTremor=true\n");
             var properties = new Properties();
             try (var reader = Files.newBufferedReader(file)) { properties.load(reader); }
             String mode = properties.getProperty("visualMode", "full").strip();
+            terrorSounds = Boolean.parseBoolean(properties.getProperty("terrorSounds","true"));
+            terrorTremor = Boolean.parseBoolean(properties.getProperty("terrorTremor","true"));
             if (mode.equals("full") || mode.equals("reduced") || mode.equals("off")) visualMode = mode;
         } catch (Exception ex) {
             System.err.println("[WTY DARKNESS] Could not read visual config: " + ex.getMessage());
@@ -64,6 +72,14 @@ public final class DarknessClient implements ClientModInitializer {
     }
 
     public static double visualExposure() { return inActiveWorld() ? shownExposure : 0; }
+
+    public static float worldSoundGain() {
+        return terrorSounds && inActiveWorld() ? (float)TerrorCues.worldGain(shownExposure) : 1;
+    }
+    public static float tremorStrength() {
+        return terrorTremor && visualMode.equals("full") && inActiveWorld()
+                ? (float)TerrorCues.tremor(shownExposure) : 0;
+    }
 
     private static void renderWarning(GuiGraphics g) {
         if (!inActiveWorld() || visualMode.equals("off") || shownExposure < 2) return;
