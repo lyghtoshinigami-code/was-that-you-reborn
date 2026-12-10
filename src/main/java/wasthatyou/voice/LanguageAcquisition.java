@@ -37,6 +37,7 @@ public final class LanguageAcquisition {
     private static DataOutputStream writer;
     private static long epoch, nextSample, nextStudy, lastAudioOffer;
     private static boolean studying;
+    private static boolean preferLexicalAfterContextFailure;
     private static int studies, studyFailures, consecutiveStudyFailures;
     private static int recognized, failed, skippedCadence, skippedBusy, attempts, emptyResults, filteredResults, alignedWords, skippedCpu;
     private static long lastRecognitionMs;
@@ -116,7 +117,12 @@ public final class LanguageAcquisition {
                 || server.overworld().getGameTime()%40 != 0
                 || System.nanoTime() < nextSample + TimeUnit.SECONDS.toNanos(3)) return;
         var p = server.getPlayerList().getPlayer(owner);
-        if (p != null && usable(p)) study(p,LocalLanguageModel::submit);
+        if (p != null && usable(p) && System.nanoTime()>=nextStudy) {
+            // Alternate contextual and existing lexical studies under the same admission gate.
+            if(!preferLexicalAfterContextFailure && (studies%2==0 || LanguageMemory.get(p).lexicon.nextStudy().isEmpty()) && studyContext(p))return;
+            preferLexicalAfterContextFailure=false;
+            study(p,LocalLanguageModel::submit);
+        }
     }
     private static synchronized int requestStudy(ServerPlayer p) {
         if (!ownerMatches(p) || !usable(p)) { tell(p,"Autorize o aprendizado de voz primeiro."); return 0; }
@@ -176,6 +182,7 @@ public final class LanguageAcquisition {
                 : "Conversas desligadas e resposta temporária descartada.");
         return 1;
     }
+    static synchronized long sessionGeneration(){return epoch;}
     static synchronized boolean learningEnabled(ServerPlayer p) { return ownerMatches(p) && usable(p); }
     static synchronized boolean idleForSpeech(ServerPlayer p) {
         return learningEnabled(p) && !recognizerBusy() && !studying && listeningToken == 0
@@ -282,6 +289,41 @@ public final class LanguageAcquisition {
             final var result = answer;
             server.execute(() -> completeStudy(server,id,generation,candidate,result));
         });
+    }
+    private static synchronized boolean studyContext(ServerPlayer p) {
+        if(!ownerMatches(p)||!usable(p)||studying||recognizerBusy()||System.nanoTime()<nextStudy)return false;
+        var lex=LanguageMemory.get(p).lexicon;
+        var candidate=lex.contextual.next(lex).orElse(null);
+        if(candidate==null)return false;
+        var future=LocalLanguageModel.contextual(candidate.evidence(),SemanticStudy.schema());
+        if(future==null){nextStudy=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);return true;}
+        studying=true;nextStudy=System.nanoTime()+TimeUnit.SECONDS.toNanos(25);
+        long generation=epoch;var server=p.getServer();var id=p.getUUID();
+        future.whenComplete((raw,error)->{
+            SemanticStudy.Answer answer=null;
+            if(error==null&&raw!=null)try{answer=SemanticStudy.parse(raw);}catch(RuntimeException ignored){}
+            var result=answer;
+            server.execute(()->completeContextStudy(server,id,generation,candidate,result));
+        });
+        return true;
+    }
+    private static synchronized void completeContextStudy(MinecraftServer server,UUID id,long generation,
+            ContextualKnowledge.Candidate candidate,SemanticStudy.Answer answer){
+        if(generation!=epoch||world!=server||!id.equals(owner))return;
+        studying=false;
+        var p=server.getPlayerList().getPlayer(id);
+        if(p==null||!usable(p))return;
+        if(answer==null||!LanguageMemory.get(p).applyContextStudy(candidate,answer)){
+            studyFailures++;
+            consecutiveStudyFailures=Math.min(4,consecutiveStudyFailures+1);
+            nextStudy=System.nanoTime()+TimeUnit.SECONDS.toNanos(Math.min(300,30L<<consecutiveStudyFailures));
+            // Permit regular lexical study on the next opportunity, even when
+            // the model abstains on a contextual example.
+            preferLexicalAfterContextFailure=true;
+            return;
+        }
+        consecutiveStudyFailures=0;studies++;
+        System.out.println("[WTY LANGUAGE] CONTEXT_STUDY_COMPLETED | count="+LanguageMemory.get(p).lexicon.contextual.size());
     }
     private static synchronized void completeStudy(MinecraftServer server, UUID id, long generation,
             SemanticStudy.Candidate candidate, SemanticStudy.Answer answer) {
@@ -536,7 +578,7 @@ public final class LanguageAcquisition {
     static synchronized void clear() {
         if (owner != null) FirstWords.clearLanguageContext();
         epoch++; pendingResultEpoch=-1; owner = null; world = null; nextSample = nextStudy = lastAudioOffer = 0;
-        studying = false; studies = studyFailures = consecutiveStudyFailures = dialogueTurns = 0;
+        studying = false; preferLexicalAfterContextFailure=false; studies = studyFailures = consecutiveStudyFailures = dialogueTurns = 0;
         talkAllowed = false; closeListening(0);
         recognized = failed = skippedCadence = skippedBusy = attempts = emptyResults = filteredResults = alignedWords = skippedCpu = 0; lastRecognitionMs=0; metrics.clear(); stopProcess();
     }

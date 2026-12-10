@@ -34,7 +34,7 @@ final class LanguageLexicon {
         }
         return changed;
     }
-    private void discard(String expression){entries.remove(expression);meanings.remove(expression);lastObserved.remove(expression);}
+    private void discard(String expression){entries.remove(expression);meanings.remove(expression);lastObserved.remove(expression);contextual.discard(expression);}
     Map<ImportantVocabulary.Section,List<Entry>> importantVocabulary(){
         return ImportantVocabulary.select(entries.values(),this::lastObserved);
     }
@@ -63,6 +63,8 @@ final class LanguageLexicon {
     }
     private final LinkedHashMap<String, Entry> entries = new LinkedHashMap<>();
     private final Map<String, SemanticStudy.Hypothesis> meanings = new HashMap<>();
+    final ContextualKnowledge contextual = new ContextualKnowledge();
+    Entry entry(String expression) { return entries.get(expression); }
     private static final Pattern WORD = Pattern.compile("[\\p{L}]{1,24}");
     private static final Set<String> STOP = Set.of("a","o","as","os","de","da","do","das","dos","um","uma","e","é","em","no","na","nos","nas","por","pra","para","que","se","eu","me","te","ele","ela","isso","esse","essa");
     private static final Pattern PRIVATE = Pattern.compile("(?iu)\\b(senha|telefone|celular|cpf|endereço|email|e-mail|rg|pix|meu nome|moro em|conta|login)\\b");
@@ -203,7 +205,7 @@ final class LanguageLexicon {
             lastObserved.put(entry.expression(),observations);
         }
     }
-    void clear() { entries.clear(); meanings.clear(); lastObserved.clear(); observations=0; studySequence = promptCursor = 0; }
+    void clear() { entries.clear(); meanings.clear(); contextual.clear(); lastObserved.clear(); observations=0; studySequence = promptCursor = 0; }
     SemanticStudy.Hypothesis meaning(String expression) { return meanings.get(expression); }
     void restoreMeaning(String expression, SemanticStudy.Hypothesis value) {
         Entry entry = entries.get(expression);

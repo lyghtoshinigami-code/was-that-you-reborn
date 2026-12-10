@@ -33,13 +33,48 @@ class LearningHowToLearnTest {
     }
     @Test void contextualSensesAndAbstention() {
         var lex=new LanguageLexicon();
-        String[][] examples={{"banco do rio","RIVER_BANK"},{"sentei no banco","SEAT"},
-                {"banco","UNKNOWN"},{"banco do rio e assento","UNKNOWN"},
-                {"manga madura","FRUIT"},{"manga da camisa","SLEEVE"},{"manga","UNKNOWN"},
-                {"acho que tem ferro","OPINION"},{"achei ferro","FIND"}};
-        for(var e:examples)
-            assertEquals(VoiceMind.Sense.valueOf(e[1]),VoiceMind.analyze(e[0],lex,null).sense(),e[0]);
-        assertTrue(SemanticNetwork.assess(lex,"banco",VoiceMind.analyze("banco",lex,null)).ambiguous());
+        assertEquals(VoiceMind.Sense.UNKNOWN,VoiceMind.analyze("banco",lex,null).sense());
+        // Synthetic arbitrary word: no word-specific logic in production.
+        var first=new ContextualKnowledge.Key("xirul","xirul na caverna");
+        var second=new ContextualKnowledge.Key("xirul","xirul no rio");
+        for(int i=0;i<4;i++){
+            lex.observe(first.example(),LanguageLexicon.Context.UNDERGROUND);
+            lex.observe(second.example(),LanguageLexicon.Context.IDLE);
+        }
+        var p=LanguageLexicon.Purpose.OBJECT;
+        assertTrue(lex.contextual.restore(lex,first,new SemanticStudy.Hypothesis("pedra",p,4,2,2)));
+        assertTrue(lex.contextual.restore(lex,second,new SemanticStudy.Hypothesis("água",p,4,2,2)));
+        assertEquals("pedra",lex.contextual.resolve("xirul","xirul perto da caverna").meaning());
+        assertEquals("água",lex.contextual.resolve("xirul","xirul perto do rio").meaning());
+        assertEquals(ContextualKnowledge.Status.AMBIGUOUS,lex.contextual.resolve("xirul","xirul").status());
+        assertEquals(ContextualKnowledge.Status.AMBIGUOUS,lex.contextual.resolve("xirul","xirul caverna rio").status());
+        assertEquals(VoiceMind.Sense.CONTEXTUAL,VoiceMind.analyze("xirul caverna",lex,null).sense());
+        assertTrue(SemanticNetwork.assess(lex,"xirul",VoiceMind.analyze("xirul",lex,null)).ambiguous());
+        assertEquals(VoiceMind.Sense.OPINION,VoiceMind.analyze("acho que tem ferro",lex,null).sense());
+        assertEquals(VoiceMind.Sense.FIND,VoiceMind.analyze("achei ferro",lex,null).sense());
+        lex.clear();
+        assertEquals(0,lex.contextual.size());
+    }
+    @Test void contextualStudyRequiresFreshEvidenceAndPreservesOtherSenses() {
+        var lex=new LanguageLexicon();
+        var key=new ContextualKnowledge.Key("xirul","xirul na caverna");
+        var other=new ContextualKnowledge.Key("xirul","xirul no rio");
+        for(int i=0;i<2;i++)lex.observe(key.example(),LanguageLexicon.Context.UNDERGROUND);
+        var first=new ContextualKnowledge.Candidate(key,2,null);
+        var p=LanguageLexicon.Purpose.OBJECT;
+        var answer=new SemanticStudy.Answer("pedra",p);
+        assertTrue(lex.contextual.apply(lex,first,answer));
+        assertFalse(lex.contextual.apply(lex,first,answer));
+        assertEquals(ContextualKnowledge.Status.TENTATIVE,lex.contextual.resolve("xirul",key.example()).status());
+        for(int i=0;i<2;i++){
+            lex.observe(key.example(),LanguageLexicon.Context.UNDERGROUND);
+            lex.observe(other.example(),LanguageLexicon.Context.IDLE);
+        }
+        var prior=lex.contextual.forWord("xirul").getFirst().hypothesis();
+        assertTrue(lex.contextual.apply(lex,new ContextualKnowledge.Candidate(key,4,prior),answer));
+        assertTrue(lex.contextual.apply(lex,new ContextualKnowledge.Candidate(other,2,null),new SemanticStudy.Answer("água",p)));
+        assertEquals(ContextualKnowledge.Status.ESTABLISHED,lex.contextual.resolve("xirul",key.example()).status());
+        assertEquals(2,lex.contextual.forWord("xirul").size());
     }
     @Test void explicitCorrectionChangesSessionTopicWithoutWritingFacts() {
         var lex=new LanguageLexicon();var session=new VoiceMind.Session();

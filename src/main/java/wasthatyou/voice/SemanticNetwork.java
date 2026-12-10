@@ -21,11 +21,19 @@ final class SemanticNetwork {
         Knowledge state=base!=null?Knowledge.DICTIONARY:learned!=null?
                 (learned.meaningUsable()?Knowledge.ESTABLISHED:Knowledge.TENTATIVE):
                 entry!=null?Knowledge.OBSERVED:Knowledge.UNKNOWN;
+        var contextual=lex.contextual.forWord(key);
+        if(base==null && contextual.stream().anyMatch(s->s.hypothesis().meaningUsable()))state=Knowledge.ESTABLISHED;
+        else if(base==null && state!=Knowledge.ESTABLISHED &&
+                contextual.stream().anyMatch(s->!s.hypothesis().gloss().isBlank()))state=Knowledge.TENTATIVE;
         var links=new ArrayList<Link>();
         if(base!=null && !base.lemma().equals(key))
             links.add(new Link(base.lemma(),Relation.DICTIONARY_LEMMA,0));
         if(learned!=null && learned.meaningUsable() && !learned.gloss().isBlank())
             links.add(new Link(learned.gloss(),Relation.ESTABLISHED_HYPOTHESIS,learned.observations()));
+        for(var s:lex.contextual.forWord(key)){
+            if(s.hypothesis().meaningUsable())
+                links.add(new Link(s.hypothesis().gloss(),Relation.ESTABLISHED_HYPOTHESIS,s.hypothesis().observations()));
+        }
         var related=new HashMap<String,Integer>();
         // Count the strongest observed short expression for each neighbor, rather
         // than summing overlapping n-grams from the same utterance as new evidence.
@@ -54,14 +62,18 @@ final class SemanticNetwork {
             var base=NativeDictionary.lookup(token);
             var hypothesis=lex.meaning(token);
             var entry=entries.get(token);
-            if(base!=null || (hypothesis!=null&&hypothesis.meaningUsable()))known++;
+            var resolved=lex.contextual.resolve(token,text);
+            if(resolved.status()==ContextualKnowledge.Status.AMBIGUOUS ||
+                    resolved.status()==ContextualKnowledge.Status.TENTATIVE)uncertain++;
+            else if(resolved.status()==ContextualKnowledge.Status.ESTABLISHED ||
+                    base!=null || (hypothesis!=null&&hypothesis.meaningUsable()))known++;
             else if(hypothesis!=null)uncertain++;
             else if(entry!=null)observed++;
             else unknown++;
             if(entry!=null&&hypothesis!=null&&entry.count()-hypothesis.observations()>=(hypothesis.meaningUsable()?4:2))due=true;
         }
-        boolean ambiguous=frame.sense()==VoiceMind.Sense.UNKNOWN &&
-                VoiceMind.tokens(text).stream().anyMatch(Set.of("acho","banco","manga","pena","ponto","peça")::contains);
+        boolean ambiguous=VoiceMind.tokens(text).stream().anyMatch(token->
+                lex.contextual.resolve(token,text).status()==ContextualKnowledge.Status.AMBIGUOUS);
         return new Assessment(known,observed,uncertain,unknown,ambiguous,due);
     }
 }

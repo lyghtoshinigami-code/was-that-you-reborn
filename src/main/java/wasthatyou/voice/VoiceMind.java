@@ -5,7 +5,7 @@ import java.util.*;
 /** Phase 2: bounded PT-BR comprehension and text realization. No audio or world actions. */
 final class VoiceMind {
     private VoiceMind() {}
-    enum Sense { FIND, OPINION, LOCATION, EXISTENCE, RIVER_BANK, SEAT, FINANCIAL_BANK, FRUIT, SLEEVE, UNKNOWN }
+    enum Sense { FIND, OPINION, LOCATION, EXISTENCE, CONTEXTUAL, UNKNOWN }
     enum Goal { ACKNOWLEDGE, CLARIFY, QUESTION, GREET, FAREWELL, RESPECT_REFUSAL, REFLECT }
     record Topic(String lemma, String surface, NativeDictionary.Gender gender, boolean plural) {
         String definite() { return (gender == NativeDictionary.Gender.F ? (plural ? "as " : "a ") : (plural ? "os " : "o ")) + surface; }
@@ -25,12 +25,22 @@ final class VoiceMind {
     }
     private static Topic topic(List<String> words, LanguageLexicon lex) {
         Topic found=null;
+        String context=String.join(" ",words);
         for (String token:words) {
             String alias=COLLOQUIAL.getOrDefault(token,token);
+            var resolved=lex.contextual.resolve(token,context);
+            if(resolved.status()==ContextualKnowledge.Status.AMBIGUOUS)continue;
             var word=NativeDictionary.lookup(alias);
+            if(resolved.status()==ContextualKnowledge.Status.ESTABLISHED){
+                // Only a grounded dictionary noun can enter the native topic grammar.
+                // Other learned definitions remain hypotheses, visible through diagnostics.
+                var contextual=NativeDictionary.lookup(resolved.meaning());
+                if(resolved.purpose()==LanguageLexicon.Purpose.OBJECT && contextual!=null)word=contextual;
+                else if(word!=null && word.part()==NativeDictionary.Part.NOUN)continue;
+            }
             // Learned meanings can recognize a game noun only when the established
             // definition itself is an unambiguous dictionary noun, never arbitrary text.
-            if(word==null) {
+            if(word==null && resolved.status()==ContextualKnowledge.Status.UNKNOWN) {
                 var learned=lex.meaning(token);
                 if(learned!=null && learned.meaningUsable() && learned.purpose()==LanguageLexicon.Purpose.OBJECT)
                     word=NativeDictionary.lookup(LanguageLexicon.normalize(learned.gloss()));
@@ -75,19 +85,10 @@ final class VoiceMind {
         Sense sense=opinion?Sense.OPINION:purpose==LanguageLexicon.Purpose.DISCOVERY?Sense.FIND:
                 clause.stream().anyMatch(LOCATION::contains)?Sense.LOCATION:
                 clean.matches(".*\\b(?:tem|existe|há)\\b.*")?Sense.EXISTENCE:Sense.UNKNOWN;
-        // Resolve selected polysemous terms only with explicit nearby evidence.
-        // If cues conflict, abstain instead of treating either meaning as proven.
-        if(clause.contains("banco")) {
-            var senses=EnumSet.noneOf(Sense.class);
-            if(clause.stream().anyMatch(Set.of("rio","margem","areia")::contains))senses.add(Sense.RIVER_BANK);
-            if(clause.stream().anyMatch(Set.of("sentar","sentei","assento")::contains))senses.add(Sense.SEAT);
-            if(clause.stream().anyMatch(Set.of("dinheiro","financeiro","depósito")::contains))senses.add(Sense.FINANCIAL_BANK);
-            sense=senses.size()==1?senses.iterator().next():Sense.UNKNOWN;
-        } else if(clause.contains("manga")) {
-            boolean fruit=clause.stream().anyMatch(Set.of("fruta","comer","madura","suco")::contains);
-            boolean sleeve=clause.stream().anyMatch(Set.of("camisa","blusa","roupa")::contains);
-            sense=fruit==sleeve?Sense.UNKNOWN:fruit?Sense.FRUIT:Sense.SLEEVE;
-        }
+        // Generic contextual resolution: learned evidence, not a list of words.
+        if(sense==Sense.UNKNOWN && clause.stream().anyMatch(token->
+                lex.contextual.resolve(token,clean).status()==ContextualKnowledge.Status.ESTABLISHED))
+            sense=Sense.CONTEXTUAL;
         Goal goal=switch(purpose) {
             case GREETING -> Goal.GREET;
             case FAREWELL -> Goal.FAREWELL;
