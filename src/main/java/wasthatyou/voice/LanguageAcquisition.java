@@ -42,12 +42,14 @@ public final class LanguageAcquisition {
     private static boolean initialized, talkAllowed;
     private static long listeningToken, tokenSequence, listenFrom, listenUntil, replyTokenInFlight;
     private static String heard;
+    private static long dialogueTestToken;
     private LanguageAcquisition() {}
     @FunctionalInterface interface ClipTag { void accept(LanguageLexicon.Purpose purpose,String expression,List<GameVoiceWords.Span> spans); }
 
     public static synchronized void initialize() {
         if (initialized) return; initialized = true;
         ServerTickEvents.END_SERVER_TICK.register(LanguageAcquisition::tickStudy);
+        ServerTickEvents.END_SERVER_TICK.register(LanguageAcquisition::tickDialogueTest);
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
                 dispatcher.register(Commands.literal("wtylanguage")
                         .then(Commands.literal("on").executes(c -> enable(c.getSource().getPlayerOrException())))
@@ -58,6 +60,8 @@ public final class LanguageAcquisition {
                         .then(Commands.literal("words").executes(c -> status(c.getSource().getPlayerOrException(),true)))));
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
                 dispatcher.register(Commands.literal("wtytalk")
+                        .then(Commands.literal("test").executes(c -> startDialogueTest(c.getSource().getPlayerOrException())))
+                        .then(Commands.literal("cancel").executes(c -> cancelDialogueTest(c.getSource().getPlayerOrException())))
                         .then(Commands.literal("on").executes(c -> talk(c.getSource().getPlayerOrException(),true)))
                         .then(Commands.literal("off").executes(c -> talk(c.getSource().getPlayerOrException(),false)))
                         .then(Commands.literal("status").executes(c -> {
@@ -65,9 +69,53 @@ public final class LanguageAcquisition {
                             tell(p,"Conversa " + (conversationEnabled(p) ? "ON" : "OFF") + " | escutando=" + (listeningToken != 0)); return 1;
                         }))));
     }
+    private static synchronized int startDialogueTest(ServerPlayer p) {
+        if (!conversationEnabled(p)) {
+            tell(p,"Teste de diálogo requer autorização de conversa no mundo solo privado.");
+            return 0;
+        }
+        if (listeningToken != 0 || FirstWords.busy()) {
+            tell(p,"Já existe uma escuta ou teste de voz em andamento.");
+            return 0;
+        }
+        dialogueTestToken = listen(p);
+        if (dialogueTestToken == 0) return 0;
+        tell(p,"[DIÁLOGO TEXTUAL] Fale normalmente pelo Voice Chat nos próximos 15 segundos. A resposta será exibida no chat.");
+        return 1;
+    }
+    private static synchronized int cancelDialogueTest(ServerPlayer p) {
+        if (!ownerMatches(p) || dialogueTestToken == 0) return 0;
+        closeListening(dialogueTestToken);
+        tell(p,"Teste de diálogo cancelado.");
+        return 1;
+    }
+    private static synchronized void tickDialogueTest(MinecraftServer server) {
+        if (dialogueTestToken == 0 || world != server) return;
+        long token = dialogueTestToken;
+        var player = server.getPlayerList().getPlayer(owner);
+        if (player == null || token != listeningToken || !conversationEnabled(player)) {
+            closeListening(token);
+            dialogueTestToken = 0;
+            return;
+        }
+        String reply = takeReply(player,token);
+        if (reply != null) {
+            var purpose = LanguageMemory.get(player).lexicon.purposeFor(reply);
+            String answer = NativeDialogue.reply(purpose);
+            closeListening(token);
+            player.sendSystemMessage(Component.literal("[WTY — TESTE TEXTUAL] " + answer));
+            System.out.println("[WTY TALK] TEXT_REPLY | purpose=" + purpose);
+        } else if (System.nanoTime() > listenUntil
+                + (replyInFlight(player,token) ? TimeUnit.SECONDS.toNanos(30) : 0)) {
+            closeListening(token);
+            tell(player,"[DIÁLOGO TEXTUAL] Nenhuma fala reconhecida no intervalo.");
+            System.out.println("[WTY TALK] TEST_TIMEOUT");
+        }
+    }
+
     /** Study when recognition has been idle for a few seconds. Never triggers speech. */
     private static synchronized void tickStudy(MinecraftServer server) {
-        if (owner == null || world != server || BUSY.get() || studying || FirstWords.busy()
+        if (owner == null || world != server || BUSY.get() || studying || FirstWords.busy() || listeningToken != 0
                 || lastAudioOffer == 0 || System.nanoTime() - lastAudioOffer < TimeUnit.SECONDS.toNanos(15)
                 || server.overworld().getGameTime()%100 != 0
                 || System.nanoTime() < nextSample + TimeUnit.SECONDS.toNanos(3)) return;
@@ -152,6 +200,7 @@ public final class LanguageAcquisition {
     public static synchronized void closeListening(long token) {
         if (token != 0 && token != listeningToken) return;
         listeningToken = listenFrom = listenUntil = replyTokenInFlight = 0; heard = null;
+        dialogueTestToken = 0;
     }
     private static boolean ownerMatches(ServerPlayer p) {
         return p.getUUID().equals(owner) && p.getServer() == world;
