@@ -11,4 +11,24 @@ class NativeDialogueTest {
         for (var p : LanguageLexicon.Purpose.values())
             assertFalse(NativeDialogue.reply(p).isBlank());
     }
+    @Test void shortDialogueRemembersGameTopicAndEndsAfterThreeTurns() {
+        var lex = new LanguageLexicon();
+        var session = new NativeDialogue.Session();
+        var first = session.respond("Achei uma caverna",lex);
+        assertEquals("caverna",first.input().topic());
+        assertFalse(first.ended());
+        var second = session.respond("Onde fica?",lex);
+        assertTrue(second.text().contains("caverna"));
+        assertFalse(second.ended());
+        assertTrue(session.respond("Sim",lex).ended());
+        assertTrue(session.respond("Oi",lex).ended());
+        assertEquals(3,session.turns());
+    }
+    @Test void noPersonalTopicAndRefusalEndsDialogue() {
+        var lex = new LanguageLexicon();
+        var session = new NativeDialogue.Session();
+        assertTrue(session.respond("Não quero",lex).ended());
+        assertEquals("",NativeDialogue.understand("Meu nome é Exemplo",lex).topic());
+        assertTrue(NativeDialogue.understand("Não achei madeira",lex).negative());
+    }
 }

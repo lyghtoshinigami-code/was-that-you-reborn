@@ -43,6 +43,8 @@ public final class LanguageAcquisition {
     private static long listeningToken, tokenSequence, listenFrom, listenUntil, replyTokenInFlight;
     private static String heard;
     private static long dialogueTestToken;
+    private static NativeDialogue.Session dialogueSession;
+    private static int dialogueTurns;
     private LanguageAcquisition() {}
     @FunctionalInterface interface ClipTag { void accept(LanguageLexicon.Purpose purpose,String expression,List<GameVoiceWords.Span> spans); }
 
@@ -80,7 +82,8 @@ public final class LanguageAcquisition {
         }
         dialogueTestToken = listen(p);
         if (dialogueTestToken == 0) return 0;
-        tell(p,"[DIÁLOGO TEXTUAL] Fale normalmente pelo Voice Chat nos próximos 15 segundos. A resposta será exibida no chat.");
+        dialogueSession = new NativeDialogue.Session();
+        tell(p,"[DIÁLOGO TEXTUAL] Fale normalmente pelo Voice Chat. Até três respostas pelo chat; 15 segundos por turno. /wtytalk cancel encerra.");
         return 1;
     }
     private static synchronized int cancelDialogueTest(ServerPlayer p) {
@@ -100,11 +103,19 @@ public final class LanguageAcquisition {
         }
         String reply = takeReply(player,token);
         if (reply != null) {
-            var purpose = LanguageMemory.get(player).lexicon.purposeFor(reply);
-            String answer = NativeDialogue.reply(purpose);
+            var session = dialogueSession;
+            if (session == null) { closeListening(token); return; }
+            var turn = session.respond(reply,LanguageMemory.get(player).lexicon);
+            dialogueTurns++;
             closeListening(token);
-            player.sendSystemMessage(Component.literal("[WTY — TESTE TEXTUAL] " + answer));
-            System.out.println("[WTY TALK] TEXT_REPLY | purpose=" + purpose);
+            player.sendSystemMessage(Component.literal("[WTY — TESTE TEXTUAL] " + turn.text()));
+            System.out.println("[WTY TALK] TEXT_REPLY | purpose=" + turn.input().purpose()
+                    + " | known=" + turn.input().knownWords() + "/" + turn.input().totalWords()
+                    + " | turn=" + session.turns() + " | ended=" + turn.ended());
+            if (!turn.ended()) {
+                dialogueTestToken = listen(player);
+                if (dialogueTestToken != 0) dialogueSession = session;
+            }
         } else if (System.nanoTime() > listenUntil
                 + (replyInFlight(player,token) ? TimeUnit.SECONDS.toNanos(30) : 0)) {
             closeListening(token);
@@ -180,6 +191,10 @@ public final class LanguageAcquisition {
         return 1;
     }
     static synchronized boolean learningEnabled(ServerPlayer p) { return ownerMatches(p) && usable(p); }
+    static synchronized boolean idleForSpeech(ServerPlayer p) {
+        return learningEnabled(p) && !BUSY.get() && !studying && listeningToken == 0
+                && lastAudioOffer != 0 && System.nanoTime() - lastAudioOffer >= TimeUnit.SECONDS.toNanos(12);
+    }
     public static synchronized boolean conversationEnabled(ServerPlayer p) {
         return talkAllowed && ownerMatches(p) && usable(p);
     }
@@ -201,6 +216,7 @@ public final class LanguageAcquisition {
         if (token != 0 && token != listeningToken) return;
         listeningToken = listenFrom = listenUntil = replyTokenInFlight = 0; heard = null;
         dialogueTestToken = 0;
+        dialogueSession = null;
     }
     private static boolean ownerMatches(ServerPlayer p) {
         return p.getUUID().equals(owner) && p.getServer() == world;
@@ -220,6 +236,7 @@ public final class LanguageAcquisition {
                 + " | hipóteses=" + LanguageMemory.get(p).lexicon.studied()
                 + " | significados confirmados=" + LanguageMemory.get(p).lexicon.establishedMeanings()
                 + " | funções confirmadas=" + LanguageMemory.get(p).lexicon.establishedPurposes()
+                + " | turnos de diálogo=" + dialogueTurns
                 + " | estudos=" + studies + " | falhas semânticas=" + studyFailures + " | estudando=" + studying);
         if (show) tell(p,"As palavras exibidas podem aparecer no log local do Minecraft. Não compartilhe esse log se contiver dados pessoais.");
         if (show) entries.stream().sorted(Comparator.comparingInt(LanguageLexicon.Entry::count).reversed()).limit(20)
@@ -484,7 +501,7 @@ public final class LanguageAcquisition {
     static synchronized void clear() {
         if (owner != null) FirstWords.clearLanguageContext();
         epoch++; owner = null; world = null; nextSample = nextStudy = lastAudioOffer = 0;
-        studying = false; studies = studyFailures = consecutiveStudyFailures = 0;
+        studying = false; studies = studyFailures = consecutiveStudyFailures = dialogueTurns = 0;
         talkAllowed = false; closeListening(0);
         recognized = failed = skippedCadence = skippedBusy = attempts = emptyResults = filteredResults = alignedWords = skippedCpu = 0; lastRecognitionMs=0; stopProcess();
     }
