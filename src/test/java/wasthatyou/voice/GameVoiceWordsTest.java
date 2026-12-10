@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class GameVoiceWordsTest {
     @Test void extendedDiagnosticCatalogContainsUniqueValidFixedLines() {
         var catalog=GameVoiceWords.Index.diagnosticCatalog();
-        assertEquals(646,catalog.size());
+        // 646 distinct raw candidates, of which nine fail the existing phrase validator.
+        assertEquals(637,catalog.size());
+        assertFalse(catalog.contains("vem aqui"), "connector-only candidate must remain filtered");
         assertEquals(catalog.size(),new java.util.HashSet<>(catalog).size());
         for(String line:catalog)assertFalse(GameVoiceWords.phrase(line).isEmpty(),line);
         assertTrue(catalog.contains("isso parece diferente"));
