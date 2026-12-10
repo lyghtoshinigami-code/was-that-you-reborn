@@ -45,7 +45,7 @@ public final class LanguageAcquisition {
     private static long listeningToken, tokenSequence, listenFrom, listenUntil, replyTokenInFlight;
     private static String heard;
     private static long dialogueTestToken;
-    private static NativeDialogue.Session dialogueSession;
+    private static VoiceMind.Session dialogueSession;
     private static int dialogueTurns;
     private LanguageAcquisition() {}
     @FunctionalInterface interface ClipTag { void accept(LanguageLexicon.Purpose purpose,String expression,List<GameVoiceWords.Span> spans); }
@@ -66,7 +66,7 @@ public final class LanguageAcquisition {
         }
         dialogueTestToken = listen(p);
         if (dialogueTestToken == 0) return 0;
-        dialogueSession = new NativeDialogue.Session();
+        dialogueSession = new VoiceMind.Session();
         tell(p,"[DIÁLOGO TEXTUAL] Fale normalmente pelo Voice Chat. Até três respostas pelo chat; 15 segundos por turno. /wty cancel encerra.");
         return 1;
     }
