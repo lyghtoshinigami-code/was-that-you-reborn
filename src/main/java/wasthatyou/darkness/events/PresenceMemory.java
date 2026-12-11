@@ -62,6 +62,13 @@ public final class PresenceMemory extends SavedData {
         }
         return Math.min(12,total);
     }
+    private static boolean isGlass(net.minecraft.world.level.block.Block block){
+        var id=BuiltInRegistries.BLOCK.getKey(block);
+        if(!id.getNamespace().equals("minecraft"))return false;
+        String name=id.getPath();
+        return name.equals("glass")||name.equals("tinted_glass")||name.equals("glass_pane")
+            ||name.endsWith("_stained_glass")||name.endsWith("_stained_glass_pane");
+    }
     public void observe(Mob observer,ServerPlayer p,boolean detailed){
         if(!(observer.level() instanceof ServerLevel level)||p.level()!=level||!observer.hasLineOfSight(p))return;
         BlockPos at=p.blockPosition();
@@ -80,7 +87,7 @@ public final class PresenceMemory extends SavedData {
             boolean bed=block instanceof BedBlock;
             boolean entry=block instanceof DoorBlock||block instanceof FenceGateBlock||block instanceof TrapDoorBlock;
             var state=level.getBlockState(q);
-            boolean structure=state.is(net.minecraft.tags.BlockTags.PLANKS)||block instanceof net.minecraft.world.level.block.GlassBlock||block instanceof net.minecraft.world.level.block.IronBarsBlock;
+            boolean structure=state.is(net.minecraft.tags.BlockTags.PLANKS)||isGlass(block)||block instanceof net.minecraft.world.level.block.IronBarsBlock;
             if(!bed&&!entry&&!structure)continue;
             var hit=level.clip(new ClipContext(observer.getEyePosition(),Vec3.atCenterOf(q),ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,observer));
             if(hit.getType()!=HitResult.Type.MISS&&!hit.getBlockPos().equals(q))continue;
