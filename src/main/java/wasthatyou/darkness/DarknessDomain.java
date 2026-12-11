@@ -36,7 +36,7 @@ public final class DarknessDomain {
     public record State(int exposure,int light,int band,int tolerance,int window,int cooldown,
                         boolean repelled,boolean carryUsed) {
         public static State initial(Balance b){return new State(0,15,SAFE,b.closeMax(),0,b.cooldownMin(),false,false);}
-        public boolean partialPresence(){return band>CLOSE-1&&band<SAFE&&window>0;}
+        public boolean partialPresence(){return band>DARK&&band<SAFE&&window>0;}
     }
     public record Transition(State state,boolean repel,boolean fatal){}
 
