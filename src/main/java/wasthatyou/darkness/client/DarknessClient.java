@@ -34,6 +34,7 @@ public final class DarknessClient implements ClientModInitializer {
         loadOptions();
         debugKey=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.was-that-you.darkness_debug",GLFW.GLFW_KEY_F8,"category.was-that-you"));
         ClientPlayNetworking.registerGlobalReceiver(DarknessPayload.TYPE, (payload, context) -> {
+            if(!visualMode.equals("off"))PresenceVisuals.onLightChange(latest,payload,visualMode.equals("reduced"));
             latest=payload;
             active = payload.active();
             exposure = Math.max(0, Math.min(DarknessRules.FATAL_TICKS, payload.exposure()));
@@ -48,14 +49,15 @@ public final class DarknessClient implements ClientModInitializer {
             }
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            active = false; exposure = 0; shownExposure = 0; debugVisible=false;latest=null;
+            active = false; exposure = 0; shownExposure = 0; debugVisible=false;latest=null;PresenceVisuals.reset();
             TerrorFeedback.disconnect();
         });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while(debugKey.consumeClick()){if(client.player!=null&&client.screen==null)debugVisible=!debugVisible;}
-            if (!inActiveWorld()) { shownExposure = 0; TerrorFeedback.disconnect(); return; }
+            if (!inActiveWorld()) { shownExposure = 0; PresenceVisuals.reset(); TerrorFeedback.disconnect(); return; }
             shownExposure += (exposure - shownExposure) * 0.25;
             TerrorFeedback.tick(exposure,terrorSounds);
+            PresenceVisuals.tick(latest,shownExposure,terrorSounds);
         });
         HudRenderCallback.EVENT.register((graphics, deltaTracker) -> {renderWarning(graphics);renderDebug(graphics);});
     }
@@ -118,17 +120,18 @@ public final class DarknessClient implements ClientModInitializer {
     }
 
     private static void renderWarning(GuiGraphics g) {
-        if (!inActiveWorld() || visualMode.equals("off") || shownExposure < 2) return;
-        double severity = AtmosphereRules.warning(shownExposure,visualMode.equals("reduced"));
+        if (!inActiveWorld() || visualMode.equals("off") || Minecraft.getInstance().options.hideGui) return;
+        double severity = PresenceVisuals.current()*(visualMode.equals("reduced")?0.40:1.0);
+        if(severity<0.003)return;
         int w = g.guiWidth(), h = g.guiHeight();
-        int depth = Math.min(w, h) / 5;
+        int depth = (int)(Math.min(w,h)*(0.12+0.19*severity));
         if (depth < 1) return;
         // Non-flashing edge shading; the central world and HUD remain readable.
         for (int i = 0; i < 24; i++) {
             int outer = depth * i / 24, inner = depth * (i + 1) / 24;
             if (inner <= outer) continue;
             double falloff = 1.0 - i / 24.0;
-            int alpha = (int)(190 * severity * falloff * falloff);
+            int alpha = (int)(235 * severity * falloff * falloff);
             int color = alpha << 24;
             g.fill(outer, outer, w - outer, inner, color);
             g.fill(outer, h - inner, w - outer, h - outer, color);
