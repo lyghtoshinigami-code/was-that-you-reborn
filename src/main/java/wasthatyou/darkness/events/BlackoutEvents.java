@@ -62,13 +62,13 @@ public final class BlackoutEvents {
     }
     public static boolean silence(ServerPlayer p){var e=active;return e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&inside(e,p);}
     public static boolean suppresses(ServerPlayer p){var e=active;return e!=null&&inside(e,p);}
-    public static void hear(ServerLevel level,Vec3 source,double radius){
+    public static void hear(ServerLevel level,Vec3 source,double radius,ServerPlayer player){
         // Physical game sounds also work on manually spawned Pursuers.
         // Voice activity still enters here only from the existing opted-in DEAD SILENCE path.
         var search=new net.minecraft.world.phys.AABB(source.x-radius,source.y-radius,source.z-radius,
             source.x+radius,source.y+radius,source.z+radius);
         for(var mob:level.getEntitiesOfClass(ListeningEntity.class,search,m->m.isAlive()&&!m.repelling())){
-            if(EncounterRules.audible(mob.position().distanceTo(source),false,radius))mob.hear(source);
+            if(EncounterRules.audible(mob.position().distanceTo(source),false,radius))mob.hear(source,player);
         }
     }
     private static ListeningEntity spawn(ServerPlayer p,BlackoutRegion region){
@@ -135,7 +135,7 @@ public final class BlackoutEvents {
     private static void end(MinecraftServer s,boolean completed){
         var e=active;if(e==null)return;
         active=null;BlackoutLighting.set(e.level().getLightEngine(),null);
-        if(e.entity()!=null)e.entity().discard();
+        if(e.entity()!=null&&(!completed||!e.entity().repelling()))e.entity().discard();
         EncounterVoiceActivity.eligible(Set.of());
         var payload=new EncounterPayload(0,e.id(),e.region(),0);
         for(ServerPlayer p:s.getPlayerList().getPlayers())
@@ -152,12 +152,12 @@ public final class BlackoutEvents {
             var owner=s.getPlayerList().getPlayer(e.owner());
             if(owner==null||!eligible(owner)||owner.serverLevel()!=e.level()){end(s,false);return;}
             if(time>=e.end()){end(s,true);return;}
-            if(e.entity()!=null&&!e.entity().isAlive()){end(s,false);return;}
+            if(e.entity()!=null&&!e.entity().isAlive()&&!e.entity().repelling()){end(s,false);return;}
             if(e.kind()==EncounterRules.DEAD_SILENCE){
                 var ids=new HashSet<UUID>();
                 for(ServerPlayer p:e.level().players())if(eligible(p)&&inside(e,p)&&EncounterVoiceActivity.allowed(p.getUUID()))ids.add(p.getUUID());
                 EncounterVoiceActivity.eligible(ids);
-                if(time%5==0)for(ServerPlayer p:e.level().players())if(EncounterVoiceActivity.consume(p.getUUID()))hear(e.level(),p.position(),12);
+                if(time%5==0)for(ServerPlayer p:e.level().players())if(EncounterVoiceActivity.consume(p.getUUID()))hear(e.level(),p.position(),12,p);
             }
             if(time%20==0)broadcast(s);
             return;
