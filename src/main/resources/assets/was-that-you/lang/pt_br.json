@@ -6,8 +6,8 @@
   "advancement.was-that-you.reborn.before_nightfall.description": "Não espere escurecer.",
   "advancement.was-that-you.reborn.something_is_wrong": "Something Is Wrong",
   "advancement.was-that-you.reborn.something_is_wrong.description": "Consegue ouvir?",
-  "advancement.was-that-you.reborn.not_yet": "Not Yet",
-  "advancement.was-that-you.reborn.not_yet.description": "Mantenha a chama acesa.",
+  "advancement.was-that-you.reborn.not_yet": "Let There Be Light",
+  "advancement.was-that-you.reborn.not_yet.description": "A luz não machuca apenas seus olhos.",
   "advancement.was-that-you.reborn.too_late": "Too Late",
   "advancement.was-that-you.reborn.too_late.description": "Você deveria ter levado mais.",
   "advancement.was-that-you.reborn.another_morning": "Another Morning",
@@ -25,5 +25,7 @@
   "block.was-that-you.damp_torch_3": "Tocha apagada",
   "block.was-that-you.damp_wall_torch_3": "Tocha apagada",
   "key.was-that-you.voice_permissions": "Permissões do THE VOICE",
-  "category.was-that-you": "Was That You? — Reborn"
+  "category.was-that-you": "Was That You? — Reborn",
+  "advancement.was-that-you.reborn.safe_for_now": "Safe for Now",
+  "advancement.was-that-you.reborn.safe_for_now.description": "Encontre refúgio na luz."
 }

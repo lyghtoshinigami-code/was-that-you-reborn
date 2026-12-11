@@ -27,7 +27,9 @@ final class TerrorFeedback {
     private static int nextCue, previous, beatDelay, foregroundTicks, manifestationTick;
     private static int band=DarknessDomain.SAFE,tolerance=3,safeMin=12,peak,partialDelay,repelDelay;
     private static boolean partial,repelFading;
-    private static SimpleSoundInstance beat, finale, repelled;
+    private static SimpleSoundInstance beat, finale, repelled, intro, introEchoA, introEchoB;
+    private static int introTicks;
+    private static SoundEvent introEvent;
     private static final ArrayDeque<List<SimpleSoundInstance>> scattered = new ArrayDeque<>();
     private static TensionLoop tension, overtone;
     private static final PursuitCadence gait=new PursuitCadence();
@@ -215,6 +217,7 @@ final class TerrorFeedback {
         void update(int exposure,float residual){
             desired=(float)(upper?TerrorCues.overtoneGain(exposure):TerrorCues.tensionGain(exposure))*residual;
             if(foregroundTicks>0 && !upper)desired*=0.40f;
+            if(introTicks>0)desired*=0.20f;
             desiredPitch=upper?1.0f:0.55f+0.12f*(float)TerrorCues.tremor(exposure);
         }
         @Override public void tick(){
@@ -235,6 +238,7 @@ final class TerrorFeedback {
         boolean oldPartial=partial;
         band=nextBand;tolerance=nextTolerance;safeMin=nextSafeMin;partial=nextPartial;
         if(!enabled){
+            stopIntro();
             clearScattered();clearMovement();stop(beat);stopTension();stop(finale);stop(repelled);
             beat=finale=repelled=null;
             schedule=null;previous=peak=nextCue=beatDelay=foregroundTicks=partialDelay=repelDelay=0;
@@ -247,8 +251,10 @@ final class TerrorFeedback {
         }
         if(exposure<=0){
             if(previous>0){
-                stop(beat);beat=null;stopLowTension();
-                if(!repelFading&&overtone!=null)overtone.fadeOut(12);
+                stopIntro();
+                stop(beat);beat=null;
+                if(tension!=null)tension.fadeOut(20);
+                if(!repelFading&&overtone!=null)overtone.fadeOut(30);
                 schedule=null;nextCue=peak=beatDelay=foregroundTicks=0;
             }
             if(!partial){clearScattered();clearMovement();}
@@ -267,11 +273,12 @@ final class TerrorFeedback {
         }
         peak=Math.max(peak,exposure);
         if(band==DarknessDomain.DARK&&exposure>=DarknessRules.FATAL_TICKS){
+            stopIntro();
             clearScattered();clearMovement();stop(beat);stopTension();beat=null;
             if(previous<DarknessRules.FATAL_TICKS){stop(repelled);repelled=null;finale=playFinalImpact();}
         }else if(band==DarknessDomain.DARK&&TerrorCues.finalHush(exposure)){
             clearScattered();clearMovement();stop(beat);stopTension();beat=null;
-        }else if(repelDelay==0&&band==DarknessDomain.DARK&&TerrorCues.presenceAllowed(exposure,manifestationTick)
+        }else if(introTicks==0&&repelDelay==0&&band==DarknessDomain.DARK&&TerrorCues.presenceAllowed(exposure,manifestationTick)
                     &&nextCue<schedule.size()&&exposure>=schedule.get(nextCue).tick()){
             while(nextCue+1<schedule.size()&&schedule.get(nextCue+1).tick()<=exposure)nextCue++;
             playScattered(schedule.get(nextCue++),exposure);
@@ -281,13 +288,15 @@ final class TerrorFeedback {
 
     static void tick(int exposure,boolean enabled){
         if(!enabled)return;
+        if(band==DarknessDomain.SAFE&&introTicks>0)stopIntro();
+        tickIntro();
         if(foregroundTicks>0)foregroundTicks--;
         if(repelDelay>0)repelDelay--;
         if(repelFading&&repelDelay==0&&band!=DarknessDomain.SAFE&&exposure>0){
             stopTension();repelFading=false;
         }
         int light=localLight();
-        if(repelDelay>0||light>=safeMin||band==DarknessDomain.SAFE){
+        if(introTicks>0||repelDelay>0||light>=safeMin||band==DarknessDomain.SAFE){
             clearMovement();clearScattered();
         }else if(band==DarknessDomain.DARK&&light==0){
             if(exposure>0&&exposure<DarknessRules.FATAL_TICKS)tickMovement(exposure,true);
@@ -314,7 +323,7 @@ final class TerrorFeedback {
             Minecraft.getInstance().getSoundManager().play(overtone);
         }
         if(overtone!=null)overtone.update(audioExposure,residual);
-        if(TerrorCues.heartbeat(audioExposure)&&--beatDelay<=0){
+        if(introTicks==0&&TerrorCues.heartbeat(audioExposure)&&--beatDelay<=0){
             stop(beat);
             float pressure=(float)TerrorCues.tremor(audioExposure);
             beat=play(SoundEvents.WARDEN_HEARTBEAT,0.88f+pressure*0.27f,
@@ -331,6 +340,7 @@ final class TerrorFeedback {
         return play(SoundEvents.WARDEN_SONIC_BOOM,0.80f,0.72f);
     }
     static void lightRepelled(){
+        stopIntro();
         repelFading=true;repelDelay=TerrorCues.REPEL_FADE_TICKS;
         clearScattered();clearMovement();stop(beat);beat=null;stopLowTension();
         if(overtone!=null)overtone.fadeOut(TerrorCues.REPEL_FADE_TICKS);
@@ -342,6 +352,25 @@ final class TerrorFeedback {
             return;
         }
         repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns,"darkness.repel")),1.0f,0.96f);
+    }
+    static void introduce(){
+        stopIntro();clearScattered();clearMovement();stop(beat);beat=null;
+        String ns=customNamespace();
+        if(ns==null)return;
+        introEvent=SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.introduction"));
+        introTicks=68;
+        intro=play(introEvent,0.69f,0.70f);
+    }
+    private static void tickIntro(){
+        if(introTicks<=0)return;
+        introTicks--;
+        if(introTicks==60)introEchoA=play(introEvent,0.66f,0.12f);
+        if(introTicks==52)introEchoB=play(introEvent,0.63f,0.055f);
+        if(introTicks==0)stopIntro();
+    }
+    private static void stopIntro(){
+        stop(intro);stop(introEchoA);stop(introEchoB);
+        intro=introEchoA=introEchoB=null;introEvent=null;introTicks=0;
     }
     static void disconnect(){
         accept(0,false,DarknessDomain.SAFE,3,12,false);
