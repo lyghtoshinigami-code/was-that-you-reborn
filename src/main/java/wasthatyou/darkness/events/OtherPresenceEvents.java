@@ -42,7 +42,15 @@ public final class OtherPresenceEvents {
         if(candidates.isEmpty())return;
         int count=day>=3?3:1;
         int index=PresenceRules.nextIndex(last,l.random.nextInt(count),count);
-        spawn(candidates.get(l.random.nextInt(candidates.size())),PresenceRules.Mode.values()[index],false);
+        var mode=PresenceRules.Mode.values()[index];
+        // Prefer previously observed areas occasionally, without exposing hidden player data to the mob.
+        ServerPlayer selected=candidates.get(l.random.nextInt(candidates.size()));
+        if(day>=4&&mode==PresenceRules.Mode.WATCHER&&l.random.nextBoolean()){
+            var memory=PresenceMemory.get(l);
+            for(var p:candidates)if(memory.familiarity(l,p.getUUID(),p.blockPosition())>
+                    memory.familiarity(l,selected.getUUID(),selected.blockPosition()))selected=p;
+        }
+        spawn(selected,mode,false);
     }
     static boolean validGround(ServerLevel l,BlockPos q){return l.hasChunkAt(q)&&l.hasChunkAt(q.below())&&l.hasChunkAt(q.above())&&l.getBlockState(q.below()).isSolidRender(l,q.below())&&l.getBlockState(q).getCollisionShape(l,q).isEmpty()&&l.getBlockState(q.above()).getCollisionShape(l,q.above()).isEmpty();}
     private static boolean ray(ServerLevel l,Vec3 from,Vec3 to,Entity context){return l.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,context)).getType()==HitResult.Type.MISS;}

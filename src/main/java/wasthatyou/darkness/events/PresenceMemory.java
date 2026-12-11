@@ -53,6 +53,15 @@ public final class PresenceMemory extends SavedData {
     }
     public int size(){return evidence.size();}
     public java.util.List<Evidence> snapshot(){return java.util.List.copyOf(evidence.values());}
+    /** Historical familiarity only; never supplies a current position or hidden route. */
+    public int familiarity(ServerLevel level,UUID player,BlockPos near){
+        int total=0;String dim=level.dimension().location().toString();
+        for(var e:evidence.values()){
+            if(!e.kind().equals("visited_site")||!e.player().equals(player.toString())||!e.dimension().equals(dim))continue;
+            if(BlockPos.of(e.pos()).distManhattan(near)<=16)total+=Math.min(4,e.count());
+        }
+        return Math.min(12,total);
+    }
     public void observe(Mob observer,ServerPlayer p,boolean detailed){
         if(!(observer.level() instanceof ServerLevel level)||p.level()!=level||!observer.hasLineOfSight(p))return;
         BlockPos at=p.blockPosition();
