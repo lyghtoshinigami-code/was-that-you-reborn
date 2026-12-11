@@ -33,7 +33,8 @@ public final class DarknessClient implements ClientModInitializer {
 
     @Override public void onInitializeClient() {
         loadOptions();
-        System.out.println("[WTY DARKNESS] REFINEMENT-1 enabled | visualMode="+visualMode);
+        EncounterClient.initialize();
+        System.out.println("[WTY DARKNESS] ENCOUNTERS-1 enabled | visualMode="+visualMode);
         debugKey=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.was-that-you.darkness_debug",GLFW.GLFW_KEY_F8,"category.was-that-you"));
         ClientPlayNetworking.registerGlobalReceiver(DarknessPayload.TYPE, (payload, context) -> {
             if(!visualMode.equals("off"))PresenceVisuals.onLightChange(latest,payload,visualMode.equals("reduced"));
@@ -117,8 +118,9 @@ public final class DarknessClient implements ClientModInitializer {
 
     public static double visualExposure() { return inActiveWorld() ? shownExposure : 0; }
 
+    public static boolean terrorSoundsEnabled(){return terrorSounds;}
     public static float worldSoundGain() {
-        return terrorSounds && inActiveWorld() ? Math.min((float)TerrorCues.worldGain(shownExposure),TerrorFeedback.roarBackgroundGain()) : 1;
+        return terrorSounds && inActiveWorld() ? Math.min(EncounterClient.silence()?0.30f:1.0f,Math.min((float)TerrorCues.worldGain(shownExposure),TerrorFeedback.roarBackgroundGain())) : 1;
     }
     public static float challengeSoundGain(){
         return terrorSounds&&inActiveWorld()?TerrorFeedback.challengeGain():1.0f;

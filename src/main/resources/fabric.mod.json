@@ -18,7 +18,8 @@
       "wasthatyou.darkness.DarknessInitializer"
     ],
     "voicechat": [
-      "wasthatyou.voice.WTYVoicePlugin"
+      "wasthatyou.voice.WTYVoicePlugin",
+      "wasthatyou.darkness.events.EncounterVoiceActivity"
     ],
     "client": [
       "wasthatyou.darkness.client.DarknessClient",
@@ -31,7 +32,8 @@
     "minecraft": "~1.21.1",
     "java": ">=21",
     "fabric-api": "*",
-    "voicechat": "*"
+    "voicechat": "*",
+    "geckolib": ">=4.9.2 <5"
   },
   "mixins": [
     {

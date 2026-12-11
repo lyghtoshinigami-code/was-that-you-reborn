@@ -7,7 +7,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
 
 /** Per-player, per-world persistent introduction; native advancement IDs never change. */
-final class DarknessMilestones extends SavedData {
+public final class DarknessMilestones extends SavedData {
     private boolean introduced;
     private DarknessMilestones(){}
     private static DarknessMilestones load(CompoundTag tag,HolderLookup.Provider provider){
@@ -24,7 +24,10 @@ final class DarknessMilestones extends SavedData {
     private static net.minecraft.advancements.AdvancementHolder advancement(ServerPlayer p,String name){
         return p.getServer().getAdvancements().get(ResourceLocation.fromNamespaceAndPath("was-that-you","reborn/"+name));
     }
-    static void award(ServerPlayer p,String name){
+    public static boolean earned(ServerPlayer p,String name){
+        var a=advancement(p,name);return a!=null&&p.getAdvancements().getOrStartProgress(a).isDone();
+    }
+    public static void award(ServerPlayer p,String name){
         var a=advancement(p,name);
         if(a!=null)p.getAdvancements().award(a,"event");
     }

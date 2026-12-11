@@ -13,6 +13,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
+import wasthatyou.darkness.events.BlackoutEvents;
 
 /** Server-authoritative exposure. No dependency on the speech runtime. */
 public final class DarknessRuntime {
@@ -21,17 +22,18 @@ public final class DarknessRuntime {
     private static int tick;
     private static DarknessDomain.Balance balance=DarknessDomain.DEFAULT;
     private static final java.util.Random RANDOM=new java.util.Random();
-    private static final String VERSION="REFINEMENT-1";
+    private static final String VERSION="ENCOUNTERS-1";
     private static State initial(){return new State(DarknessDomain.State.initial(balance),false);}
     private DarknessRuntime() {}
     static int placementThreshold(ServerPlayer p){
         var state=states.get(p);
-        return state!=null&&state.active()&&p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&
+        return !BlackoutEvents.suppresses(p)&&state!=null&&state.active()&&p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&
             state.domain().band()!=DarknessDomain.SAFE&&!state.domain().resolved()&&
             DarknessRules.lateExposure(state.domain().exposure())?balance.safeMin():0;
     }
 
     public static void initialize() {
+        BlackoutEvents.initialize();
         PayloadTypeRegistry.playS2C().register(DarknessIntroPayload.TYPE,DarknessIntroPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DarknessPayload.TYPE, DarknessPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(LightRepelledPayload.TYPE, LightRepelledPayload.CODEC);
@@ -41,8 +43,7 @@ public final class DarknessRuntime {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> { states.clear();LightPlacement.clear(); tick = 0; });
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) ->
             dispatcher.register(Commands.literal("wtydark")
-                .requires(source -> source.hasPermission(2))
-                .then(Commands.literal("status").executes(ctx -> {
+                .then(Commands.literal("status").requires(source -> source.hasPermission(2)).executes(ctx -> {
                     ServerPlayer p = ctx.getSource().getPlayerOrException();
                     State state = states.getOrDefault(p, initial());
                     var d=state.domain();
@@ -74,13 +75,21 @@ public final class DarknessRuntime {
             int block=0,solar=0;
             if(eligible){
                 block=Math.max(level.getBrightness(LightLayer.BLOCK,feet),level.getBrightness(LightLayer.BLOCK,eyes));
+                if(BlackoutEvents.suppresses(p))block=0;
                 int sky=Math.max(level.getBrightness(LightLayer.SKY,feet),level.getBrightness(LightLayer.SKY,eyes));
                 solar=DarknessRules.effectiveSky(sky,level.getDayTime());
             }
             State old=states.getOrDefault(p,initial());
             var previous=old.domain();
+            if(eligible&&BlackoutEvents.silence(p)){
+                // Keep the residual state untouched; suppress conventional client pursuit and timer.
+                LightPlacement.clear(p);
+                if(ServerPlayNetworking.canSend(p,DarknessPayload.TYPE))
+                    ServerPlayNetworking.send(p,new DarknessPayload(true,0,0,DarknessDomain.SAFE,previous.tolerance(),balance.safeMin(),false));
+                continue;
+            }
             if(!eligible)LightPlacement.clear(p);
-            boolean ownPlacement=eligible&&LightPlacement.qualifies(p,balance.safeMin(),block,solar);
+            boolean ownPlacement=eligible&&!BlackoutEvents.suppresses(p)&&LightPlacement.qualifies(p,balance.safeMin(),block,solar);
             var transition=DarknessDomain.step(previous,eligible,block,solar,
                     server.overworld().getGameTime(),balance,RANDOM,ownPlacement);
             var next=transition.state();

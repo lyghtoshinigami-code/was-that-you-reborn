@@ -3,7 +3,10 @@
   "package": "wasthatyou.darkness.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "LightPlacementMixin"
+    "LightPlacementMixin",
+    "BlackoutLightQueryMixin",
+    "BlackoutRawLightMixin",
+    "EncounterSoundEventMixin"
   ],
   "injectors": {
     "defaultRequire": 1

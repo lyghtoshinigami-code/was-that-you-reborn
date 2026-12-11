@@ -79,6 +79,9 @@ dependencies {
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
 
+	// Pursuer V5.1: pinned GeckoLib 4.9.2, Fabric 1.21.1
+	modImplementation "maven.modrinth:8BmcQJ2H:dnJdtm0u"
+
 	// Simple Voice Chat API
 	implementation "de.maxhenkel.voicechat:voicechat-api:2.6.0"
 
@@ -135,3 +138,13 @@ tasks.named('test', Test) {
 
 // Automatically select the verified local darkness pack for development launches.
 apply from: 'gradle/wty-darkness-audio.gradle'
+
+ // Do not silently launch with missing Pursuer assets.
+ tasks.register('verifyPursuerAssets') {
+     doLast {
+         def required = ['geo/entity/pursuer.geo.json','animations/entity/pursuer.animation.json','textures/entity/pursuer.png']
+         def absent = required.findAll { !file("src/main/resources/assets/was-that-you/" + it).isFile() }
+         if (!absent.isEmpty()) throw new GradleException("Pursuer V5.1 assets missing: " + absent + ". Extract REBORN_Pursuer_V5.1_Assets.zip into the project root.")
+     }
+ }
+ tasks.named('processResources') { dependsOn('verifyPursuerAssets') }

@@ -9,7 +9,9 @@
     "TerrorSoundMixin",
     "TerrorCameraMixin",
     "TerrorHandsMixin",
-    "TerrorPlayerMixin"
+    "TerrorPlayerMixin",
+    "BlackoutRenderLightMixin",
+    "LambDynamicLightMaskMixin"
   ],
   "injectors": {
     "defaultRequire": 1

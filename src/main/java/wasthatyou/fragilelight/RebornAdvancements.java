@@ -9,6 +9,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 
 public final class RebornAdvancements {
     private record Night(long time,boolean seen,boolean slept){}
@@ -16,7 +17,24 @@ public final class RebornAdvancements {
     private RebornAdvancements(){}
     static void initialize(){
         ServerTickEvents.END_SERVER_TICK.register(RebornAdvancements::tick);
+        ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->{
+            // Native award is idempotent; never revoke or reannounce completed progress.
+            award(handler.player,"root");
+        });
+        ServerLifecycleEvents.SERVER_STARTED.register(RebornAdvancements::checkRegistry);
+        ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server,manager,success)->{
+            if(success)checkRegistry(server);
+        });
         ServerLifecycleEvents.SERVER_STOPPED.register(s->nights.clear());
+    }
+    private static void checkRegistry(MinecraftServer server){
+        String[] ids={"root","before_nightfall","something_is_wrong","not_yet","safe_for_now","too_late","another_morning","under_the_weather","a_little_warmer","powerless","not_a_sound"};
+        int loaded=0;
+        for(String id:ids){
+            if(server.getAdvancements().get(FragileBlocks.id("reborn/"+id))!=null)loaded++;
+            else System.err.println("[WTY ADVANCEMENTS] Missing reborn/"+id+" (check data pack loading errors)");
+        }
+        System.out.println("[WTY ADVANCEMENTS] "+loaded+"/"+ids.length+" native advancements loaded");
     }
     public static void award(ServerPlayer p,String name){
         var advancement=p.serverLevel().getServer().getAdvancements().get(FragileBlocks.id("reborn/"+name));
