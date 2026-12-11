@@ -25,5 +25,6 @@
   "block.was-that-you.damp_torch_3": "Extinguished Torch",
   "block.was-that-you.damp_wall_torch_3": "Extinguished Torch",
   "key.was-that-you.voice_permissions": "THE VOICE permissions",
-  "category.was-that-you": "Was That You? — Reborn"
+  "category.was-that-you": "Was That You? — Reborn",
+  "key.was-that-you.darkness_debug": "DARKNESS debug overlay"
 }

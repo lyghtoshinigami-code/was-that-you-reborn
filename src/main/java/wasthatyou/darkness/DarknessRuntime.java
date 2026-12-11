@@ -9,7 +9,6 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
@@ -40,7 +39,7 @@ public final class DarknessRuntime {
                     ServerPlayer p = ctx.getSource().getPlayerOrException();
                     State state = states.getOrDefault(p, initial());
                     var d=state.domain();
-                    ctx.getSource().sendSuccess(() -> Component.literal("[WTY DARKNESS "+VERSION+"] active=" +
+                    System.out.println("[WTY DARKNESS "+VERSION+"] active=" +
                         state.active + " exposure=" + d.exposure() + "/" + DarknessRules.FATAL_TICKS +
                         " light="+d.light()+" band="+switch(d.band()){
                             case DarknessDomain.DARK -> "DARK"; case DarknessDomain.CLOSE -> "CLOSE";
@@ -48,7 +47,7 @@ public final class DarknessRuntime {
                             default -> "SAFE";
                         }+" tolerance="+d.tolerance()+
                         " presence="+d.partialPresence()+" cooldown="+d.cooldown()+
-                        " stage=" + DarknessRules.stage(d.exposure())), false);
+                        " stage=" + DarknessRules.stage(d.exposure()));
                     return 1;
                 }))));
     }
@@ -96,7 +95,7 @@ public final class DarknessRuntime {
             }
             if(transition.fatal()){
                 states.put(p,initial());
-                p.sendSystemMessage(Component.translatable("message.was-that-you.dark_terror"));
+                System.out.println("[WTY DARKNESS] Fatal exposure for "+p.getUUID());
                 p.kill();
                 if(!p.isAlive())wasthatyou.fragilelight.RebornAdvancements.award(p,"too_late");
             }
