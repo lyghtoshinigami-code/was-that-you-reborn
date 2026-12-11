@@ -21,8 +21,10 @@ class DarknessRulesTest {
         assertEquals(1,DarknessRules.nextExposure(0,true,true));
         assertEquals(800,DarknessRules.nextExposure(800,true,true));
     }
-    @Test void lightRepulsionOnlyDuringFinalFiveSeconds() {
-        assertFalse(DarknessRules.lightRepelled(699,true,14));
+    @Test void lightRepulsionOnlyDuringFinalTenSeconds() {
+        assertFalse(DarknessRules.lightRepelled(599,true,14));
+        assertTrue(DarknessRules.lightRepelled(600,true,14));
+        assertTrue(DarknessRules.lightRepelled(699,true,14));
         assertTrue(DarknessRules.lightRepelled(700,true,14));
         assertTrue(DarknessRules.lightRepelled(799,true,1));
         assertFalse(DarknessRules.lightRepelled(800,true,14));

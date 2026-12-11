@@ -3,6 +3,7 @@ package wasthatyou.darkness;
 /** Pure deterministic rules, shared by server and client. No Minecraft state. */
 public final class DarknessRules {
     public static final int FATAL_TICKS = 40 * 20;
+    public static final int REPEL_START_TICKS = FATAL_TICKS - 10 * 20;
     private DarknessRules() {}
 
     public static double daylight(long dayTime) {
@@ -31,7 +32,7 @@ public final class DarknessRules {
 
     /** Only a real emitted light source may trigger the late repulsion cue. */
     public static boolean lightRepelled(int previous, boolean eligible, int blockLight) {
-        return eligible && blockLight > 0 && previous >= FATAL_TICKS - 5 * 20
+        return eligible && blockLight > 0 && previous >= REPEL_START_TICKS
                 && previous < FATAL_TICKS;
     }
 
