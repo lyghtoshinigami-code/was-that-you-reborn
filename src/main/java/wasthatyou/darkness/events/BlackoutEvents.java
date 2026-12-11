@@ -30,6 +30,16 @@ public final class BlackoutEvents {
     public static void initialize(){
         EncounterEntities.initialize();
         PayloadTypeRegistry.playS2C().register(EncounterPayload.TYPE,EncounterPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(HearingConsentPayload.Request.TYPE,HearingConsentPayload.Request.CODEC);
+        PayloadTypeRegistry.playS2C().register(HearingConsentPayload.State.TYPE,HearingConsentPayload.State.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(HearingConsentPayload.Request.TYPE,(packet,ctx)->ctx.server().execute(()->{
+            var p=ctx.player();if(p.hasDisconnected())return;
+            if(packet.action()==1)EncounterVoiceActivity.allow(p.getUUID(),true);
+            else if(packet.action()==2)EncounterVoiceActivity.allow(p.getUUID(),false);
+            else if(packet.action()!=0)return;
+            if(ServerPlayNetworking.canSend(p,HearingConsentPayload.State.TYPE))
+                ServerPlayNetworking.send(p,new HearingConsentPayload.State(EncounterVoiceActivity.allowed(p.getUUID())));
+        }));
         ServerLifecycleEvents.SERVER_STARTED.register(s->{active=null;sequence=0;nextEligible=s.overworld().getGameTime()+EncounterRules.INITIAL_DELAY;EncounterVoiceActivity.clear();});
         ServerLifecycleEvents.SERVER_STOPPING.register(s->{end(s,false);EncounterVoiceActivity.clear();});
         ServerPlayConnectionEvents.DISCONNECT.register((handler,s)->{
@@ -40,9 +50,7 @@ public final class BlackoutEvents {
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("wtydark")
             .then(Commands.literal("blackout").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.BLACKOUT,true)?1:0))
             .then(Commands.literal("dead_silence").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.DEAD_SILENCE,true)?1:0))
-            .then(Commands.literal("stop").requires(s->s.hasPermission(2)).executes(c->{end(c.getSource().getServer(),false);return 1;}))
-            .then(Commands.literal("hearing").then(Commands.literal("allow").executes(c->{EncounterVoiceActivity.allow(c.getSource().getPlayerOrException().getUUID(),true);return 1;}))
-                .then(Commands.literal("deny").executes(c->{EncounterVoiceActivity.allow(c.getSource().getPlayerOrException().getUUID(),false);return 1;})))));
+            .then(Commands.literal("stop").requires(s->s.hasPermission(2)).executes(c->{end(c.getSource().getServer(),false);return 1;}))));
     }
     private static boolean eligible(ServerPlayer p){
         return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!p.isSleeping()&&p.serverLevel().dimension().equals(Level.OVERWORLD);
@@ -78,7 +86,7 @@ public final class BlackoutEvents {
         return null;
     }
     private static boolean start(ServerPlayer p,int kind,boolean forced){
-        if(active!=null||!eligible(p)){System.out.println("[WTY ENCOUNTER] start refused: active or ineligible");return false;}
+        if(active!=null||!eligible(p)||!ServerPlayNetworking.canSend(p,EncounterPayload.TYPE)){System.out.println("[WTY ENCOUNTER] start refused: active or ineligible");return false;}
         var l=p.serverLevel();var pos=p.blockPosition();
         var region=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),EncounterRules.RADIUS,EncounterRules.HALF_HEIGHT);
         ListeningEntity mob=kind==EncounterRules.DEAD_SILENCE?spawn(p,region):null;
@@ -130,7 +138,7 @@ public final class BlackoutEvents {
         if(time<nextEligible||time%100!=0)return;
         nextEligible=time+100;
         for(ServerPlayer p:s.getPlayerList().getPlayers()){
-            if(!eligible(p))continue;
+            if(!eligible(p)||!ServerPlayNetworking.canSend(p,EncounterPayload.TYPE))continue;
             var l=p.serverLevel();var pos=p.blockPosition();
             if(l.canSeeSky(pos)||l.getBrightness(LightLayer.BLOCK,pos)<4||DarknessRules.effectiveSky(l.getBrightness(LightLayer.SKY,pos),l.getDayTime())>=4)continue;
             boolean heard=DarknessMilestones.earned(p,"something_is_wrong"),powerless=DarknessMilestones.earned(p,"powerless");

@@ -33,5 +33,13 @@
   "advancement.was-that-you.reborn.powerless.description": "Light will not always be there.",
   "advancement.was-that-you.reborn.not_a_sound": "Not a Sound",
   "advancement.was-that-you.reborn.not_a_sound.description": "Not everything needs to see.",
-  "entity.was-that-you.listener": "He Wanted to Be"
+  "entity.was-that-you.listener": "He Wanted to Be",
+  "key.was-that-you.hearing_permissions": "DEAD SILENCE activity permission",
+  "screen.was-that-you.hearing.title": "DEAD SILENCE",
+  "screen.was-that-you.hearing.description": "Allow detection of your own Simple Voice Chat activity only during this event. No audio content, recording, recognition or playback. Group conversations are excluded. Permission expires when you leave the world.",
+  "screen.was-that-you.hearing.allow": "Allow activity this session",
+  "screen.was-that-you.hearing.deny": "Deny / revoke",
+  "screen.was-that-you.hearing.pending": "Checking server…",
+  "screen.was-that-you.hearing.enabled": "Allowed this session",
+  "screen.was-that-you.hearing.disabled": "Disabled"
 }

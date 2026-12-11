@@ -75,6 +75,7 @@ public final class DarknessRuntime {
             int block=0,solar=0;
             if(eligible){
                 block=Math.max(level.getBrightness(LightLayer.BLOCK,feet),level.getBrightness(LightLayer.BLOCK,eyes));
+                if(BlackoutEvents.suppresses(p))block=0;
                 int sky=Math.max(level.getBrightness(LightLayer.SKY,feet),level.getBrightness(LightLayer.SKY,eyes));
                 solar=DarknessRules.effectiveSky(sky,level.getDayTime());
             }

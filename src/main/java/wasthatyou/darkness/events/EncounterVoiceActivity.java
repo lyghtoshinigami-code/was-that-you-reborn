@@ -7,6 +7,7 @@ import de.maxhenkel.voicechat.api.VoicechatPlugin;
 import de.maxhenkel.voicechat.api.events.EventRegistration;
 import de.maxhenkel.voicechat.api.events.MicrophonePacketEvent;
 import de.maxhenkel.voicechat.api.events.PlayerDisconnectedEvent;
+import de.maxhenkel.voicechat.api.events.PlayerStateChangedEvent;
 import de.maxhenkel.voicechat.api.events.VoicechatServerStoppedEvent;
 
 /** Separate session-only, opt-in activity signal. Never reads packet audio or uses THE VOICE. */
@@ -18,15 +19,17 @@ public final class EncounterVoiceActivity implements VoicechatPlugin{
             var c=event.getSenderConnection();
             if(c==null||c.isDisabled()||c.isInGroup())return;
             UUID id=c.getPlayer().getUuid();
-            if(allowed.contains(id)&&eligible.contains(id))activity.add(id);
+            signal(id);
         });
         registration.registerEvent(PlayerDisconnectedEvent.class,event->forget(event.getPlayerUuid()));
+        registration.registerEvent(PlayerStateChangedEvent.class,event->{if(event.isDisabled()||event.isDisconnected())forget(event.getPlayerUuid());});
         registration.registerEvent(VoicechatServerStoppedEvent.class,event->clear());
     }
-    static void allow(UUID id,boolean value){if(value)allowed.add(id);else forget(id);}
-    static boolean allowed(UUID id){return allowed.contains(id);}
-    static void eligible(Set<UUID> ids){eligible.retainAll(ids);eligible.addAll(ids);activity.retainAll(ids);}
-    static boolean consume(UUID id){return allowed.contains(id)&&eligible.contains(id)&&activity.remove(id);}
-    static void forget(UUID id){allowed.remove(id);eligible.remove(id);activity.remove(id);}
-    static void clear(){allowed.clear();eligible.clear();activity.clear();}
+    private static synchronized void signal(UUID id){if(allowed.contains(id)&&eligible.contains(id))activity.add(id);}
+    static synchronized void allow(UUID id,boolean value){if(value)allowed.add(id);else forget(id);}
+    static synchronized boolean allowed(UUID id){return allowed.contains(id);}
+    static synchronized void eligible(Set<UUID> ids){eligible.retainAll(ids);eligible.addAll(ids);activity.retainAll(ids);}
+    static synchronized boolean consume(UUID id){return allowed.contains(id)&&eligible.contains(id)&&activity.remove(id);}
+    static synchronized void forget(UUID id){allowed.remove(id);eligible.remove(id);activity.remove(id);}
+    static synchronized void clear(){allowed.clear();eligible.clear();activity.clear();}
 }
