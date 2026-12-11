@@ -37,6 +37,10 @@ final class VoiceRoles {
     static final List<String> CONFRONTATION_LINES=List.of(
             "Eu sou real.","Eu sou melhor que você.","Eu voltei.","Esse lugar é meu.",
             "Você não devia estar aqui.","Eu fiz igual.","Esse é meu lugar.");
+    /** Multiplayer: what the entity may say with an offline participant's own words. Edit freely. */
+    static final List<String> IMPOSTOR_LINES=List.of(
+            "sou eu","eu voltei","oi voltei","vem aqui","cadê você","me ajuda","abre a porta",
+            "eu sou real","esse lugar é meu","você não devia estar aqui","eu lembro desse lugar");
     // The existing recorded-fragment catalog is a manual acoustic test,
     // not a narrative phrase catalog. No automatic delivery of player fragments.
     static boolean casualCopyAllowed(){return false;}

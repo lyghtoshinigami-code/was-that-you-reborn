@@ -803,7 +803,7 @@ public final class VoiceEcho {
     static short[] preparePlayback(short[] stored) {
         return preparePlayback(stored,true);
     }
-    private static short[] preparePlayback(short[] stored,boolean addEcho) {
+    static short[] preparePlayback(short[] stored,boolean addEcho) {
         short[] expanded=expand(stored);
         short[] pcm=addEcho ? effect(expanded)
                 : Arrays.copyOf(expanded,((expanded.length+959)/960)*960);

@@ -21,6 +21,13 @@ final class WordBank {
     boolean enabled() { return Files.isDirectory(dir); }
     void enable() throws IOException { Files.createDirectories(dir); }
 
+    /** Multiplayer consent is separate from solo saving: others may hear these words. */
+    boolean coopMember() { return Files.isRegularFile(dir.resolve("coop.ok")); }
+    void coopJoin() throws IOException {
+        enable();
+        Files.write(dir.resolve("coop.ok"), new byte[0]);
+    }
+
     void erase() throws IOException {
         if (!enabled()) return;
         for (Path file : files()) Files.delete(file);

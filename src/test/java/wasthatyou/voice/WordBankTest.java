@@ -24,6 +24,15 @@ class WordBankTest {
         var index=later.indexFor(GameVoiceWords.phrase("Esse é meu lugar."));
         assertNotNull(index.composeDetailed("Esse é meu lugar.",0));
     }
+    @Test void multiplayerConsentIsSeparateAndErasedWithTheWords() throws IOException {
+        var bank=new WordBank(Files.createTempDirectory("wty").resolve("player"));
+        bank.enable();
+        assertFalse(bank.coopMember());
+        bank.coopJoin();
+        assertTrue(bank.coopMember());
+        bank.erase();
+        assertFalse(bank.coopMember());
+    }
     @Test void anySentenceOfSavedWordsCanBeSaid() throws IOException {
         var dir=Files.createTempDirectory("wty").resolve("player");
         var bank=new WordBank(dir);
