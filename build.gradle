@@ -140,10 +140,12 @@ tasks.named('test', Test) {
 apply from: 'gradle/wty-darkness-audio.gradle'
 
  // Do not silently launch with missing Pursuer assets.
+ def pursuerAssetFiles = ['geo/entity/pursuer.geo.json','animations/entity/pursuer.animation.json','textures/entity/pursuer.png'].collect {
+     layout.projectDirectory.file("src/main/resources/assets/was-that-you/" + it).asFile
+ }
  tasks.register('verifyPursuerAssets') {
      doLast {
-         def required = ['geo/entity/pursuer.geo.json','animations/entity/pursuer.animation.json','textures/entity/pursuer.png']
-         def absent = required.findAll { !file("src/main/resources/assets/was-that-you/" + it).isFile() }
+         def absent = pursuerAssetFiles.findAll { !it.isFile() }
          if (!absent.isEmpty()) throw new GradleException("Pursuer V5.1 assets missing: " + absent + ". Extract REBORN_Pursuer_V5.1_Assets.zip into the project root.")
      }
  }
