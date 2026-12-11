@@ -41,8 +41,9 @@ public final class EncounterClient {
             }else current=payload;
             timeout=45;
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((h,mc)->{clear();announcedId=-1;});
+        ClientPlayConnectionEvents.DISCONNECT.register((h,mc)->{clear();PursuerAudio.reset();announcedId=-1;});
         ClientTickEvents.END_CLIENT_TICK.register(mc->{
+            PursuerAudio.tick(mc);
             while(permission.consumeClick())if(mc.player!=null&&mc.screen==null&&ClientPlayNetworking.canSend(HearingConsentPayload.Request.TYPE)){
                 mc.setScreen(new HearingConsentScreen());ClientPlayNetworking.send(new HearingConsentPayload.Request(0));
             }

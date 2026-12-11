@@ -340,7 +340,7 @@ final class TerrorFeedback {
         }
         return play(SoundEvents.WARDEN_SONIC_BOOM,0.80f,0.72f);
     }
-    static void lightRepelled(){
+    static void lightRepelled(net.minecraft.world.phys.Vec3 origin){
         stopIntro();
         repelFading=true;repelDelay=TerrorCues.REPEL_FADE_TICKS;
         clearScattered();clearMovement();stop(beat);beat=null;stopLowTension();
@@ -352,7 +352,13 @@ final class TerrorFeedback {
             System.err.println("[WTY DARKNESS] V4 repulsion missing; no vanilla substitute");
             return;
         }
-        repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns,"darkness.repel")),1.0f,0.98f);
+        var event=ResourceLocation.fromNamespaceAndPath(ns,"darkness.repel");
+        if(origin==null)repelled=play(SoundEvent.createVariableRangeEvent(event),1.0f,0.98f);
+        else {
+            repelled=new SimpleSoundInstance(event,SoundSource.MASTER,0.98f,1.0f,RandomSource.create(),false,0,
+                    SoundInstance.Attenuation.NONE,origin.x,origin.y,origin.z,false);
+            Minecraft.getInstance().getSoundManager().play(repelled);
+        }
     }
     static void introduce(){
         stopIntro();clearScattered();clearMovement();stop(beat);beat=null;

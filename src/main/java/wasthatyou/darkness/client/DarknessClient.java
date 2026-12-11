@@ -51,7 +51,7 @@ public final class DarknessClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(LightRepelledPayload.TYPE, (payload, context) -> {
             if (terrorSounds && inActiveWorld()
                     && DarknessRules.lateExposure(payload.previousExposure())) {
-                TerrorFeedback.lightRepelled();
+                TerrorFeedback.lightRepelled(payload.origin());
             }
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
