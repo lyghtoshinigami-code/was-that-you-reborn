@@ -10,7 +10,7 @@
     "description": {
       "translate": "advancement.was-that-you.reborn.a_little_warmer.description"
     },
-    "frame": "task",
+    "frame": "goal",
     "show_toast": true,
     "announce_to_chat": false,
     "hidden": true

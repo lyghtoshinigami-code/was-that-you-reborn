@@ -4,6 +4,8 @@ import java.util.Random;
 import java.util.ArrayDeque;
 import java.util.List;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.LightLayer;
 import wasthatyou.darkness.ScatteredSounds;
 import wasthatyou.darkness.PursuitCadence;
 import net.minecraft.client.Minecraft;
@@ -15,6 +17,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import wasthatyou.darkness.DarknessRules;
+import wasthatyou.darkness.DarknessDomain;
 import wasthatyou.darkness.TerrorCues;
 
 /** Local game ambience only; never accesses microphone or speech. */
@@ -22,6 +25,8 @@ final class TerrorFeedback {
     private static final Random RANDOM=new Random();
     private static List<ScatteredSounds.Cue> schedule;
     private static int nextCue, previous, beatDelay, foregroundTicks, manifestationTick;
+    private static int band=DarknessDomain.SAFE,tolerance=3,safeMin=12,peak,partialDelay,repelDelay;
+    private static boolean partial,repelFading;
     private static SimpleSoundInstance beat, finale, repelled;
     private static final ArrayDeque<List<SimpleSoundInstance>> scattered = new ArrayDeque<>();
     private static TensionLoop tension, overtone;
@@ -48,10 +53,27 @@ final class TerrorFeedback {
     private static void clearMovement(){
         stopMovementSounds();gait.reset();positionKnown=false;
     }
-    private static void tickMovement(int exposure){
+    private static int lightAt(double x,double y,double z){
+        var level=Minecraft.getInstance().level;
+        if(level==null)return 15;
+        BlockPos pos=BlockPos.containing(x,y,z);
+        if(!level.hasChunkAt(pos))return 15;
+        return DarknessRules.effectiveLight(level.getBrightness(LightLayer.BLOCK,pos),
+            level.getBrightness(LightLayer.SKY,pos),level.getDayTime());
+    }
+    private static int localLight(){
+        var p=Minecraft.getInstance().player;
+        return p==null?15:Math.max(lightAt(p.getX(),p.getY(),p.getZ()),
+            lightAt(p.getX(),p.getEyeY(),p.getZ()));
+    }
+    private static boolean originAllowed(double x,double y,double z){
+        int light=lightAt(x,y,z);
+        return light<=tolerance&&light<safeMin;
+    }
+    private static void tickMovement(int exposure,boolean full){
         var client=Minecraft.getInstance();
         var p=client.player;
-        if(p==null || !TerrorCues.presenceAllowed(exposure,manifestationTick))return;
+        if(p==null || full&&!TerrorCues.presenceAllowed(exposure,manifestationTick))return;
         double x=p.getX(),z=p.getZ();
         double dx=positionKnown?x-lastX:0,dz=positionKnown?z-lastZ:0;
         if(!positionKnown)walkingAngle=RANDOM.nextDouble()*Math.PI*2;
@@ -69,17 +91,30 @@ final class TerrorFeedback {
         if(wasRunning!=running)stopMovementSounds();
         if(!step)return;
         double angle=walkingAngle+(RANDOM.nextBoolean()?0.16:-0.16);
-        double distance=running?0.72:0.90;
+        double distance=full?(running?0.72:0.90):(running?1.60:2.20);
         double sx=x+Math.cos(angle)*distance,sz=z+Math.sin(angle)*distance;
+        if(!originAllowed(sx,p.getY(),sz)||!originAllowed(sx,p.getEyeY(),sz)){
+            if(full)return;
+            boolean found=false;
+            for(int i=1;i<=6;i++){
+                double a=angle+i*Math.PI/3;
+                sx=x+Math.cos(a)*distance;sz=z+Math.sin(a)*distance;
+                if(originAllowed(sx,p.getY(),sz)&&originAllowed(sx,p.getEyeY(),sz)){
+                    found=true;break;
+                }
+            }
+            if(!found)return;
+        }
         // Lower pitch adds weight without stacking additional impacts.
         float pitch=running?0.99f+RANDOM.nextFloat()*0.06f:0.73f+RANDOM.nextFloat()*0.07f;
         float base=running?0.67f:0.61f;
-        float volume=Math.min(0.82f,base*(1.0f+0.22f*(float)TerrorCues.climax(exposure)));
+        float volume=Math.min(0.82f,base*(1.0f+0.22f*(float)TerrorCues.climax(exposure)))*(full?1.0f:0.65f);
         var group=List.of(spatial("heavy_step",volume,pitch,sx,p.getY(),sz),
             spatial("heavy_chain",volume*0.16f,pitch*0.95f,sx,p.getY(),sz));
         while(movement.size()>=2)movement.removeFirst().forEach(TerrorFeedback::stop);
         movement.addLast(group);
         group.forEach(client.getSoundManager()::play);
+        PresenceVisuals.mark(sx,p.getY()+0.8,sz);
     }
     private static void playScattered(ScatteredSounds.Cue cue,int exposure){
         if(cue.kind()==ScatteredSounds.Kind.HEAVY_STEP ||
@@ -87,10 +122,11 @@ final class TerrorFeedback {
         var client=Minecraft.getInstance();
         if(client.player==null)return;
         var p=client.player;
-        if(cue.kind().foreground())foregroundTicks=22;
         double x=p.getX()+Math.cos(cue.angle())*cue.distance();
         double y=cue.kind()==ScatteredSounds.Kind.HEAVY_STEP?p.getY():p.getEyeY()+cue.height();
         double z=p.getZ()+Math.sin(cue.angle())*cue.distance();
+        if(localLight()!=0 || !originAllowed(x,y,z))return;
+        if(cue.kind().foreground())foregroundTicks=22;
         var group=new java.util.ArrayList<SimpleSoundInstance>();
         group.add(spatial(cue.kind().id,TerrorCues.foregroundGain(cue.volume(),exposure),cue.pitch(),x,y,z));
         if(ScatteredSounds.chainPair(cue))
@@ -99,6 +135,31 @@ final class TerrorFeedback {
         while(scattered.size()>=2)scattered.removeFirst().forEach(TerrorFeedback::stop);
         scattered.addLast(List.copyOf(group));
         group.forEach(client.getSoundManager()::play);
+        if(cue.kind().foreground())PresenceVisuals.mark(x,y,z);
+    }
+    /** A separate short encounter, independent of accumulated fatal exposure. */
+    private static void tickPeripheral(){
+        if(--partialDelay>0)return;
+        var client=Minecraft.getInstance();
+        var p=client.player;
+        if(p==null)return;
+        boolean distant=band==DarknessDomain.DISTANT;
+        partialDelay=distant?80+RANDOM.nextInt(41):35+RANDOM.nextInt(31);
+        double angle=RANDOM.nextDouble()*Math.PI*2;
+        for(int i=0;i<8;i++){
+            double a=angle+i*Math.PI/4;
+            double distance=distant?6.0+RANDOM.nextDouble()*4.0:2.5+RANDOM.nextDouble()*2.5;
+            double x=p.getX()+Math.cos(a)*distance,z=p.getZ()+Math.sin(a)*distance;
+            if(!originAllowed(x,p.getY(),z)||!originAllowed(x,p.getEyeY(),z))continue;
+            String key=distant||RANDOM.nextBoolean()?"heavy_step":"breath";
+            double y=key.equals("heavy_step")?p.getY():p.getEyeY();
+            var sound=spatial(key,distant?0.22f:0.38f,0.76f+RANDOM.nextFloat()*0.10f,x,y,z);
+            while(scattered.size()>=2)scattered.removeFirst().forEach(TerrorFeedback::stop);
+            scattered.addLast(List.of(sound));
+            client.getSoundManager().play(sound);
+            PresenceVisuals.mark(x,y,z);
+            break;
+        }
     }
     private static SimpleSoundInstance spatial(String key,float volume,float pitch,double x,double y,double z){
         return new SimpleSoundInstance(cueId(key),
@@ -151,8 +212,8 @@ final class TerrorFeedback {
             attenuation=SoundInstance.Attenuation.NONE;
             volume=upper?0.02f:0.035f; pitch=upper?1.0f:0.55f;
         }
-        void update(int exposure){
-            desired=(float)(upper?TerrorCues.overtoneGain(exposure):TerrorCues.tensionGain(exposure));
+        void update(int exposure,float residual){
+            desired=(float)(upper?TerrorCues.overtoneGain(exposure):TerrorCues.tensionGain(exposure))*residual;
             if(foregroundTicks>0 && !upper)desired*=0.40f;
             desiredPitch=upper?1.0f:0.55f+0.12f*(float)TerrorCues.tremor(exposure);
         }
@@ -168,69 +229,98 @@ final class TerrorFeedback {
         void finish(){stop();}
     }
 
-    static void accept(int exposure,boolean enabled){
-        if(exposure<=0 || !enabled){
-            clearScattered();clearMovement();stop(beat);beat=null;
-            if(!enabled || previous>=DarknessRules.FATAL_TICKS){
-                stopTension();
-            }else if(previous>0){
-                stopLowTension();
-                // The reset packet precedes the repulsion packet. Preserve the
-                // active violin so that lightRepelled can extend its fade.
-                if(overtone!=null)overtone.fadeOut(12);
-            }
-            schedule=null;nextCue=0;previous=0;beatDelay=0;foregroundTicks=0;
+    static void accept(int exposure,boolean enabled,int nextBand,int nextTolerance,
+                       int nextSafeMin,boolean nextPartial){
+        int oldBand=band;
+        boolean oldPartial=partial;
+        band=nextBand;tolerance=nextTolerance;safeMin=nextSafeMin;partial=nextPartial;
+        if(!enabled){
+            clearScattered();clearMovement();stop(beat);stopTension();stop(finale);stop(repelled);
+            beat=finale=repelled=null;
+            schedule=null;previous=peak=nextCue=beatDelay=foregroundTicks=partialDelay=repelDelay=0;
+            repelFading=false;partial=false;
             return;
         }
-        if(schedule==null || exposure<previous){
-            clearScattered();clearMovement();stop(beat);stop(finale);stop(repelled);stopTension();beat=null;finale=null;repelled=null;
+        if(oldBand!=band||oldPartial!=partial){
+            clearScattered();clearMovement();
+            if(partial&&!oldPartial)partialDelay=0;
+        }
+        if(exposure<=0){
+            if(previous>0){
+                stop(beat);beat=null;stopLowTension();
+                if(!repelFading&&overtone!=null)overtone.fadeOut(12);
+                schedule=null;nextCue=peak=beatDelay=foregroundTicks=0;
+            }
+            if(!partial){clearScattered();clearMovement();}
+            previous=0;
+            return;
+        }
+        if(schedule==null){
+            clearScattered();clearMovement();stop(beat);stop(finale);stop(repelled);stopTension();
+            beat=finale=repelled=null;repelFading=false;repelDelay=0;
             long seed=RANDOM.nextLong();
             schedule=ScatteredSounds.plan(seed);manifestationTick=TerrorCues.manifestationTick(seed);
-            nextCue=0;beatDelay=0;foregroundTicks=0;
-            while(nextCue<schedule.size() && schedule.get(nextCue).tick()<Math.max(manifestationTick,exposure-10))nextCue++;
+            nextCue=beatDelay=foregroundTicks=0;
+            while(nextCue<schedule.size()&&schedule.get(nextCue).tick()<Math.max(manifestationTick,exposure-10))nextCue++;
             String ns=customNamespace();
-            System.out.println("[WTY DARKNESS] AUDIO="+(ns==null?"V4 MISSING (custom creature effects unavailable)":"V4 "+ns)+" presenceDelayTicks="+manifestationTick);
+            System.out.println("[WTY DARKNESS] AUDIO="+(ns==null?"V4 MISSING":"V4 "+ns)+" presenceDelayTicks="+manifestationTick);
         }
-        if(exposure>=DarknessRules.FATAL_TICKS){
+        peak=Math.max(peak,exposure);
+        if(band==DarknessDomain.DARK&&exposure>=DarknessRules.FATAL_TICKS){
             clearScattered();clearMovement();stop(beat);stopTension();beat=null;
-            if(previous<DarknessRules.FATAL_TICKS)
-                finale=playFinalImpact();
-        }else if(TerrorCues.finalHush(exposure)){
+            if(previous<DarknessRules.FATAL_TICKS){stop(repelled);repelled=null;finale=playFinalImpact();}
+        }else if(band==DarknessDomain.DARK&&TerrorCues.finalHush(exposure)){
             clearScattered();clearMovement();stop(beat);stopTension();beat=null;
-        }else if(TerrorCues.presenceAllowed(exposure,manifestationTick) && nextCue<schedule.size() && exposure>=schedule.get(nextCue).tick()){
-            // A delayed packet skips missed sounds rather than playing them all at once.
-            while(nextCue+1<schedule.size() && schedule.get(nextCue+1).tick()<=exposure)nextCue++;
+        }else if(repelDelay==0&&band==DarknessDomain.DARK&&TerrorCues.presenceAllowed(exposure,manifestationTick)
+                    &&nextCue<schedule.size()&&exposure>=schedule.get(nextCue).tick()){
+            while(nextCue+1<schedule.size()&&schedule.get(nextCue+1).tick()<=exposure)nextCue++;
             playScattered(schedule.get(nextCue++),exposure);
         }
         previous=exposure;
     }
 
     static void tick(int exposure,boolean enabled){
-        if(!enabled || exposure<=0 || exposure>=DarknessRules.FATAL_TICKS)return;
+        if(!enabled)return;
         if(foregroundTicks>0)foregroundTicks--;
-        tickMovement(exposure);
-        if(TerrorCues.tensionGain(exposure)>0){
-            if(tension==null){
-                tension=new TensionLoop(false);
-                tension.update(exposure);
-                Minecraft.getInstance().getSoundManager().play(tension);
-            }else tension.update(exposure);
+        if(repelDelay>0)repelDelay--;
+        if(repelFading&&repelDelay==0&&band!=DarknessDomain.SAFE&&exposure>0){
+            stopTension();repelFading=false;
         }
-        if(TerrorCues.overtoneGain(exposure)>0 && customNamespace()!=null){
-            if(overtone==null){
-                overtone=new TensionLoop(true);
-                overtone.update(exposure);
-                Minecraft.getInstance().getSoundManager().play(overtone);
-            }else overtone.update(exposure);
+        int light=localLight();
+        if(repelDelay>0||light>=safeMin||band==DarknessDomain.SAFE){
+            clearMovement();clearScattered();
+        }else if(band==DarknessDomain.DARK&&light==0){
+            if(exposure>0&&exposure<DarknessRules.FATAL_TICKS)tickMovement(exposure,true);
+        }else if(partial&&band>DarknessDomain.DARK&&band<DarknessDomain.SAFE){
+            if(band==DarknessDomain.CLOSE)tickMovement(exposure,false);
+            else tickPeripheral();
+        }else{clearMovement();clearScattered();}
+        if(exposure<=0||exposure>=DarknessRules.FATAL_TICKS)return;
+        if(band==DarknessDomain.DARK&&TerrorCues.finalHush(exposure))return;
+        if(repelFading)return;
+        int audioExposure=Math.min(exposure,TerrorCues.HUSH_TICK-1);
+        float residual=peak<=0?1.0f:Math.min(1.0f,exposure/(float)peak);
+        if(tension!=null&&tension.isStopped())tension=null;
+        if(overtone!=null&&overtone.isStopped())overtone=null;
+        if(TerrorCues.tensionGain(audioExposure)>0&&tension==null){
+            tension=new TensionLoop(false);
+            tension.update(audioExposure,residual);
+            Minecraft.getInstance().getSoundManager().play(tension);
         }
-        // Count local game ticks between beats rather than quantizing to the
-        // ten-tick packet cadence; the server remains authoritative on exposure.
-        if(TerrorCues.heartbeat(exposure) && --beatDelay<=0){
+        if(tension!=null)tension.update(audioExposure,residual);
+        if(TerrorCues.overtoneGain(audioExposure)>0&&customNamespace()!=null&&overtone==null){
+            overtone=new TensionLoop(true);
+            overtone.update(audioExposure,residual);
+            Minecraft.getInstance().getSoundManager().play(overtone);
+        }
+        if(overtone!=null)overtone.update(audioExposure,residual);
+        if(TerrorCues.heartbeat(audioExposure)&&--beatDelay<=0){
             stop(beat);
-            float pressure=(float)TerrorCues.tremor(exposure);
-            beat=play(SoundEvents.WARDEN_HEARTBEAT,0.88f+pressure*0.27f,TerrorCues.foregroundGain(0.18f+pressure*0.31f,exposure)*(foregroundTicks>0?0.65f:1.0f));
-            beatDelay=TerrorCues.heartbeatInterval(exposure);
-        }
+            float pressure=(float)TerrorCues.tremor(audioExposure);
+            beat=play(SoundEvents.WARDEN_HEARTBEAT,0.88f+pressure*0.27f,
+                    TerrorCues.foregroundGain(0.18f+pressure*0.31f,audioExposure)*residual*(foregroundTicks>0?0.65f:1.0f));
+            beatDelay=TerrorCues.heartbeatInterval(audioExposure);
+        }else if(!TerrorCues.heartbeat(audioExposure)){stop(beat);beat=null;}
     }
     private static SimpleSoundInstance playFinalImpact(){
         String ns=customNamespace();
@@ -241,7 +331,8 @@ final class TerrorFeedback {
         return play(SoundEvents.WARDEN_SONIC_BOOM,0.80f,0.72f);
     }
     static void lightRepelled(){
-        accept(0,true);
+        repelFading=true;repelDelay=TerrorCues.REPEL_FADE_TICKS;
+        clearScattered();clearMovement();stop(beat);beat=null;stopLowTension();
         if(overtone!=null)overtone.fadeOut(TerrorCues.REPEL_FADE_TICKS);
         stop(repelled);
         // V4 recoil contains the impact; foreground the single mixed asset.
@@ -253,6 +344,6 @@ final class TerrorFeedback {
         repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns,"darkness.repel")),1.0f,0.96f);
     }
     static void disconnect(){
-        accept(0,false);stop(finale);finale=null;stop(repelled);repelled=null;
+        accept(0,false,DarknessDomain.SAFE,3,12,false);
     }
 }

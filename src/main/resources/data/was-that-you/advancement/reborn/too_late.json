@@ -10,7 +10,7 @@
     "description": {
       "translate": "advancement.was-that-you.reborn.too_late.description"
     },
-    "frame": "task",
+    "frame": "goal",
     "show_toast": true,
     "announce_to_chat": false,
     "hidden": true

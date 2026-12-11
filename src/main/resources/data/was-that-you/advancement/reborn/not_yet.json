@@ -10,7 +10,7 @@
     "description": {
       "translate": "advancement.was-that-you.reborn.not_yet.description"
     },
-    "frame": "task",
+    "frame": "challenge",
     "show_toast": true,
     "announce_to_chat": false,
     "hidden": true

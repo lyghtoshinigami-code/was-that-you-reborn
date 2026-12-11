@@ -3,6 +3,9 @@ package wasthatyou.darkness.client;
 import java.nio.file.Files;
 import java.util.Properties;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.minecraft.client.KeyMapping;
+import org.lwjgl.glfw.GLFW;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -15,9 +18,12 @@ import wasthatyou.darkness.LightRepelledPayload;
 import wasthatyou.darkness.AtmosphereRules;
 import wasthatyou.darkness.TerrorCues;
 import wasthatyou.darkness.DarknessRules;
+import wasthatyou.darkness.DarknessDomain;
 
 public final class DarknessClient implements ClientModInitializer {
-    private static boolean active;
+    private static boolean active,debugVisible;
+    private static DarknessPayload latest;
+    private static KeyMapping debugKey;
     private static int exposure;
     private static double shownExposure;
     private static String visualMode = "full";
@@ -26,28 +32,55 @@ public final class DarknessClient implements ClientModInitializer {
 
     @Override public void onInitializeClient() {
         loadOptions();
+        System.out.println("[WTY DARKNESS] VISUALS-2 enabled | visualMode="+visualMode);
+        debugKey=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.was-that-you.darkness_debug",GLFW.GLFW_KEY_F8,"category.was-that-you"));
         ClientPlayNetworking.registerGlobalReceiver(DarknessPayload.TYPE, (payload, context) -> {
+            if(!visualMode.equals("off"))PresenceVisuals.onLightChange(latest,payload,visualMode.equals("reduced"));
+            latest=payload;
             active = payload.active();
             exposure = Math.max(0, Math.min(DarknessRules.FATAL_TICKS, payload.exposure()));
             if (!active) shownExposure = 0;
-            TerrorFeedback.accept(active ? exposure : 0, terrorSounds);
+            TerrorFeedback.accept(active ? exposure : 0,active && terrorSounds,
+                    payload.band(),payload.tolerance(),payload.safeMin(),payload.partialPresence());
         });
         ClientPlayNetworking.registerGlobalReceiver(LightRepelledPayload.TYPE, (payload, context) -> {
-            if (terrorSounds && inActiveWorld() && exposure == 0
-                    && DarknessRules.lightRepelled(payload.previousExposure(), true, 1)) {
+            if (terrorSounds && inActiveWorld()
+                    && DarknessRules.lateExposure(payload.previousExposure())) {
                 TerrorFeedback.lightRepelled();
             }
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            active = false; exposure = 0; shownExposure = 0;
+            active = false; exposure = 0; shownExposure = 0; debugVisible=false;latest=null;PresenceVisuals.reset();
             TerrorFeedback.disconnect();
         });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (!inActiveWorld()) { shownExposure = 0; TerrorFeedback.accept(0,false); return; }
+            while(debugKey.consumeClick()){if(client.player!=null&&client.screen==null)debugVisible=!debugVisible;}
+            if (!inActiveWorld()) { shownExposure = 0; PresenceVisuals.reset(); TerrorFeedback.disconnect(); return; }
             shownExposure += (exposure - shownExposure) * 0.25;
             TerrorFeedback.tick(exposure,terrorSounds);
+            PresenceVisuals.tick(latest,shownExposure,terrorSounds);
         });
-        HudRenderCallback.EVENT.register((graphics, deltaTracker) -> renderWarning(graphics));
+        HudRenderCallback.EVENT.register((graphics, deltaTracker) -> {renderWarning(graphics);renderDebug(graphics);});
+    }
+
+    private static void renderDebug(GuiGraphics g){
+        var mc=Minecraft.getInstance();
+        if(!debugVisible||!inActiveWorld()||latest==null||mc.screen!=null||mc.options.hideGui)return;
+        String domain=switch(latest.band()){
+            case DarknessDomain.DARK -> "DARK";
+            case DarknessDomain.CLOSE -> "CLOSE";
+            case DarknessDomain.PERIPHERAL -> "PERIPHERAL";
+            case DarknessDomain.DISTANT -> "DISTANT";
+            default -> "SAFE";
+        };
+        String[] lines={"WTY | EXPANSION-1",
+            "Luz: "+latest.light()+" | "+domain,
+            "Exposicao: "+latest.exposure()+"/"+DarknessRules.FATAL_TICKS+" ticks",
+            "Tolerancia: "+latest.tolerance()+" | Presenca: "+(latest.partialPresence()?"ON":"OFF"),
+            "VISUALS-2 | Vinheta: "+Math.round(PresenceVisuals.current()*100)+"% | Fumaca: "+PresenceVisuals.lastBurst()};
+        int w=0;for(String line:lines)w=Math.max(w,mc.font.width(line));
+        g.fill(5,5,15+w,15+lines.length*11,0xB0101115);
+        for(int i=0;i<lines.length;i++)g.drawString(mc.font,lines[i],10,10+i*11,0xFFE8E8E8,false);
     }
 
     private static void loadOptions() {
@@ -89,17 +122,18 @@ public final class DarknessClient implements ClientModInitializer {
     }
 
     private static void renderWarning(GuiGraphics g) {
-        if (!inActiveWorld() || visualMode.equals("off") || shownExposure < 2) return;
-        double severity = AtmosphereRules.warning(shownExposure,visualMode.equals("reduced"));
+        if (!inActiveWorld() || visualMode.equals("off") || Minecraft.getInstance().options.hideGui) return;
+        double severity = PresenceVisuals.current()*(visualMode.equals("reduced")?0.40:1.0);
+        if(severity<0.003)return;
         int w = g.guiWidth(), h = g.guiHeight();
-        int depth = Math.min(w, h) / 5;
+        int depth = (int)(Math.min(w,h)*(0.20+0.22*severity));
         if (depth < 1) return;
         // Non-flashing edge shading; the central world and HUD remain readable.
         for (int i = 0; i < 24; i++) {
             int outer = depth * i / 24, inner = depth * (i + 1) / 24;
             if (inner <= outer) continue;
             double falloff = 1.0 - i / 24.0;
-            int alpha = (int)(190 * severity * falloff * falloff);
+            int alpha = (int)(250 * severity * Math.pow(falloff,1.25));
             int color = alpha << 24;
             g.fill(outer, outer, w - outer, inner, color);
             g.fill(outer, h - inner, w - outer, h - outer, color);
