@@ -29,7 +29,7 @@ public final class PursuerManifestations {
             var e=entry.getValue();var p=e.owner();
             boolean end=!online.contains(entry.getKey())||!p.isAlive()||p.isCreative()||p.isSpectator()
                     ||p.isSleeping()||p.hasDisconnected()||p.level()!=e.entity().level()
-                    ||p.distanceToSqr(e.entity())>32*32||!e.entity().isAlive();
+                    ||p.distanceToSqr(e.entity())>32*32||!e.entity().isAlive()||BlackoutEvents.suppresses(p);
             if(end)e.entity().discard();
             return end;
         });

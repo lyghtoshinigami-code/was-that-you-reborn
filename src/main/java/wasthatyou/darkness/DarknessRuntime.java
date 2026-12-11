@@ -131,7 +131,7 @@ public final class DarknessRuntime {
                     previous.tolerance()!=next.tolerance()||
                     (previous.exposure()==0)!=(next.exposure()==0)||
                     (next.band()==DarknessDomain.DARK&&next.exposure()==TerrorCues.HUSH_TICK&&
-                    previous.exposure()!=next.exposure())||transition.fatal()||transition.repel())){
+                    previous.exposure()!=next.exposure())||(transition.fatal()&&!waiting)||previous.exposure()!=next.exposure()&&waiting||transition.repel())){
                 ServerPlayNetworking.send(p,new DarknessPayload(active,next.exposure(),next.light(),
                         next.band(),next.tolerance(),balance.safeMin(),next.partialPresence(),false,waiting));
             }

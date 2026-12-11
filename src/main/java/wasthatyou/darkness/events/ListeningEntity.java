@@ -184,13 +184,20 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private boolean darkPath(Path path){
         if(path==null||!path.canReach())return false;
-        int safe=tolerance();
+        int safe=tolerance(), last=lightAt(position());
+        // A newly illuminated body may retreat downhill in light; it cannot advance deeper.
+        boolean escaping=last>safe;
         for(int i=path.getNextNodeIndex();i<path.getNodeCount();i++){
             var n=path.getNode(i);
             Vec3 point=new Vec3(n.x+0.5,n.y,n.z+0.5);
-            if(!inside(point)||PursuerHuntRules.avoidPatrol(lightAt(point),safe))return false;
+            if(!inside(point))return false;
+            int light=lightAt(point);
+            if(light>safe){
+                if(!escaping||light>last||light>=PursuerAdaptation.repelThreshold())return false;
+            }else escaping=false;
+            last=light;
         }
-        return true;
+        return !escaping;
     }
     private void patrol(){
         setSprinting(false);
@@ -243,10 +250,16 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         boundaryWait=12+random.nextInt(19);
     }
     private boolean navigate(Vec3 destination,double speed){
-        if(--repath>0&&!getNavigation().isDone()&&darkPath(getNavigation().getPath()))return true;
-        repath=PursuerHuntRules.REPATH_TICKS;
+        if(--repath>0){
+            if(boundaryAge>0)return false;
+            if(!getNavigation().isDone()&&darkPath(getNavigation().getPath()))return true;
+        }
+        repath=boundaryAge>0?12:PursuerHuntRules.REPATH_TICKS;
         var path=route(destination);
-        if(path==null){getNavigation().stop();return false;}
+        if(path==null){
+            if(boundaryAge==0)getNavigation().stop();
+            return false;
+        }
         if(!getNavigation().moveTo(path,speed))return false;
         clearBoundary();return true;
     }
@@ -324,6 +337,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         if(wasTargeting){entityData.set(TARGET_AGE,-1);setNoAi(false);repath=0;}
         if(ownLight>safe){boundary(heard==null?position():heard);return;}
+        if(boundaryAge>0&&heard!=null&&attention.phase()==PursuerAttention.Phase.PATROL){
+            boundary(heard);return;
+        }
         if(heard==null||attention.phase()==PursuerAttention.Phase.PATROL){
             if(heard!=null){heard=null;getNavigation().stop();patrolWait=15;}
             heardPlayer=focusedPlayer=null;
