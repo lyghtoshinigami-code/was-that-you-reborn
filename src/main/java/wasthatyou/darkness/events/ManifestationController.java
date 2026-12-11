@@ -13,6 +13,7 @@ public final class ManifestationController {
         ServerLifecycleEvents.SERVER_STOPPING.register(s->stop());
         ServerEntityEvents.ENTITY_LOAD.register((entity,world)->{
             if(!(entity instanceof ListeningEntity)&&!(entity instanceof OtherPresenceEntity))return;
+            if(BlackoutEvents.eventActive()&&body!=entity){entity.discard();return;}
             if(body!=null&&body.isAlive()&&body!=entity){entity.discard();return;}
             body=entity;
         });

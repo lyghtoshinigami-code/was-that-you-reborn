@@ -18,12 +18,14 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private UUID subject;
     private int lifetime,age,exitAge,looked;
     private boolean exiting;
-    private Vec3 destination;
+    private Path passingPath;
+    private Vec3 lastObserved;
+    private int lastObservedAge=-100;
     public OtherPresenceEntity(EntityType<? extends OtherPresenceEntity> type,Level level){super(type,level);setPersistenceRequired();}
     public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,20).add(Attributes.MOVEMENT_SPEED,0.25).add(Attributes.FOLLOW_RANGE,40);}
     @Override protected void registerGoals(){}
     @Override public boolean shouldBeSaved(){return false;}
-    void configure(ServerPlayer p,PresenceRules.Mode m,int ticks,Vec3 end){subject=p.getUUID();mode=m;lifetime=ticks;destination=end;}
+    void configure(ServerPlayer p,PresenceRules.Mode m,int ticks,Path path){subject=p.getUUID();mode=m;lifetime=ticks;passingPath=path;}
     public void requestExit(){if(!exiting){exiting=true;getNavigation().stop();}}
     private boolean visibleTo(ServerPlayer p){return p.hasLineOfSight(this)&&p.getEyePosition().distanceToSqr(getEyePosition())<=64*64;}
     private boolean directlySeen(ServerPlayer p){return visibleTo(p)&&PresenceRules.direct(getEyePosition().subtract(p.getEyePosition()).normalize().dot(p.getLookAngle()));}
@@ -49,12 +51,18 @@ public final class OtherPresenceEntity extends PathfinderMob {
             getNavigation().stop();if(directlySeen(p))looked++;else looked=0;
             if(looked>=2){OtherPresenceConfig.log("PERIPHERAL noticed");discard();return;}
         }
-        if(mode==PresenceRules.Mode.PASSING&&age==1&&destination!=null&&!exiting){
-            var path=getNavigation().createPath(BlockPos.containing(destination.x,destination.y,destination.z),0);
-            if(path==null||!path.canReach()||!getNavigation().moveTo(path,1.2))requestExit();
+        if(mode==PresenceRules.Mode.PASSING&&age==1&&passingPath!=null&&!exiting){
+            if(!getNavigation().moveTo(passingPath,1.2))requestExit();
+            passingPath=null;
         }
         if(mode!=PresenceRules.Mode.PASSING&&!exiting&&hasLineOfSight(p))getLookControl().setLookAt(p,15,15);
-        if(age%20==0&&!exiting&&hasLineOfSight(p))PresenceMemory.get(level).observe(this,p,PresenceRules.mayLearn(PursuerAdaptation.day(level)));
+        if(age%5==0&&!exiting&&hasLineOfSight(p)){
+            var memory=PresenceMemory.get(level);boolean detailed=PresenceRules.mayLearn(PursuerAdaptation.day(level));
+            if(age%20==0||lastObserved==null)memory.observe(this,p,detailed);
+            if(detailed&&lastObserved!=null&&age-lastObservedAge<=5)
+                memory.observeTransition(this,p,lastObserved);
+            lastObserved=p.position();lastObservedAge=age;
+        }else if(age%5==0){lastObserved=null;}
         double near=PursuerAdaptation.day(level)>=5?5:9;
         if(p.distanceToSqr(this)<=near*near||age>=lifetime||(mode==PresenceRules.Mode.PASSING&&age>10&&getNavigation().isDone()))requestExit();
         if(exiting){

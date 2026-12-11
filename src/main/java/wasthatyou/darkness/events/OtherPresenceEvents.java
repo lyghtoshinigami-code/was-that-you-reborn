@@ -17,9 +17,10 @@ import wasthatyou.darkness.DarknessRuntime;
 public final class OtherPresenceEvents {
     private static long next;
     private static int last=-1;
+    private static boolean wasBusy;
     private OtherPresenceEvents(){}
     public static void initialize(){
-        ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;});
+        ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;});
         ServerTickEvents.END_SERVER_TICK.register(OtherPresenceEvents::tick);
         CommandRegistrationCallback.EVENT.register((d,r,e)->{
             var root=Commands.literal("wtypresence").requires(s->s.hasPermission(2));
@@ -31,8 +32,10 @@ public final class OtherPresenceEvents {
     private static boolean eligible(ServerPlayer p){return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!p.isSleeping()&&p.serverLevel().dimension().equals(Level.OVERWORLD);}
     private static void schedule(ServerLevel l){next=l.getGameTime()+OtherPresenceConfig.minInterval+l.random.nextInt(OtherPresenceConfig.maxInterval-OtherPresenceConfig.minInterval+1);}
     private static void tick(MinecraftServer s){
-        var l=s.overworld();if(l.getGameTime()<next)return;
-        if(!ManifestationController.free()||BlackoutEvents.eventActive()){next=l.getGameTime()+200;return;}
+        var l=s.overworld();
+        if(!ManifestationController.free()||BlackoutEvents.eventActive()){wasBusy=true;return;}
+        if(wasBusy){wasBusy=false;schedule(l);return;}
+        if(l.getGameTime()<next)return;
         schedule(l);long day=PursuerAdaptation.day(l);
         if(day<2||l.random.nextInt(3)==0)return;
         var candidates=l.players().stream().filter(p->eligible(p)&&!DarknessRuntime.presencePressure(p)).toList();
@@ -79,17 +82,17 @@ public final class OtherPresenceEvents {
                 var mob=EncounterEntities.OTHER.create(l);if(mob==null)return false;
                 mob.moveTo(pos.x,pos.y,pos.z,(float)Math.toDegrees(Math.atan2(-(p.getX()-pos.x),p.getZ()-pos.z)),0);
                 if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
-                Vec3 end=null;
-                if(mode==PresenceRules.Mode.PASSING){end=passingEnd(l,p,mob,q);if(end==null){mob.discard();continue;}}
+                net.minecraft.world.level.pathfinder.Path passingPath=null;
+                if(mode==PresenceRules.Mode.PASSING){passingPath=passingEnd(l,p,mob,q);if(passingPath==null){mob.discard();continue;}}
                 int ticks=switch(mode){case PERIPHERAL->OtherPresenceConfig.peripheralTicks;case WATCHER->OtherPresenceConfig.watcherTicks;case PASSING->OtherPresenceConfig.passingTicks;};
-                mob.configure(p,mode,ticks,end);
+                mob.configure(p,mode,ticks,passingPath);
                 if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){last=mode.ordinal();schedule(l);OtherPresenceConfig.log("MANIFEST "+mode+" day="+day+" forced="+forced);return true;}
                 mob.discard();
             }
         }
         OtherPresenceConfig.log("NO VALID POSITION "+mode);return false;
     }
-    private static Vec3 passingEnd(ServerLevel l,ServerPlayer p,OtherPresenceEntity mob,BlockPos start){
+    private static net.minecraft.world.level.pathfinder.Path passingEnd(ServerLevel l,ServerPlayer p,OtherPresenceEntity mob,BlockPos start){
         for(int i=0;i<16;i++){
             double a=i*Math.PI/8;var q=start.offset((int)Math.round(Math.cos(a)*8),0,(int)Math.round(Math.sin(a)*8));
             if(!validGround(l,q))continue;Vec3 end=Vec3.atBottomCenterOf(q);
@@ -98,7 +101,7 @@ public final class OtherPresenceEvents {
             if(path==null||!path.canReach()||path.getNodeCount()<3)continue;
             for(int k=1;k<path.getNodeCount()-1;k++){
                 var node=path.getNode(k);var point=new Vec3(node.x+0.5,node.y+1.5,node.z+0.5);
-                if(point.subtract(p.getEyePosition()).normalize().dot(p.getLookAngle())>=0.20&&ray(l,p.getEyePosition(),point,p))return end;
+                if(point.subtract(p.getEyePosition()).normalize().dot(p.getLookAngle())>=0.20&&ray(l,p.getEyePosition(),point,p))return path;
             }
         }return null;
     }

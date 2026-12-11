@@ -22,7 +22,7 @@ import net.minecraft.world.phys.Vec3;
 /** Bounded shared evidence; a sample does not assert ownership or a hidden activity. */
 public final class PresenceMemory extends SavedData {
     private static final int LIMIT=512;
-    private record Evidence(String key,String kind,String player,String dimension,long pos,int count,long first,long last){}
+    public record Evidence(String key,String kind,String player,String dimension,long pos,int count,long first,long last){}
     private final LinkedHashMap<String,Evidence> evidence=new LinkedHashMap<>();
     private PresenceMemory(){}
     public static PresenceMemory get(ServerLevel level){
@@ -52,6 +52,7 @@ public final class PresenceMemory extends SavedData {
         setDirty();OtherPresenceConfig.log("LEARN "+kind+" count="+evidence.get(key).count()+" position="+pos);
     }
     public int size(){return evidence.size();}
+    public java.util.List<Evidence> snapshot(){return java.util.List.copyOf(evidence.values());}
     public void observe(Mob observer,ServerPlayer p,boolean detailed){
         if(!(observer.level() instanceof ServerLevel level)||p.level()!=level||!observer.hasLineOfSight(p))return;
         BlockPos at=p.blockPosition();
@@ -69,12 +70,33 @@ public final class PresenceMemory extends SavedData {
             var block=level.getBlockState(q).getBlock();
             boolean bed=block instanceof BedBlock;
             boolean entry=block instanceof DoorBlock||block instanceof FenceGateBlock||block instanceof TrapDoorBlock;
-            if(!bed&&!entry)continue;
+            var state=level.getBlockState(q);
+            boolean structure=state.is(net.minecraft.tags.BlockTags.PLANKS)||block instanceof net.minecraft.world.level.block.GlassBlock||block instanceof net.minecraft.world.level.block.IronBarsBlock;
+            if(!bed&&!entry&&!structure)continue;
             var hit=level.clip(new ClipContext(observer.getEyePosition(),Vec3.atCenterOf(q),ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,observer));
             if(hit.getType()!=HitResult.Type.MISS&&!hit.getBlockPos().equals(q))continue;
-            record(level,bed?"bed_seen":"entrance_seen",p.getUUID(),q,"",600);
+            record(level,bed?"bed_seen":entry?"entrance_seen":"construction_sample",p.getUUID(),structure&&!entry&&!bed?site:q,"",600);
             if(bed&&p.isSleeping()&&q.distManhattan(at)<=2)record(level,"possible_residence",p.getUUID(),site,"observed_rest",1200);
             if(entry&&q.distManhattan(at)<=2)record(level,"near_entrance",p.getUUID(),q,"",400);
+        }
+    }
+    /** Consecutive visible samples spanning an open door plane are crossing evidence, not a claim of ownership. */
+    public void observeTransition(Mob observer,ServerPlayer p,Vec3 previous){
+        if(!(observer.level() instanceof ServerLevel level)||p.level()!=level||!observer.hasLineOfSight(p)||previous.distanceToSqr(p.position())>16)return;
+        Vec3 current=p.position();BlockPos at=p.blockPosition();
+        for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){
+            var q=at.offset(x,0,z);if(!level.hasChunkAt(q))continue;
+            var state=level.getBlockState(q);if(!(state.getBlock() instanceof DoorBlock)||!state.getValue(DoorBlock.OPEN))continue;
+            var hit=level.clip(new ClipContext(observer.getEyePosition(),Vec3.atCenterOf(q),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,observer));
+            if(hit.getType()!=HitResult.Type.MISS&&!hit.getBlockPos().equals(q))continue;
+            var axis=state.getValue(DoorBlock.FACING).getAxis();
+            double plane=axis==net.minecraft.core.Direction.Axis.X?q.getX()+0.5:q.getZ()+0.5;
+            double before=axis==net.minecraft.core.Direction.Axis.X?previous.x:previous.z,after=axis==net.minecraft.core.Direction.Axis.X?current.x:current.z;
+            if((before-plane)*(after-plane)>=0)continue;
+            double t=(plane-before)/(after-before);
+            double cross=axis==net.minecraft.core.Direction.Axis.X?previous.z+(current.z-previous.z)*t:previous.x+(current.x-previous.x)*t;
+            double edge=axis==net.minecraft.core.Direction.Axis.X?q.getZ():q.getX();
+            if(cross>=edge&&cross<=edge+1)record(level,"door_crossing_seen",p.getUUID(),q,after>before?"positive":"negative",100);
         }
     }
 }
