@@ -10,9 +10,25 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.server.level.ServerPlayer;
+import software.bernie.geckolib.animatable.GeoEntity;
+import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
+import software.bernie.geckolib.animation.AnimatableManager;
+import software.bernie.geckolib.animation.AnimationController;
+import software.bernie.geckolib.animation.RawAnimation;
+import software.bernie.geckolib.util.GeckoLibUtil;
 
 /** Blind manifestation: its only navigation objective is a short-lived acoustic sample. */
-public final class ListeningEntity extends PathfinderMob {
+public final class ListeningEntity extends PathfinderMob implements GeoEntity {
+    private final AnimatableInstanceCache geoCache=GeckoLibUtil.createInstanceCache(this);
+    private static final RawAnimation IDLE=RawAnimation.begin().thenLoop("animation.pursuer.idle"), WALK=RawAnimation.begin().thenLoop("animation.pursuer.walk"), RUN=RawAnimation.begin().thenLoop("animation.pursuer.run"), LISTEN=RawAnimation.begin().thenLoop("animation.pursuer.listen"), INVESTIGATE=RawAnimation.begin().thenLoop("animation.pursuer.investigate"), ATTACK=RawAnimation.begin().thenPlay("animation.pursuer.attack");
+    @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return geoCache;}
+    @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers){
+        controllers.add(new AnimationController<ListeningEntity>(this,"presence",4,state->{
+            if(state.isMoving())return state.setAndContinue(isSprinting()?RUN:WALK);
+            if(investigating())return state.setAndContinue(INVESTIGATE);
+            return state.setAndContinue(tickCount%164<68?LISTEN:IDLE);
+        }).triggerableAnim("contact",ATTACK));
+    }
     private static final EntityDataAccessor<Boolean> INVESTIGATING=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private Vec3 heard;
     private int memory,attackDelay,repath;
@@ -48,7 +64,7 @@ public final class ListeningEntity extends PathfinderMob {
         if(attackDelay==0){
             for(ServerPlayer p:level().getEntitiesOfClass(ServerPlayer.class,getBoundingBox().inflate(0.22),
                     p->p.isAlive()&&!p.isCreative()&&!p.isSpectator())){
-                p.hurt(damageSources().mobAttack(this),4.0f);attackDelay=25;break;
+                p.hurt(damageSources().mobAttack(this),4.0f);triggerAnim("presence","contact");attackDelay=25;break;
             }
         }
     }

@@ -10,7 +10,7 @@ import net.minecraft.world.entity.MobCategory;
 public final class EncounterEntities {
     public static final EntityType<ListeningEntity> LISTENER=Registry.register(BuiltInRegistries.ENTITY_TYPE,
         ResourceLocation.fromNamespaceAndPath("was-that-you","listener"),
-        EntityType.Builder.<ListeningEntity>of(ListeningEntity::new,MobCategory.MONSTER).sized(0.65f,1.95f)
+        EntityType.Builder.<ListeningEntity>of(ListeningEntity::new,MobCategory.MONSTER).sized(1.35f,2.75f)
             .noSave().noSummon().clientTrackingRange(8).updateInterval(2).build("was-that-you:listener"));
     private EncounterEntities(){}
     public static void initialize(){FabricDefaultAttributeRegistry.register(LISTENER,ListeningEntity.attributes());}

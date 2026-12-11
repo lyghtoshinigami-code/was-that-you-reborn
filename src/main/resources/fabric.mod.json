@@ -32,7 +32,8 @@
     "minecraft": "~1.21.1",
     "java": ">=21",
     "fabric-api": "*",
-    "voicechat": "*"
+    "voicechat": "*",
+    "geckolib": ">=4.9.2 <5"
   },
   "mixins": [
     {

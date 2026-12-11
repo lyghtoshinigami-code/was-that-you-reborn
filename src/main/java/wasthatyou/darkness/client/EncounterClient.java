@@ -8,10 +8,6 @@ import net.minecraft.client.KeyMapping;
 import org.lwjgl.glfw.GLFW;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.model.HumanoidModel;
-import net.minecraft.client.model.geom.ModelLayers;
-import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
-import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.resources.ResourceLocation;
@@ -31,7 +27,7 @@ public final class EncounterClient {
         ClientPlayNetworking.registerGlobalReceiver(HearingConsentPayload.State.TYPE,(p,ctx)->{
             if(ctx.client().screen instanceof HearingConsentScreen screen)screen.receive(p.allowed());
         });
-        EntityRendererRegistry.register(EncounterEntities.LISTENER,ListenerRenderer::new);
+        EntityRendererRegistry.register(EncounterEntities.LISTENER,PursuerRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(EncounterPayload.TYPE,(payload,ctx)->{
             var mc=Minecraft.getInstance();
             if(mc.level==null)return;
@@ -76,18 +72,4 @@ public final class EncounterClient {
     }
     public static boolean masksDynamicLight(net.minecraft.core.BlockPos pos){var r=renderRegion;return r!=null&&r.contains(pos.getX(),pos.getY(),pos.getZ());}
     static boolean silence(){return inside&&current!=null&&current.kind()==EncounterRules.DEAD_SILENCE;}
-    private static final class ListenerModel extends HumanoidModel<ListeningEntity>{
-        ListenerModel(net.minecraft.client.model.geom.ModelPart root){super(root);}
-        @Override public void setupAnim(ListeningEntity e,float swing,float amount,float age,float yaw,float pitch){
-            super.setupAnim(e,swing,amount,age,yaw,pitch);
-            if(e.investigating()&&amount<0.08f){head.zRot=0.18f*(float)Math.sin(age*0.12);head.xRot+=0.12f;}
-            else head.zRot=0;
-            if(e.isSprinting()){rightArm.xRot*=1.20f;leftArm.xRot*=1.20f;}
-        }
-    }
-    private static final class ListenerRenderer extends HumanoidMobRenderer<ListeningEntity,ListenerModel>{
-        private static final ResourceLocation TEXTURE=ResourceLocation.fromNamespaceAndPath("was-that-you","textures/entity/listener.png");
-        ListenerRenderer(EntityRendererProvider.Context ctx){super(ctx,new ListenerModel(ctx.bakeLayer(ModelLayers.ZOMBIE)),0.4f);}
-        @Override public ResourceLocation getTextureLocation(ListeningEntity entity){return TEXTURE;}
-    }
 }
