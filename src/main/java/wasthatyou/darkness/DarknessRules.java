@@ -19,21 +19,21 @@ public final class DarknessRules {
         return x*x*(3.0-2.0*x);
     }
 
-    // Any real emitted light interrupts absolute darkness.
-    // Natural skylight becomes effective again as dawn approaches.
+    // Use actual emitted block light and the mod's effective natural light.
+    // The visual cave lift is deliberately not counted as light.
+    public static int effectiveLight(int blockLight,int skyLight,long dayTime) {
+        int block=Math.max(0,Math.min(15,blockLight));
+        return Math.max(block,effectiveSky(skyLight,dayTime));
+    }
+    public static int effectiveSky(int skyLight,long dayTime){
+        return (int)Math.round(Math.max(0,Math.min(15,skyLight))*daylight(dayTime));
+    }
     public static boolean isDark(int blockLight, int skyLight, long dayTime) {
-        return blockLight <= 0 && skyLight * daylight(dayTime) < 0.5;
+        return effectiveLight(blockLight,skyLight,dayTime)==0;
     }
 
-    public static int nextExposure(int previous, boolean eligible, boolean dark) {
-        if (!eligible || !dark) return 0;
-        return Math.min(FATAL_TICKS, Math.max(0, previous) + 1);
-    }
-
-    /** Only a real emitted light source may trigger the late repulsion cue. */
-    public static boolean lightRepelled(int previous, boolean eligible, int blockLight) {
-        return eligible && blockLight > 0 && previous >= REPEL_START_TICKS
-                && previous < FATAL_TICKS;
+    public static boolean lateExposure(int previous){
+        return previous>=REPEL_START_TICKS&&previous<FATAL_TICKS;
     }
 
     public static int stage(int ticks) {

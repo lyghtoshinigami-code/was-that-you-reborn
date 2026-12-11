@@ -10,28 +10,20 @@ class DarknessRulesTest {
         assertFalse(DarknessRules.isDark(0,15,6000));
         assertFalse(DarknessRules.isDark(1,0,18000));
     }
-    @Test void exposureIsConsecutiveAndEndsAtExactly800Ticks() {
-        assertEquals(800,DarknessRules.FATAL_TICKS);
-        int ticks=0;
-        for(int i=0;i<799;i++) ticks=DarknessRules.nextExposure(ticks,true,true);
-        assertEquals(799,ticks);
-        assertEquals(800,DarknessRules.nextExposure(ticks,true,true));
-        assertEquals(0,DarknessRules.nextExposure(ticks,true,false));
-        assertEquals(0,DarknessRules.nextExposure(ticks,false,true));
-        assertEquals(1,DarknessRules.nextExposure(0,true,true));
-        assertEquals(800,DarknessRules.nextExposure(800,true,true));
+    @Test void onlyEffectiveZeroLightAllowsPresence(){
+        for(int light=1;light<=15;light++){
+            assertFalse(DarknessRules.isDark(light,0,18000));
+            assertFalse(DarknessRules.isDark(0,light,6000));
+        }
+        assertEquals(0,DarknessRules.effectiveLight(0,15,18000));
+        assertEquals(1,DarknessRules.effectiveLight(1,15,18000));
+        assertFalse(DarknessRules.isDark(0,15,12500));
     }
-    @Test void lightRepulsionOnlyDuringFinalTenSeconds() {
-        assertFalse(DarknessRules.lightRepelled(599,true,14));
-        assertTrue(DarknessRules.lightRepelled(600,true,14));
-        assertTrue(DarknessRules.lightRepelled(699,true,14));
-        assertTrue(DarknessRules.lightRepelled(700,true,14));
-        assertTrue(DarknessRules.lightRepelled(799,true,1));
-        assertFalse(DarknessRules.lightRepelled(800,true,14));
-        assertFalse(DarknessRules.lightRepelled(750,false,14));
-        assertFalse(DarknessRules.lightRepelled(750,true,0));
-        assertFalse(DarknessRules.lightRepelled(0,true,14));
-        assertEquals(0,DarknessRules.nextExposure(799,true,false));
+    @Test void lateExposureBounds(){
+        assertFalse(DarknessRules.lateExposure(599));
+        assertTrue(DarknessRules.lateExposure(600));
+        assertTrue(DarknessRules.lateExposure(799));
+        assertFalse(DarknessRules.lateExposure(800));
     }
     @Test void daylightTransitionsAreContinuous() {
         assertEquals(1.0,DarknessRules.daylight(11000),0.00001);
