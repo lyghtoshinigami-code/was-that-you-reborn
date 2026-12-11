@@ -1,3 +1,5 @@
 {
-  "message.was-that-you.dark_terror": "The darkness consumed you."
+  "message.was-that-you.dark_terror": "The darkness consumed you.",
+  "key.was-that-you.darkness_debug": "DARKNESS debug overlay",
+  "category.was-that-you": "Was That You? — Reborn"
 }
