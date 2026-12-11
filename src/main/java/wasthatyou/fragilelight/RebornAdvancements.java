@@ -41,7 +41,7 @@ public final class RebornAdvancements {
             boolean continuous=old!=null&&time>=old.time()&&(time-old.time()<=20||old.slept());
             if(continuous&&old.seen()&&!night && (phase>=23000||Math.floorDiv(time,24000)>Math.floorDiv(old.time(),24000)))
                 award(p,"another_morning");
-            nights.put(p,new Night(time,night&&(old==null||!continuous||old.seen()||night),
+            nights.put(p,new Night(time,night,
                 night&&((continuous&&old.slept())||p.isSleeping())));
         }
     }

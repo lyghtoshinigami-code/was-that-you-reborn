@@ -21,7 +21,8 @@
       "wasthatyou.voice.WTYVoicePlugin"
     ],
     "client": [
-      "wasthatyou.darkness.client.DarknessClient"
+      "wasthatyou.darkness.client.DarknessClient",
+      "wasthatyou.fragilelight.client.FragileLightClient"
     ]
   },
   "depends": {
