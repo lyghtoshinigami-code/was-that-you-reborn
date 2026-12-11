@@ -23,8 +23,14 @@ public final class FunctionalDynamicLight {
         if(stack.is(Items.TORCH))return underwater?0:10;
         if(stack.is(Items.SOUL_TORCH)||stack.is(Items.REDSTONE_TORCH))
             return underwater?0:((BlockItem)stack.getItem()).getBlock().defaultBlockState().getLightEmission();
-        if(stack.is(Items.LANTERN)||stack.is(Items.CAMPFIRE))return underwater&&stack.is(Items.CAMPFIRE)?0:15;
-        if(stack.is(Items.GLOW_LICHEN))return 7;
+        if(stack.is(Items.LANTERN))return 15;
+        // Inventory light balance is independent of placed-block emission.
+        if(stack.is(Items.CAMPFIRE)||stack.is(Items.SOUL_CAMPFIRE))return 0;
+        if(stack.is(Items.GLOW_LICHEN))return 3;
+        if(stack.is(Items.CRYING_OBSIDIAN))return 1;
+        if(stack.is(Items.OCHRE_FROGLIGHT)||stack.is(Items.VERDANT_FROGLIGHT)||stack.is(Items.PEARLESCENT_FROGLIGHT)||stack.is(Items.SHROOMLIGHT))return 5;
+        if(stack.is(Items.SEA_LANTERN))return 7;
+        if(stack.is(Items.GLOWSTONE))return 13;
         if(stack.getItem() instanceof BlockItem item){
             if(item.getBlock()==Blocks.LIGHT)return 0;
             return Math.max(0,Math.min(15,item.getBlock().defaultBlockState().getLightEmission()));

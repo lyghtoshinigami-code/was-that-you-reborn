@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class DynamicLightRulesTest {
  @Test void droppedSourcesAreWeaker(){
   assertEquals(7,DynamicLightRules.droppedEmission(10));
+  assertEquals(10,DynamicLightRules.droppedEmission(13));
+  assertEquals(2,DynamicLightRules.droppedEmission(5));
+  assertEquals(0,DynamicLightRules.droppedEmission(3));
+  assertEquals(0,DynamicLightRules.droppedEmission(1));
   assertEquals(12,DynamicLightRules.droppedEmission(15));
   assertEquals(4,DynamicLightRules.droppedEmission(7));
   assertEquals(0,DynamicLightRules.droppedEmission(2));
