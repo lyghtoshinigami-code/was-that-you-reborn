@@ -1,0 +1,2 @@
+# Texture dissolution
+After the existing 48-tick light-repel animation, the original texture progressively loses irregular groups of pixels through 16 cached alpha-cutout stages over the existing 25-tick dissolution. Scale remains 0.70 throughout. Existing smoke, timing, audio, AI, progression and model files unchanged. Shadow fades as before. Generated textures are client-only and released on resource reload. No additional download. If texture generation fails, preserve original texture and smoke without scaling. Game compilation and visual testing pending.

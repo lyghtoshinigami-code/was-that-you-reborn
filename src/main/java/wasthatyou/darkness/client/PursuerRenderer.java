@@ -15,9 +15,9 @@ final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
         shadowRadius=0.55f;
     }
     @Override public void render(ListeningEntity entity,float yaw,float partialTick,PoseStack poses,MultiBufferSource buffers,int light){
-        // Hold the full authored recoil, then contract the silhouette into the smoke.
+        // Preserve the full silhouette scale; the texture erodes into smoke.
         float visible=entity.repelling()?PursuerPresentation.visibleScale(entity.repulsionAge()+partialTick):1.0f;
-        withScale(0.70f*Math.max(0.005f,visible));
+        withScale(0.70f);
         shadowRadius=0.55f*visible;
         super.render(entity,yaw,partialTick,poses,buffers,light);
     }
