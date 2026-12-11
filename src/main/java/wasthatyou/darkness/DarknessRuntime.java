@@ -22,6 +22,7 @@ public final class DarknessRuntime {
     private static int tick;
     private static DarknessDomain.Balance balance=DarknessDomain.DEFAULT;
     private static final java.util.Random RANDOM=new java.util.Random();
+    private static final String VERSION="EXPANSION-1";
     private static State initial(){return new State(DarknessDomain.State.initial(balance),false);}
     private DarknessRuntime() {}
 
@@ -29,7 +30,8 @@ public final class DarknessRuntime {
         PayloadTypeRegistry.playS2C().register(DarknessPayload.TYPE, DarknessPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(LightRepelledPayload.TYPE, LightRepelledPayload.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(DarknessRuntime::update);
-        ServerLifecycleEvents.SERVER_STARTED.register(server-> { balance=DarknessBalanceConfig.load(); states.clear();tick=0; });
+        ServerLifecycleEvents.SERVER_STARTED.register(server-> { balance=DarknessBalanceConfig.load(); states.clear();tick=0;
+            System.out.println("[WTY DARKNESS] "+VERSION+" loaded: "+balance); });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> { states.clear(); tick = 0; });
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) ->
             dispatcher.register(Commands.literal("wtydark")
@@ -38,9 +40,13 @@ public final class DarknessRuntime {
                     ServerPlayer p = ctx.getSource().getPlayerOrException();
                     State state = states.getOrDefault(p, initial());
                     var d=state.domain();
-                    ctx.getSource().sendSuccess(() -> Component.literal("[WTY DARKNESS] active=" +
+                    ctx.getSource().sendSuccess(() -> Component.literal("[WTY DARKNESS "+VERSION+"] active=" +
                         state.active + " exposure=" + d.exposure() + "/" + DarknessRules.FATAL_TICKS +
-                        " light="+d.light()+" band="+d.band()+" tolerance="+d.tolerance()+
+                        " light="+d.light()+" band="+switch(d.band()){
+                            case DarknessDomain.DARK -> "DARK"; case DarknessDomain.CLOSE -> "CLOSE";
+                            case DarknessDomain.PERIPHERAL -> "PERIPHERAL"; case DarknessDomain.DISTANT -> "DISTANT";
+                            default -> "SAFE";
+                        }+" tolerance="+d.tolerance()+
                         " presence="+d.partialPresence()+" cooldown="+d.cooldown()+
                         " stage=" + DarknessRules.stage(d.exposure())), false);
                     return 1;
