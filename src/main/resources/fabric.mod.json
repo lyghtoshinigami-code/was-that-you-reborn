@@ -18,7 +18,8 @@
       "wasthatyou.darkness.DarknessInitializer"
     ],
     "voicechat": [
-      "wasthatyou.voice.WTYVoicePlugin"
+      "wasthatyou.voice.WTYVoicePlugin",
+      "wasthatyou.darkness.events.EncounterVoiceActivity"
     ],
     "client": [
       "wasthatyou.darkness.client.DarknessClient",

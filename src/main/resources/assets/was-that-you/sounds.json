@@ -161,5 +161,19 @@
         "name": "wty_darkness_audio:darkness/adaptive/growl_03"
       }
     ]
+  },
+  "darkness.blackout_start": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/growl_02"
+      }
+    ]
+  },
+  "darkness.dead_silence_start": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/growl_03"
+      }
+    ]
   }
 }

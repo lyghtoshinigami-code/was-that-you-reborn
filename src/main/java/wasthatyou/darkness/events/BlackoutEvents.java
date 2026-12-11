@@ -1,0 +1,144 @@
+package wasthatyou.darkness.events;
+
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.phys.Vec3;
+import wasthatyou.darkness.DarknessMilestones;
+import wasthatyou.darkness.DarknessRules;
+
+public final class BlackoutEvents {
+    private record Encounter(int kind,int id,ServerLevel level,UUID owner,BlackoutRegion region,
+                             long end,ListeningEntity entity){}
+    private static Encounter active;
+    private static long nextEligible;
+    private static int sequence;
+    private BlackoutEvents(){}
+    public static void initialize(){
+        EncounterEntities.initialize();
+        PayloadTypeRegistry.playS2C().register(EncounterPayload.TYPE,EncounterPayload.CODEC);
+        ServerLifecycleEvents.SERVER_STARTED.register(s->{active=null;sequence=0;nextEligible=s.overworld().getGameTime()+EncounterRules.INITIAL_DELAY;EncounterVoiceActivity.clear();});
+        ServerLifecycleEvents.SERVER_STOPPING.register(s->{end(s,false);EncounterVoiceActivity.clear();});
+        ServerPlayConnectionEvents.DISCONNECT.register((handler,s)->{
+            var p=handler.player;EncounterVoiceActivity.forget(p.getUUID());
+            if(active!=null&&active.owner().equals(p.getUUID()))end(s,false);
+        });
+        ServerTickEvents.END_SERVER_TICK.register(BlackoutEvents::tick);
+        CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("wtydark")
+            .then(Commands.literal("blackout").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.BLACKOUT,true)?1:0))
+            .then(Commands.literal("dead_silence").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.DEAD_SILENCE,true)?1:0))
+            .then(Commands.literal("stop").requires(s->s.hasPermission(2)).executes(c->{end(c.getSource().getServer(),false);return 1;}))
+            .then(Commands.literal("hearing").then(Commands.literal("allow").executes(c->{EncounterVoiceActivity.allow(c.getSource().getPlayerOrException().getUUID(),true);return 1;}))
+                .then(Commands.literal("deny").executes(c->{EncounterVoiceActivity.allow(c.getSource().getPlayerOrException().getUUID(),false);return 1;})))));
+    }
+    private static boolean eligible(ServerPlayer p){
+        return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!p.isSleeping()&&p.serverLevel().dimension().equals(Level.OVERWORLD);
+    }
+    private static boolean inside(Encounter e,ServerPlayer p){
+        var pos=p.blockPosition();
+        return p.serverLevel()==e.level()&&e.region().contains(pos.getX(),pos.getY(),pos.getZ());
+    }
+    public static boolean silence(ServerPlayer p){var e=active;return e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&inside(e,p);}
+    public static boolean suppresses(ServerPlayer p){var e=active;return e!=null&&inside(e,p);}
+    public static void hear(ServerLevel level,Vec3 source,double radius){
+        var e=active;if(e==null||e.kind()!=EncounterRules.DEAD_SILENCE||e.level()!=level||e.entity()==null||!e.entity().isAlive())return;
+        var mob=e.entity();
+        if(EncounterRules.audible(mob.position().distanceTo(source),false,radius))mob.hear(source);
+    }
+    private static ListeningEntity spawn(ServerPlayer p,BlackoutRegion region){
+        var l=p.serverLevel();var base=p.blockPosition();
+        for(int attempt=0;attempt<24;attempt++){
+            double angle=attempt*Math.PI/12.0;
+            int dx=(int)Math.round(Math.cos(angle)*7),dz=(int)Math.round(Math.sin(angle)*7);
+            for(int dy:new int[]{0,-1,1,-2,2}){
+                BlockPos q=base.offset(dx,dy,dz);
+                if(!region.contains(q.getX(),q.getY(),q.getZ())||!l.hasChunkAt(q)||!l.getBlockState(q.below()).isSolidRender(l,q.below()))continue;
+                var mob=EncounterEntities.LISTENER.create(l);
+                if(mob==null)return null;
+                mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,0,0);
+                if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
+                mob.bind(region);
+                if(l.addFreshEntity(mob))return mob;
+                mob.discard();
+            }
+        }
+        return null;
+    }
+    private static boolean start(ServerPlayer p,int kind,boolean forced){
+        if(active!=null||!eligible(p)){System.out.println("[WTY ENCOUNTER] start refused: active or ineligible");return false;}
+        var l=p.serverLevel();var pos=p.blockPosition();
+        var region=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),EncounterRules.RADIUS,EncounterRules.HALF_HEIGHT);
+        ListeningEntity mob=kind==EncounterRules.DEAD_SILENCE?spawn(p,region):null;
+        if(kind==EncounterRules.DEAD_SILENCE&&mob==null){System.out.println("[WTY ENCOUNTER] no collision-free spawn");return false;}
+        active=new Encounter(kind,++sequence,l,p.getUUID(),region,l.getGameTime()+EncounterRules.DURATION,mob);
+        BlackoutLighting.set(l.getLightEngine(),region);
+        if(kind==EncounterRules.BLACKOUT)DarknessMilestones.award(p,"powerless");
+        broadcast(p.getServer());
+        System.out.println("[WTY ENCOUNTER] started "+kind+" | test="+forced);
+        return true;
+    }
+    private static void broadcast(MinecraftServer s){
+        var e=active;if(e==null)return;
+        int remaining=(int)Math.max(0,e.end()-e.level().getGameTime());
+        var payload=new EncounterPayload(e.kind(),e.id(),e.region(),remaining);
+        for(ServerPlayer p:s.getPlayerList().getPlayers())
+            if(p.serverLevel()==e.level()&&ServerPlayNetworking.canSend(p,EncounterPayload.TYPE))ServerPlayNetworking.send(p,payload);
+    }
+    private static void end(MinecraftServer s,boolean completed){
+        var e=active;if(e==null)return;
+        active=null;BlackoutLighting.set(e.level().getLightEngine(),null);
+        if(e.entity()!=null)e.entity().discard();
+        EncounterVoiceActivity.eligible(Set.of());
+        var payload=new EncounterPayload(0,e.id(),e.region(),0);
+        for(ServerPlayer p:s.getPlayerList().getPlayers())
+            if(ServerPlayNetworking.canSend(p,EncounterPayload.TYPE))ServerPlayNetworking.send(p,payload);
+        var owner=s.getPlayerList().getPlayer(e.owner());
+        if(completed&&owner!=null&&eligible(owner)&&e.kind()==EncounterRules.DEAD_SILENCE)DarknessMilestones.award(owner,"not_a_sound");
+        nextEligible=s.overworld().getGameTime()+EncounterRules.COOLDOWN;
+        System.out.println("[WTY ENCOUNTER] ended "+e.kind()+" completed="+completed);
+    }
+    private static void tick(MinecraftServer s){
+        long time=s.overworld().getGameTime();
+        var e=active;
+        if(e!=null){
+            var owner=s.getPlayerList().getPlayer(e.owner());
+            if(owner==null||!eligible(owner)||owner.serverLevel()!=e.level()){end(s,false);return;}
+            if(time>=e.end()){end(s,true);return;}
+            if(e.entity()!=null&&!e.entity().isAlive()){end(s,false);return;}
+            if(e.kind()==EncounterRules.DEAD_SILENCE){
+                var ids=new HashSet<UUID>();
+                for(ServerPlayer p:e.level().players())if(eligible(p)&&inside(e,p)&&EncounterVoiceActivity.allowed(p.getUUID()))ids.add(p.getUUID());
+                EncounterVoiceActivity.eligible(ids);
+                if(time%5==0)for(ServerPlayer p:e.level().players())if(EncounterVoiceActivity.consume(p.getUUID()))hear(e.level(),p.position(),12);
+            }
+            if(time%20==0)broadcast(s);
+            return;
+        }
+        if(time<nextEligible||time%100!=0)return;
+        nextEligible=time+100;
+        for(ServerPlayer p:s.getPlayerList().getPlayers()){
+            if(!eligible(p))continue;
+            var l=p.serverLevel();var pos=p.blockPosition();
+            if(l.canSeeSky(pos)||l.getBrightness(LightLayer.BLOCK,pos)<4||DarknessRules.effectiveSky(l.getBrightness(LightLayer.SKY,pos),l.getDayTime())>=4)continue;
+            boolean heard=DarknessMilestones.earned(p,"something_is_wrong"),powerless=DarknessMilestones.earned(p,"powerless");
+            boolean survived=DarknessMilestones.earned(p,"safe_for_now")||DarknessMilestones.earned(p,"not_yet");
+            int kind=EncounterRules.available(time,heard,powerless,survived);
+            if(kind==EncounterRules.NONE||l.random.nextInt(12)!=0)continue;
+            if(kind==EncounterRules.DEAD_SILENCE&&l.random.nextBoolean())kind=EncounterRules.BLACKOUT;
+            if(start(p,kind,false))return;
+        }
+    }
+}

@@ -28,5 +28,10 @@
   "category.was-that-you": "Was That You? — Reborn",
   "key.was-that-you.darkness_debug": "Diagnóstico do DARKNESS",
   "advancement.was-that-you.reborn.safe_for_now": "Safe for Now",
-  "advancement.was-that-you.reborn.safe_for_now.description": "Encontre refúgio na luz."
+  "advancement.was-that-you.reborn.safe_for_now.description": "Encontre refúgio na luz.",
+  "advancement.was-that-you.reborn.powerless": "Powerless",
+  "advancement.was-that-you.reborn.powerless.description": "A luz nem sempre estará lá.",
+  "advancement.was-that-you.reborn.not_a_sound": "Not a Sound",
+  "advancement.was-that-you.reborn.not_a_sound.description": "Nem tudo precisa enxergar.",
+  "entity.was-that-you.listener": "He Wanted to Be"
 }
