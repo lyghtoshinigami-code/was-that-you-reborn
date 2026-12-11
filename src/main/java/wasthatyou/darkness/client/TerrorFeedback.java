@@ -74,13 +74,14 @@ final class TerrorFeedback {
         float pitch=running?1.14f+RANDOM.nextFloat()*0.08f:0.83f+RANDOM.nextFloat()*0.08f;
         float volume=TerrorCues.foregroundGain(running?0.50f:0.46f,exposure);
         var group=List.of(spatial("heavy_step",volume,pitch,sx,p.getY(),sz),
-            spatial("heavy_chain",volume*0.46f,pitch*0.95f,sx,p.getY(),sz));
+            spatial("heavy_chain",volume*0.22f,pitch*0.95f,sx,p.getY(),sz));
         while(movement.size()>=2)movement.removeFirst().forEach(TerrorFeedback::stop);
         movement.addLast(group);
         group.forEach(client.getSoundManager()::play);
     }
     private static void playScattered(ScatteredSounds.Cue cue,int exposure){
-        if(cue.kind()==ScatteredSounds.Kind.HEAVY_STEP)return; // dedicated adaptive lane
+        if(cue.kind()==ScatteredSounds.Kind.HEAVY_STEP ||
+                cue.kind()==ScatteredSounds.Kind.FOOTSTEP || cue.kind()==ScatteredSounds.Kind.WOOD)return; // all footsteps use custom adaptive lane
         var client=Minecraft.getInstance();
         if(client.player==null)return;
         var p=client.player;
@@ -104,15 +105,17 @@ final class TerrorFeedback {
     }
     private static String customNamespace(){
         var resources=Minecraft.getInstance().getResourceManager();
-        for(String ns:List.of("wty_darkness_audio","was-that-you")){
-            if(resources.getResource(ResourceLocation.fromNamespaceAndPath(ns,"sounds/darkness/tension/strings.ogg")).isPresent())return ns;
-        }
+        String ns="wty_darkness_audio";
+        if(resources.getResource(ResourceLocation.fromNamespaceAndPath(ns,"v4.marker")).isPresent()
+                && resources.getResource(ResourceLocation.fromNamespaceAndPath(ns,"sounds/darkness/tension/strings.ogg")).isPresent()
+                && resources.getResource(ResourceLocation.fromNamespaceAndPath(ns,"sounds/darkness/adaptive/step_01.ogg")).isPresent()
+                && resources.getResource(ResourceLocation.fromNamespaceAndPath(ns,"sounds/darkness/adaptive/repel_roar.ogg")).isPresent())return ns;
         return null;
     }
     private static ResourceLocation cueId(String key){
         String ns=customNamespace();
         boolean custom=key.equals("heavy_step")||key.equals("breath")||key.equals("growl")||key.equals("presence");
-        return ResourceLocation.fromNamespaceAndPath(custom && ns!=null?ns:"was-that-you","darkness.scatter."+key);
+        return ResourceLocation.fromNamespaceAndPath(custom?"wty_darkness_audio":"was-that-you","darkness.scatter."+key);
     }
     private static SoundEvent layerSound(boolean upper){
         String ns=customNamespace();
@@ -144,7 +147,7 @@ final class TerrorFeedback {
             this.upper=upper;
             looping=true; delay=0; relative=true;
             attenuation=SoundInstance.Attenuation.NONE;
-            volume=upper?0.34f:0.035f; pitch=upper?1.0f:0.55f;
+            volume=upper?0.02f:0.035f; pitch=upper?1.0f:0.55f;
         }
         void update(int exposure){
             desired=(float)(upper?TerrorCues.overtoneGain(exposure):TerrorCues.tensionGain(exposure));
@@ -184,7 +187,7 @@ final class TerrorFeedback {
             nextCue=0;beatDelay=0;foregroundTicks=0;
             while(nextCue<schedule.size() && schedule.get(nextCue).tick()<Math.max(manifestationTick,exposure-10))nextCue++;
             String ns=customNamespace();
-            System.out.println("[WTY DARKNESS] AUDIO="+(ns==null?"VANILLA_FALLBACK (strings missing)":ns)+" presenceDelayTicks="+manifestationTick);
+            System.out.println("[WTY DARKNESS] AUDIO="+(ns==null?"V4 MISSING (custom creature effects unavailable)":"V4 "+ns)+" presenceDelayTicks="+manifestationTick);
         }
         if(exposure>=DarknessRules.FATAL_TICKS){
             clearScattered();clearMovement();stop(beat);stopTension();beat=null;
@@ -241,7 +244,11 @@ final class TerrorFeedback {
         stop(repelled);
         // V3 creature recoil already contains the impact, mixed into one bounded asset.
         String ns=customNamespace();
-        repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns==null?"was-that-you":ns,"darkness.repel")),1.0f,0.82f);
+        if(ns==null){
+            System.err.println("[WTY DARKNESS] V4 repulsion missing; no vanilla substitute");
+            return;
+        }
+        repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns,"darkness.repel")),1.0f,0.82f);
     }
     static void disconnect(){
         accept(0,false);stop(finale);finale=null;stop(repelled);repelled=null;
