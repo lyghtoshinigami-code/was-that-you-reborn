@@ -27,7 +27,7 @@ final class PursuerAudio {
         if(mc.level==null||mc.player==null||!DarknessClient.terrorSoundsEnabled()){steps.clear();return;}
         var seen=new HashSet<UUID>();
         for(var entity:mc.level.entitiesForRendering()){
-            if(!(entity instanceof ListeningEntity mob)||mob.repelling()||!mob.isAlive()||mob.distanceToSqr(mc.player)>32*32)continue;
+            if(!(entity instanceof ListeningEntity mob)||mob.repelling()||mob.targeting()||!mob.isAlive()||mob.distanceToSqr(mc.player)>32*32)continue;
             UUID id=mob.getUUID();seen.add(id);
             var old=steps.get(id);Vec3 pos=mob.position();
             boolean running=mob.isSprinting();

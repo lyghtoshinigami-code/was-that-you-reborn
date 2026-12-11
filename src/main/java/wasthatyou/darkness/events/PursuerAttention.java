@@ -1,0 +1,21 @@
+package wasthatyou.darkness.events;
+
+/** Pure timing of a blind creature's acoustic attention. No player identity or position. */
+public final class PursuerAttention {
+    public enum Phase { PATROL, TARGET, PURSUE }
+    public static final int MIN_REACTION=20,MAX_REACTION=40,MEMORY=100;
+    private int reaction,memory,age;
+    public Phase phase(){return memory<=0?Phase.PATROL:reaction>0?Phase.TARGET:Phase.PURSUE;}
+    public int targetAge(){return phase()==Phase.TARGET?age:-1;}
+    public boolean hear(int requestedDelay){
+        boolean acquire=phase()==Phase.PATROL;
+        memory=MEMORY;
+        if(acquire){reaction=Math.max(MIN_REACTION,Math.min(MAX_REACTION,requestedDelay));age=0;}
+        return acquire;
+    }
+    public void tick(){
+        if(memory>0)memory--;
+        if(reaction>0){reaction--;age++;}
+        if(memory==0){reaction=0;age=0;}
+    }
+}
