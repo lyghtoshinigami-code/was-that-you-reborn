@@ -132,3 +132,6 @@ publishing {
 tasks.named('test', Test) {
 	useJUnitPlatform()
 }
+
+// Automatically select the verified local darkness pack for development launches.
+apply from: 'gradle/wty-darkness-audio.gradle'

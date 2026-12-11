@@ -1,0 +1,107 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.TaskAction
+
+// Local dev assets only. No download, save modification, or distribution.
+abstract class WtyInstallDarknessAudio extends DefaultTask {
+    private static final String NAME = 'REBORN_Darkness_Adaptive_Audio_V2.zip'
+    private static final String SHA = '55dd9cc702e8da9940e2a6f65845551e9e05e7c0572a0731b8e9abea6bc5de99'
+    @Internal abstract DirectoryProperty getRunDir()
+    @Internal abstract DirectoryProperty getRootDir()
+    @Internal abstract Property<String> getHomeDir()
+    @Internal abstract Property<String> getExplicitPack()
+
+    private static boolean verified(File f) {
+        if (!f.isFile() || f.length() > 2_000_000L) return false
+        return MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() == SHA
+    }
+
+    @TaskAction void install() {
+        File run = runDir.get().asFile
+        File packDir = new File(run, 'resourcepacks')
+        File target = new File(packDir, NAME)
+        List<File> candidates = [target]
+        if (explicitPack.get()) candidates.add(new File(explicitPack.get()))
+        candidates.add(new File(rootDir.get().asFile, NAME))
+        candidates.add(new File(new File(homeDir.get(), 'Downloads'), NAME))
+        File source = candidates.find { verified(it) }
+        if (source == null) {
+            logger.lifecycle('[WTY DARKNESS] V2 audio ZIP not found. Existing resource packs left unchanged.')
+            return
+        }
+
+        Files.createDirectories(packDir.toPath())
+        if (!verified(target)) {
+            if (target.exists()) {
+                File backup = new File(packDir, NAME + '.backup')
+                if (backup.exists()) {
+                    logger.warn('[WTY DARKNESS] Existing invalid pack and backup found; refusing to overwrite either.')
+                    return
+                }
+                Files.copy(target.toPath(), backup.toPath())
+            }
+            File staged = Files.createTempFile(packDir.toPath(), 'wty-audio-', '.tmp').toFile()
+            try {
+                Files.copy(source.toPath(), staged.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                if (!verified(staged)) throw new IOException('WTY audio checksum mismatch')
+                Files.move(staged.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(staged.toPath())
+            }
+        }
+
+        File options = new File(run, 'options.txt')
+        List<String> lines = options.isFile() ? options.readLines('UTF-8') : []
+        Set<String> managed = [
+            'file/REBORN_Darkness_Strings.zip',
+            'file/REBORN_Darkness_Adaptive_Audio.zip',
+            'file/' + NAME
+        ] as Set
+        int index = lines.findIndexOf { it.startsWith('resourcePacks:') }
+        List selected
+        try {
+            selected = index < 0 ? [] : new JsonSlurper().parseText(lines[index].substring('resourcePacks:'.length())) as List
+            if (selected.any { !(it instanceof String) }) throw new IllegalArgumentException('Invalid pack list')
+        } catch (Exception ex) {
+            logger.warn('[WTY DARKNESS] Cannot parse resourcePacks. ZIP installed; options unchanged.')
+            return
+        }
+        List next = selected.findAll { !managed.contains(it) } + ['file/' + NAME]
+        if (index >= 0 && selected == next) {
+            logger.lifecycle('[WTY DARKNESS] Adaptive Audio V2 already active.')
+            return
+        }
+        String line = 'resourcePacks:' + JsonOutput.toJson(next)
+        if (index < 0) lines.add(line) else lines[index] = line
+
+        // Preserve the user's settings; back up before the first change.
+        File backup = new File(run, 'options.txt.wty-audio-backup')
+        if (options.isFile() && !backup.exists()) Files.copy(options.toPath(), backup.toPath())
+        Files.createDirectories(run.toPath())
+        File stagedOptions = Files.createTempFile(run.toPath(), 'wty-options-', '.tmp').toFile()
+        try {
+            stagedOptions.setText(lines.join(System.lineSeparator()) + System.lineSeparator(), 'UTF-8')
+            Files.move(stagedOptions.toPath(), options.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(stagedOptions.toPath())
+        }
+        logger.lifecycle('[WTY DARKNESS] Adaptive Audio V2 installed and selected; other resource packs preserved.')
+    }
+}
+
+def installWtyDarknessAudio = tasks.register('installWtyDarknessAudio', WtyInstallDarknessAudio) {
+    runDir.set(layout.projectDirectory.dir('run'))
+    rootDir.set(layout.projectDirectory)
+    homeDir.set(providers.systemProperty('user.home'))
+    explicitPack.set(providers.gradleProperty('wtyAudioPack').orElse(''))
+}
+tasks.matching { it.name == 'runClient' }.configureEach {
+    dependsOn(installWtyDarknessAudio)
+}
