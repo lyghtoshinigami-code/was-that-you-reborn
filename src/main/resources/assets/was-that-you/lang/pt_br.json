@@ -1,3 +1,27 @@
 {
-  "message.was-that-you.dark_terror": "A escuridão te consumiu."
+  "message.was-that-you.dark_terror": "A escuridão te consumiu.",
+  "advancement.was-that-you.reborn.root": "A New Beginning",
+  "advancement.was-that-you.reborn.root.description": "Você chegou.",
+  "advancement.was-that-you.reborn.before_nightfall": "Before Nightfall",
+  "advancement.was-that-you.reborn.before_nightfall.description": "Não espere escurecer.",
+  "advancement.was-that-you.reborn.something_is_wrong": "Something Is Wrong",
+  "advancement.was-that-you.reborn.something_is_wrong.description": "Consegue ouvir?",
+  "advancement.was-that-you.reborn.not_yet": "Not Yet",
+  "advancement.was-that-you.reborn.not_yet.description": "Mantenha a chama acesa.",
+  "advancement.was-that-you.reborn.too_late": "Too Late",
+  "advancement.was-that-you.reborn.too_late.description": "Você deveria ter levado mais.",
+  "advancement.was-that-you.reborn.another_morning": "Another Morning",
+  "advancement.was-that-you.reborn.another_morning.description": "Por enquanto, acabou.",
+  "advancement.was-that-you.reborn.under_the_weather": "Under the Weather",
+  "advancement.was-that-you.reborn.under_the_weather.description": "Nem toda chama resiste.",
+  "advancement.was-that-you.reborn.a_little_warmer": "A Little Warmer",
+  "advancement.was-that-you.reborn.a_little_warmer.description": "Ainda pode ser útil.",
+  "item.was-that-you.wet_coal": "Carvão molhado",
+  "item.was-that-you.wet_charcoal": "Carvão vegetal molhado",
+  "block.was-that-you.damp_torch_1": "Tocha úmida",
+  "block.was-that-you.damp_wall_torch_1": "Tocha úmida",
+  "block.was-that-you.damp_torch_2": "Tocha úmida",
+  "block.was-that-you.damp_wall_torch_2": "Tocha úmida",
+  "block.was-that-you.damp_torch_3": "Tocha apagada",
+  "block.was-that-you.damp_wall_torch_3": "Tocha apagada"
 }

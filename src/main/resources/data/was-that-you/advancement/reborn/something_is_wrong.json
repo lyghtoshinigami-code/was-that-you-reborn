@@ -1,0 +1,28 @@
+{
+  "parent": "was-that-you:reborn/root",
+  "display": {
+    "icon": {
+      "id": "minecraft:sculk_sensor"
+    },
+    "title": {
+      "translate": "advancement.was-that-you.reborn.something_is_wrong"
+    },
+    "description": {
+      "translate": "advancement.was-that-you.reborn.something_is_wrong.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "event": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "event"
+    ]
+  ]
+}

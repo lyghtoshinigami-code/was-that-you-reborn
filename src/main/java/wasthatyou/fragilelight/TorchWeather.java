@@ -1,0 +1,77 @@
+package wasthatyou.fragilelight;
+
+import java.util.*;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.block.state.BlockState;
+
+public final class TorchWeather {
+    private record Exposure(boolean raining,int seconds){}
+    private record Change(BlockPos pos,BlockState old,int next){}
+    private static final Map<ServerLevel,Map<LevelChunk,Map<BlockPos,Exposure>>> worlds=new IdentityHashMap<>();
+    private TorchWeather(){}
+    static void initialize(){
+        ServerChunkEvents.CHUNK_LOAD.register(TorchWeather::load);
+        ServerChunkEvents.CHUNK_UNLOAD.register((level,chunk)->{
+            var m=worlds.get(level);if(m!=null)m.remove(chunk);
+        });
+        ServerTickEvents.END_WORLD_TICK.register(TorchWeather::tick);
+        ServerLifecycleEvents.SERVER_STOPPED.register(s->worlds.clear());
+    }
+    private static void load(ServerLevel level,LevelChunk chunk){
+        if(!level.dimension().equals(Level.OVERWORLD))return;
+        var positions=new HashMap<BlockPos,Exposure>();
+        var sections=chunk.getSections();
+        int ox=chunk.getPos().getMinBlockX(),oz=chunk.getPos().getMinBlockZ();
+        for(int i=0;i<sections.length;i++){
+            var section=sections[i];
+            if(!section.maybeHas(FragileBlocks::tracked))continue;
+            int oy=level.getMinBuildHeight()+i*16;
+            for(int x=0;x<16;x++)for(int y=0;y<16;y++)for(int z=0;z<16;z++)
+                if(FragileBlocks.tracked(section.getBlockState(x,y,z)))
+                    positions.put(new BlockPos(ox+x,oy+y,oz+z),new Exposure(false,0));
+        }
+        worlds.computeIfAbsent(level,k->new IdentityHashMap<>()).put(chunk,positions);
+    }
+    public static void changed(LevelChunk chunk,BlockPos pos,BlockState old,BlockState now){
+        if(!(chunk.getLevel() instanceof ServerLevel level)||old==null)return;
+        if(!FragileBlocks.tracked(old)&&!FragileBlocks.tracked(now))return;
+        var map=worlds.get(level);if(map==null)return;
+        var positions=map.get(chunk);if(positions==null)return;
+        if(FragileBlocks.tracked(now))positions.put(pos.immutable(),new Exposure(false,0));
+        else positions.remove(pos);
+    }
+    private static void tick(ServerLevel level){
+        if(level.getGameTime()%20!=0)return;
+        var chunks=worlds.get(level);if(chunks==null)return;
+        var changes=new ArrayList<Change>();
+        for(var chunkEntry:chunks.entrySet()){
+            if(!level.shouldTickBlocksAt(chunkEntry.getKey().getPos().toLong()))continue;
+            var iter=chunkEntry.getValue().entrySet().iterator();
+            while(iter.hasNext()){
+                var e=iter.next();BlockPos pos=e.getKey();
+                BlockState s=chunkEntry.getKey().getBlockState(pos);
+                int stage=FragileBlocks.stage(s);
+                if(stage<0){iter.remove();continue;}
+                boolean rain=level.isRainingAt(pos);
+                int next=FragileRules.nextStage(stage,rain);
+                if(next==stage){e.setValue(new Exposure(rain,0));continue;}
+                int seconds=e.getValue().raining()==rain?e.getValue().seconds()+1:1;
+                if(seconds>=FragileRules.STAGE_SECONDS){
+                    changes.add(new Change(pos,s,next));e.setValue(new Exposure(rain,0));
+                }else e.setValue(new Exposure(rain,seconds));
+            }
+        }
+        // Apply after iteration because the chunk hook also updates this index.
+        for(var change:changes){
+            if(!level.hasChunkAt(change.pos())||!level.getBlockState(change.pos()).equals(change.old()))continue;
+            if(level.setBlock(change.pos(),FragileBlocks.withStage(change.old(),change.next()),3)&&change.next()==3)
+                RebornAdvancements.witness(level,change.pos(),"under_the_weather");
+        }
+    }
+}

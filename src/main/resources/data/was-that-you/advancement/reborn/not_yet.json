@@ -1,0 +1,28 @@
+{
+  "parent": "was-that-you:reborn/something_is_wrong",
+  "display": {
+    "icon": {
+      "id": "minecraft:lantern"
+    },
+    "title": {
+      "translate": "advancement.was-that-you.reborn.not_yet"
+    },
+    "description": {
+      "translate": "advancement.was-that-you.reborn.not_yet.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "event": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "event"
+    ]
+  ]
+}

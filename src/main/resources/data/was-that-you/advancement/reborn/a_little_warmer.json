@@ -1,0 +1,28 @@
+{
+  "parent": "was-that-you:reborn/under_the_weather",
+  "display": {
+    "icon": {
+      "id": "minecraft:coal"
+    },
+    "title": {
+      "translate": "advancement.was-that-you.reborn.a_little_warmer"
+    },
+    "description": {
+      "translate": "advancement.was-that-you.reborn.a_little_warmer.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "event": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "event"
+    ]
+  ]
+}

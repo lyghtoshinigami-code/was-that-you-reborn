@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "wasthatyou.fragilelight.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ChunkTorchMixin",
+    "DroppedCoalMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

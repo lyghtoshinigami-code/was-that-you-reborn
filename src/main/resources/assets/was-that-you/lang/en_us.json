@@ -1,3 +1,27 @@
 {
-  "message.was-that-you.dark_terror": "The darkness consumed you."
+  "message.was-that-you.dark_terror": "The darkness consumed you.",
+  "advancement.was-that-you.reborn.root": "A New Beginning",
+  "advancement.was-that-you.reborn.root.description": "You arrived.",
+  "advancement.was-that-you.reborn.before_nightfall": "Before Nightfall",
+  "advancement.was-that-you.reborn.before_nightfall.description": "Do not wait for darkness.",
+  "advancement.was-that-you.reborn.something_is_wrong": "Something Is Wrong",
+  "advancement.was-that-you.reborn.something_is_wrong.description": "Can you hear it?",
+  "advancement.was-that-you.reborn.not_yet": "Not Yet",
+  "advancement.was-that-you.reborn.not_yet.description": "Keep the flame alive.",
+  "advancement.was-that-you.reborn.too_late": "Too Late",
+  "advancement.was-that-you.reborn.too_late.description": "You should have brought more.",
+  "advancement.was-that-you.reborn.another_morning": "Another Morning",
+  "advancement.was-that-you.reborn.another_morning.description": "For now, it is over.",
+  "advancement.was-that-you.reborn.under_the_weather": "Under the Weather",
+  "advancement.was-that-you.reborn.under_the_weather.description": "Not every flame endures.",
+  "advancement.was-that-you.reborn.a_little_warmer": "A Little Warmer",
+  "advancement.was-that-you.reborn.a_little_warmer.description": "It might still be useful.",
+  "item.was-that-you.wet_coal": "Wet Coal",
+  "item.was-that-you.wet_charcoal": "Wet Charcoal",
+  "block.was-that-you.damp_torch_1": "Damp Torch",
+  "block.was-that-you.damp_wall_torch_1": "Damp Torch",
+  "block.was-that-you.damp_torch_2": "Damp Torch",
+  "block.was-that-you.damp_wall_torch_2": "Damp Torch",
+  "block.was-that-you.damp_torch_3": "Extinguished Torch",
+  "block.was-that-you.damp_wall_torch_3": "Extinguished Torch"
 }

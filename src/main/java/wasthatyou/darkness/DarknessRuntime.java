@@ -70,6 +70,9 @@ public final class DarknessRuntime {
                             DarknessRules.stage(next) || (old.ticks > 0 && next == 0))) {
                 ServerPlayNetworking.send(p, new DarknessPayload(active, next));
             }
+            if (next==30) wasthatyou.fragilelight.RebornAdvancements.award(p,"something_is_wrong");
+            if (next==0 && DarknessRules.lightRepelled(old.ticks, eligible, block))
+                wasthatyou.fragilelight.RebornAdvancements.award(p,"not_yet");
             if (next == 0 && DarknessRules.lightRepelled(old.ticks, eligible, block)
                     && ServerPlayNetworking.canSend(p, LightRepelledPayload.TYPE)) {
                 // The ordinary reset packet is sent first; the reaction is one-shot.
@@ -79,6 +82,7 @@ public final class DarknessRuntime {
                 states.put(p, new State(0, active));
                 p.sendSystemMessage(Component.translatable("message.was-that-you.dark_terror"));
                 p.kill();
+                if (!p.isAlive()) wasthatyou.fragilelight.RebornAdvancements.award(p,"too_late");
             }
         }
     }
