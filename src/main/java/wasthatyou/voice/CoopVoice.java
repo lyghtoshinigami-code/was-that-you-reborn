@@ -68,7 +68,12 @@ final class CoopVoice {
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment) -> dispatcher.register(
                 Commands.literal("wtycoop")
                 .requires(source -> source.getEntity() instanceof ServerPlayer)
-                .executes(c -> status(c.getSource().getPlayerOrException()))
+                .executes(c -> {
+                    var p=c.getSource().getPlayerOrException();
+                    boolean member=bank(p.getServer(),p.getUUID()).coopMember();
+                    return multiplayer(p.getServer()) && ConsentNet.open(p,true,member ? ConsentNet.COOP : 0)
+                            ? 1 : status(p);
+                })
                 .then(Commands.literal("entrar").executes(c -> join(c.getSource().getPlayerOrException())))
                 .then(Commands.literal("sair").executes(c -> leave(c.getSource().getPlayerOrException())))
                 .then(Commands.literal("testar").requires(source -> source.hasPermission(2))
@@ -95,8 +100,31 @@ final class CoopVoice {
         if (!multiplayer(server)) return;
         if (bank(server,p.getUUID()).coopMember()) {
             LISTENING.add(p.getUUID());
-            tell(p,"Sua voz está sendo gravada neste servidor e a entidade pode imitá-la quando você sair. /wtycoop sair apaga tudo.");
-        } else tell(p,"Este servidor tem imitação de voz. Para participar: /wtycoop entrar");
+            // Above the hotbar, not in chat: members are reminded that capture is on.
+            p.displayClientMessage(Component.literal("Gravação de voz ativa neste servidor"),true);
+        } else if (!Files.exists(declined(server,p.getUUID())) && !ConsentNet.open(p,true,0)) {
+            tell(p,"Este servidor tem imitação de voz. Para participar: /wtycoop entrar");
+        }
+    }
+    private static Path declined(MinecraftServer server,UUID id) { return root(server).resolve(id+".declined"); }
+    /** Answer from the permission screen. */
+    static void apply(ServerPlayer p,boolean participate) {
+        var server=p.getServer();
+        if (!multiplayer(server)) return;
+        var marker=declined(server,p.getUUID());
+        try {
+            if (participate) {
+                Files.deleteIfExists(marker);
+                bank(server,p.getUUID()).coopJoin();
+                LISTENING.add(p.getUUID());
+            } else {
+                LISTENING.remove(p.getUUID());
+                MICS.remove(p.getUUID());
+                if (bank(server,p.getUUID()).coopMember()) bank(server,p.getUUID()).erase();
+                Files.createDirectories(root(server));
+                Files.write(marker,new byte[0]);
+            }
+        } catch (IOException e) { tell(p,"Não foi possível salvar sua escolha."); }
     }
     private static int status(ServerPlayer p) {
         tell(p,"/wtycoop entrar: guarda as palavras que você falar no Voice Chat (fora de grupos), no computador do servidor. "

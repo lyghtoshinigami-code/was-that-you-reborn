@@ -91,6 +91,7 @@ final class VoiceConsent extends SavedData {
                 .executes(c -> {
                     var p=c.getSource().getPlayerOrException();
                     if (!privateOwner(p)) return 0;
+                    if (ConsentNet.open(p,false,currentFlags(p))) return 1;
                     notice(p); fragmentsNotice(p); importantNotice(p); localArchiveNotice(p);
                     p.sendSystemMessage(Component.literal("[WTY] Cache RAM opcional de falas completas: /wty consent archive ram on/off. O processo local continua após fechar o jogo."));
                     return 1;
@@ -109,6 +110,40 @@ final class VoiceConsent extends SavedData {
                     .then(Commands.literal("ram")
                         .then(Commands.literal("on").executes(c -> chooseRamArchive(c.getSource().getPlayerOrException(),true)))
                         .then(Commands.literal("off").executes(c -> chooseRamArchive(c.getSource().getPlayerOrException(),false)))));
+    }
+    private static boolean quiet;
+    /** Confirmations are skipped when the choice came from the screen. */
+    private static void say(ServerPlayer p,String message) {
+        if (!quiet) p.sendSystemMessage(Component.literal(message));
+    }
+    private static int currentFlags(ServerPlayer p) {
+        var d=get(p);
+        return (d.echo?ConsentNet.VOICE:0) | (d.fragments?ConsentNet.FRAGMENTS:0) | (d.important?ConsentNet.IMPORTANT:0)
+                | (d.localArchive?ConsentNet.LOCAL:0) | (d.ramArchive?ConsentNet.RAM:0)
+                | (VoiceEcho.wordBank(p).enabled()?ConsentNet.WORDS:0);
+    }
+    /** Applies the permission screen through the same paths as the commands. */
+    static void apply(ServerPlayer p,int flags) {
+        if (!privateOwner(p) || get(p).readOnly) return;
+        boolean voice=(flags&ConsentNet.VOICE)!=0;
+        quiet=true;
+        try {
+            var data=get(p);
+            if (!voice) choose(p,false);
+            else {
+                if (!data.echo || !data.language || !data.talk) choose(p,true);
+                chooseFragments(p,(flags&ConsentNet.FRAGMENTS)!=0);
+                chooseImportant(p,(flags&ConsentNet.IMPORTANT)!=0);
+                boolean local=(flags&ConsentNet.LOCAL)!=0, ram=(flags&ConsentNet.RAM)!=0;
+                if (local != data.localArchive) chooseLocalArchive(p,local);
+                if (ram != data.ramArchive) chooseRamArchive(p,ram);
+            }
+            var bank=VoiceEcho.wordBank(p);
+            if (voice && (flags&ConsentNet.FRAGMENTS)!=0 && (flags&ConsentNet.WORDS)!=0) bank.enable();
+            else if (bank.enabled()) bank.erase();
+        } catch (java.io.IOException e) {
+            p.sendSystemMessage(Component.literal("[WTY] Não foi possível atualizar as palavras salvas."));
+        } finally { quiet=false; }
     }
     private static void notice(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] Autorizar escuta, aprendizado e conversas neste mundo privado?").withStyle(ChatFormatting.GOLD));
@@ -158,11 +193,11 @@ final class VoiceConsent extends SavedData {
         if(!allow){
             VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.RAM_ARCHIVE);
             boolean cleared=RamSpeechArchive.clear(p);
-            p.sendSystemMessage(Component.literal(cleared?"[WTY] Cache RAM apagado e desativado."
-                :"[WTY] Cache RAM desativado; exclusão não confirmada. Encerre o processo auxiliar para apagar."));
+            if(cleared)say(p,"[WTY] Cache RAM apagado e desativado.");
+            else p.sendSystemMessage(Component.literal("[WTY] Cache RAM desativado; exclusão não confirmada. Encerre o processo auxiliar para apagar."));
             return cleared?1:0;
         }
-        p.sendSystemMessage(Component.literal("[WTY] Cache RAM autorizado: falas integrais de uma lista fixa, reprodução identificada. /wty memory ram"));
+        say(p,"[WTY] Cache RAM autorizado: falas integrais de uma lista fixa, reprodução identificada. /wty memory ram");
         return 1;
     }
     static boolean localArchiveAllowed(ServerPlayer p) {
@@ -181,7 +216,7 @@ final class VoiceConsent extends SavedData {
             VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.WHOLE_ARCHIVE);
             erased=WholeSpeechArchive.get(p).erase();
         }
-        p.sendSystemMessage(Component.literal(allow
+        if(!quiet||!erased)p.sendSystemMessage(Component.literal(allow
             ? "[WTY] Arquivo local autorizado. Salve manualmente em /wty memory archive save <1-6>."
             : erased?"[WTY] Arquivo local desativado e limpo; a exclusão será gravada ao salvar o mundo."
             :"[WTY] Arquivo local desativado; formato incompatível impediu a exclusão."));
@@ -199,7 +234,7 @@ final class VoiceConsent extends SavedData {
         if(!privateOwner(p)||!get(p).updateImportant(allow))return 0;
         importantPrompted=true;
         if(!allow)VoiceEcho.clearImportant();
-        p.sendSystemMessage(Component.literal(allow?"[WTY] Repertório importante autorizado. /wty consent archive off revoga."
+        if(!quiet)p.sendSystemMessage(Component.literal(allow?"[WTY] Repertório importante autorizado. /wty consent archive off revoga."
                 :"[WTY] Repertório importante apagado e desativado."));
         return 1;
     }
@@ -227,7 +262,7 @@ final class VoiceConsent extends SavedData {
             VoiceEcho.clearFragments(); FirstWords.clearLanguageContext();
         }
         fragmentsPrompted = true;
-        p.sendSystemMessage(Component.literal(allow ? "[WTY] Montagem de falas autorizada neste mundo. /wty consent fragments off revoga."
+        if(!quiet)p.sendSystemMessage(Component.literal(allow ? "[WTY] Montagem de falas autorizada neste mundo. /wty consent fragments off revoga."
                 : "[WTY] Montagem de falas desligada. Os demais sistemas de voz não foram alterados."));
         return 1;
     }
@@ -258,7 +293,7 @@ final class VoiceConsent extends SavedData {
         }
         restored = !allow;
         if(allow) restored = restoreSession(p,data);
-        p.sendSystemMessage(Component.literal(allow
+        if(!quiet)p.sendSystemMessage(Component.literal(allow
                 ? "[WTY] Autorização salva neste mundo. Aguardando conexão de voz, se necessário. /wty consent deny revoga."
                 : data.readOnly
                     ? "[WTY] Escuta desligada nesta sessão. O formato da preferência salva é incompatível."
@@ -320,8 +355,11 @@ final class VoiceConsent extends SavedData {
             promptedOwner = p.getUUID(); restored = false; fragmentsPrompted = false; importantPrompted=false;
             var data = get(p);
             if (data.readOnly) return;
-            if (!data.decided) notice(p);
-            else if (data.echo) p.sendSystemMessage(Component.literal("[WTY] Preferência de voz deste mundo autorizada. /wty consent deny para revogar."));
+            boolean undecided = !data.decided
+                    || data.language && (!data.fragmentsDecided || !data.importantDecided);
+            if (undecided && ConsentNet.open(p,false,currentFlags(p))) {
+                fragmentsPrompted = true; importantPrompted = true;
+            } else if (!data.decided) notice(p);
         }
         var data = get(p);
         if (!data.readOnly && data.language && !data.fragmentsDecided && !fragmentsPrompted) {

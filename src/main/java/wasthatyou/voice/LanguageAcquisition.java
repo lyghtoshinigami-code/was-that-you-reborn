@@ -153,10 +153,7 @@ public final class LanguageAcquisition {
         if (!usable(p)) return false;
         if (!ownerMatches(p)) { clear(); owner = p.getUUID(); world = p.getServer();
             nextStudy=System.nanoTime()+TimeUnit.SECONDS.toNanos(8);
-            tell(p,"Aprendizado ativado: palavras e expressões curtas podem ser salvas neste mundo. Evite falar dados pessoais. /wty consent deny revoga a voz; /wty memory forget apaga o vocabulário.");
         }
-        if (conversation && !talkAllowed)
-            tell(p,"Conversas ativadas. /wty consent deny desliga.");
         talkAllowed=conversation;
         return true;
     }

@@ -101,7 +101,6 @@ public final class VoiceEcho {
         owner = p.getUUID();
         ownerWorld = p.getServer();
         nextEcho = p.getServer().overworld().getGameTime() + 600;
-        tell(p, "Escuta ativada: trechos do Voice Chat podem ser repetidos para você. Apenas RAM, até 20 minutos. /wty consent deny apaga e desativa também nos próximos acessos.");
         System.out.println("[WTY ECHO] SESSION_ENABLED");
         return true;
     }
@@ -686,7 +685,7 @@ public final class VoiceEcho {
         System.out.println("[WTY ECHO] COMPOSITION_TEST_STARTED | words="+GameVoiceWords.phrase(candidate.phrase()).size());
         return 1;
     }
-    private static WordBank wordBank(ServerPlayer p) {
+    static WordBank wordBank(ServerPlayer p) {
         return new WordBank(p.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
                 .resolve("wty-voices").resolve(p.getUUID().toString()));
     }

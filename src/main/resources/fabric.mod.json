@@ -16,6 +16,9 @@
     "main": [
       "wasthatyou.WasThatYou"
     ],
+    "client": [
+      "wasthatyou.client.WasThatYouClient"
+    ],
     "voicechat": [
       "wasthatyou.voice.WTYVoicePlugin"
     ]
