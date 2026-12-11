@@ -43,8 +43,9 @@ public final class TorchWeather {
     public static void changed(LevelChunk chunk,BlockPos pos,BlockState old,BlockState now){
         if(!(chunk.getLevel() instanceof ServerLevel level)||old==null)return;
         if(!FragileBlocks.tracked(old)&&!FragileBlocks.tracked(now))return;
-        var map=worlds.get(level);if(map==null)return;
-        var positions=map.get(chunk);if(positions==null)return;
+        if(!level.dimension().equals(Level.OVERWORLD))return;
+        var map=worlds.computeIfAbsent(level,k->new IdentityHashMap<>());
+        var positions=map.computeIfAbsent(chunk,k->new HashMap<>());
         if(FragileBlocks.tracked(now))positions.put(pos.immutable(),new Exposure(false,0));
         else positions.remove(pos);
     }
@@ -60,7 +61,7 @@ public final class TorchWeather {
                 BlockState s=chunkEntry.getKey().getBlockState(pos);
                 int stage=FragileBlocks.stage(s);
                 if(stage<0){iter.remove();continue;}
-                boolean rain=level.isRainingAt(pos);
+                boolean rain=level.isRainingAt(pos)||level.isRainingAt(pos.above())&&level.canSeeSky(pos);
                 int next=FragileRules.nextStage(stage,rain);
                 if(next==stage){e.setValue(new Exposure(rain,0));continue;}
                 int seconds=e.getValue().raining()==rain?e.getValue().seconds()+1:1;
@@ -72,8 +73,10 @@ public final class TorchWeather {
         // Apply after iteration because the chunk hook also updates this index.
         for(var change:changes){
             if(!level.hasChunkAt(change.pos())||!level.getBlockState(change.pos()).equals(change.old()))continue;
-            if(level.setBlock(change.pos(),FragileBlocks.withStage(change.old(),change.next()),3)&&change.next()==3)
-                RebornAdvancements.witness(level,change.pos(),"under_the_weather");
+            if(level.setBlock(change.pos(),FragileBlocks.withStage(change.old(),change.next()),3)){
+                level.getChunkSource().getLightEngine().checkBlock(change.pos());
+                if(change.next()==3)RebornAdvancements.witness(level,change.pos(),"under_the_weather");
+            }
         }
     }
 }

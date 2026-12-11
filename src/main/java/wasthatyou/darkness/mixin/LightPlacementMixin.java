@@ -18,6 +18,7 @@ abstract class LightPlacementMixin {
     }
     @Inject(method="placeBlock",at=@At("RETURN"))
     private void wty$afterPlacement(BlockPlaceContext context,BlockState state,CallbackInfoReturnable<Boolean> cir){
+        if(cir.getReturnValue())wasthatyou.fragilelight.TorchMoisture.placed(context);
         if(context.getPlayer() instanceof ServerPlayer p)LightPlacement.finish(p,cir.getReturnValue());
     }
 }

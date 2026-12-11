@@ -7,13 +7,21 @@ class FragileRulesTest {
         assertEquals(1,FragileRules.nextStage(0,true));
         assertEquals(2,FragileRules.nextStage(1,true));
         assertEquals(3,FragileRules.nextStage(2,true));
-        assertEquals(3,FragileRules.nextStage(3,false));
+        assertEquals(2,FragileRules.nextStage(3,false));
         assertEquals(0,FragileRules.nextStage(1,false));
         assertEquals(1,FragileRules.nextStage(2,false));
         assertEquals(10,FragileRules.light(0));
-        assertEquals(9,FragileRules.light(1));
+        assertEquals(7,FragileRules.light(1));
         assertEquals(4,FragileRules.light(2));
-        assertEquals(0,FragileRules.light(3));
+        assertEquals(1,FragileRules.light(3));
+    }
+    @Test void portableMoisture(){
+        int p=0;
+        for(int i=0;i<45;i++)p=FragileRules.moistureProgress(p,true,false);
+        assertEquals(3,FragileRules.moistureStage(p));
+        assertEquals(1,FragileRules.light(FragileRules.moistureStage(p)));
+        for(int i=0;i<8;i++)p=FragileRules.moistureProgress(p,false,true);
+        assertEquals(0,p);
     }
     @Test void dryingRequiresShelterAndHeatAccelerates(){
         int normal=0,heated=0;

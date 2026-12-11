@@ -20,7 +20,7 @@ public final class FunctionalDynamicLight {
     private FunctionalDynamicLight(){}
     public static int emission(ItemStack stack,boolean underwater){
         if(stack.isEmpty())return 0;
-        if(stack.is(Items.TORCH))return underwater?0:10;
+        if(stack.is(Items.TORCH))return underwater?0:wasthatyou.fragilelight.TorchMoisture.light(stack);
         if(stack.is(Items.SOUL_TORCH)||stack.is(Items.REDSTONE_TORCH))
             return underwater?0:((BlockItem)stack.getItem()).getBlock().defaultBlockState().getLightEmission();
         if(stack.is(Items.LANTERN))return 15;

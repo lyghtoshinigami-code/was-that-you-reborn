@@ -1,18 +1,18 @@
 {
   "variants": {
     "facing=east": {
-      "model": "minecraft:block/redstone_wall_torch_off"
+      "model": "minecraft:block/wall_torch"
     },
     "facing=south": {
-      "model": "minecraft:block/redstone_wall_torch_off",
+      "model": "minecraft:block/wall_torch",
       "y": 90
     },
     "facing=west": {
-      "model": "minecraft:block/redstone_wall_torch_off",
+      "model": "minecraft:block/wall_torch",
       "y": 180
     },
     "facing=north": {
-      "model": "minecraft:block/redstone_wall_torch_off",
+      "model": "minecraft:block/wall_torch",
       "y": 270
     }
   }

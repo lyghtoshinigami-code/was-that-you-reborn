@@ -27,13 +27,14 @@ public final class CoalMoisture {
             for(ServerPlayer p:server.getPlayerList().getPlayers()){
                 if(!RebornAdvancements.eligible(p)||p.serverLevel().getGameTime()%20!=0)continue;
                 var inventory=p.getInventory();
-                boolean wet=p.isInWater()||p.serverLevel().isRainingAt(p.blockPosition());
+                boolean wet=p.isInWater()||p.serverLevel().isRainingAt(BlockPos.containing(p.getEyePosition()));
                 Boolean heat=null;
                 for(int i=0;i<inventory.getContainerSize();i++){
                     ItemStack stack=inventory.getItem(i);
-                    if(!coal(stack))continue;
-                    if(!wet&&isWet(stack)&&heat==null)heat=nearHeat(p.serverLevel(),p.blockPosition());
-                    ItemStack next=update(stack,wet,Boolean.TRUE.equals(heat));
+                    boolean torch=TorchMoisture.torch(stack);
+                    if(!coal(stack)&&!torch)continue;
+                    if(!wet&&(isWet(stack)||torch)&&heat==null)heat=nearHeat(p.serverLevel(),p.blockPosition());
+                    ItemStack next=torch?TorchMoisture.update(stack,wet,Boolean.TRUE.equals(heat)):update(stack,wet,Boolean.TRUE.equals(heat));
                     if(next!=stack){
                         inventory.setItem(i,next);
                         if(isWet(stack)&&!isWet(next))RebornAdvancements.award(p,"a_little_warmer");
@@ -61,9 +62,10 @@ public final class CoalMoisture {
     }
     public static void droppedTick(ItemEntity entity){
         if(!(entity.level() instanceof ServerLevel level)||!entity.isAlive()||entity.tickCount%20!=0)return;
-        ItemStack old=entity.getItem();if(!coal(old))return;
+        ItemStack old=entity.getItem();boolean torch=TorchMoisture.torch(old);if(!coal(old)&&!torch)return;
         boolean wet=entity.isInWater()||level.isRainingAt(entity.blockPosition());
-        ItemStack next=update(old,wet,!wet&&isWet(old)&&nearHeat(level,entity.blockPosition()));
+        boolean heat=!wet&&(isWet(old)||torch)&&nearHeat(level,entity.blockPosition());
+        ItemStack next=torch?TorchMoisture.update(old,wet,heat):update(old,wet,heat);
         if(next!=old){
             entity.setItem(next);
             if(isWet(old)&&!isWet(next)){
