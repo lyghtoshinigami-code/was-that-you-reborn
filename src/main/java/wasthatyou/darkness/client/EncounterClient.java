@@ -23,6 +23,7 @@ public final class EncounterClient {
     private static volatile BlackoutRegion renderRegion;
     private EncounterClient(){}
     public static void initialize(){
+        PursuerDissolveTextures.initialize();
         KeyMapping permission=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.was-that-you.hearing_permissions",GLFW.GLFW_KEY_F9,"category.was-that-you"));
         ClientPlayNetworking.registerGlobalReceiver(HearingConsentPayload.State.TYPE,(p,ctx)->{
             if(ctx.client().screen instanceof HearingConsentScreen screen)screen.receive(p.allowed());

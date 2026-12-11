@@ -28,6 +28,11 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
     };
     private static final float RAD=(float)(Math.PI/180.0);
     PursuerModel(){super(ResourceLocation.fromNamespaceAndPath("was-that-you","pursuer"));}
+    @Override public ResourceLocation getTextureResource(ListeningEntity entity){
+        ResourceLocation base=super.getTextureResource(entity);
+        if(!entity.repelling())return base;
+        return PursuerDissolveTextures.texture(base,entity.repulsionAge());
+    }
     @Override public void setCustomAnimations(ListeningEntity entity,long instanceId,AnimationState<ListeningEntity> state){
         super.setCustomAnimations(entity,instanceId,state);
         if(!entity.targeting()||entity.repelling())return;
