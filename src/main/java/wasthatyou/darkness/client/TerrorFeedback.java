@@ -72,14 +72,14 @@ final class TerrorFeedback {
         double distance=running?0.72:0.90;
         double sx=x+Math.cos(angle)*distance,sz=z+Math.sin(angle)*distance;
         float pitch=running?1.14f+RANDOM.nextFloat()*0.08f:0.83f+RANDOM.nextFloat()*0.08f;
-        float volume=running?0.50f:0.46f;
+        float volume=TerrorCues.foregroundGain(running?0.50f:0.46f,exposure);
         var group=List.of(spatial("heavy_step",volume,pitch,sx,p.getY(),sz),
             spatial("heavy_chain",volume*0.46f,pitch*0.95f,sx,p.getY(),sz));
         while(movement.size()>=2)movement.removeFirst().forEach(TerrorFeedback::stop);
         movement.addLast(group);
         group.forEach(client.getSoundManager()::play);
     }
-    private static void playScattered(ScatteredSounds.Cue cue){
+    private static void playScattered(ScatteredSounds.Cue cue,int exposure){
         if(cue.kind()==ScatteredSounds.Kind.HEAVY_STEP)return; // dedicated adaptive lane
         var client=Minecraft.getInstance();
         if(client.player==null)return;
@@ -89,7 +89,7 @@ final class TerrorFeedback {
         double y=cue.kind()==ScatteredSounds.Kind.HEAVY_STEP?p.getY():p.getEyeY()+cue.height();
         double z=p.getZ()+Math.sin(cue.angle())*cue.distance();
         var group=new java.util.ArrayList<SimpleSoundInstance>();
-        group.add(spatial(cue.kind().id,cue.volume(),cue.pitch(),x,y,z));
+        group.add(spatial(cue.kind().id,TerrorCues.foregroundGain(cue.volume(),exposure),cue.pitch(),x,y,z));
         if(ScatteredSounds.chainPair(cue))
             group.add(spatial("heavy_chain",ScatteredSounds.chainVolume(cue),cue.pitch()*0.95f,x,y,z));
         // Paired step and chain are one group; preserve a second independent cue.
@@ -166,13 +166,13 @@ final class TerrorFeedback {
         if(exposure>=DarknessRules.FATAL_TICKS){
             clearScattered();clearMovement();stop(beat);stopTension();beat=null;
             if(previous<DarknessRules.FATAL_TICKS)
-                finale=play(SoundEvents.WARDEN_SONIC_BOOM,0.80f,0.62f);
+                finale=playFinalImpact();
         }else if(TerrorCues.finalHush(exposure)){
             clearScattered();clearMovement();stop(beat);stopTension();beat=null;
         }else if(TerrorCues.presenceAllowed(exposure,manifestationTick) && nextCue<schedule.size() && exposure>=schedule.get(nextCue).tick()){
             // A delayed packet skips missed sounds rather than playing them all at once.
             while(nextCue+1<schedule.size() && schedule.get(nextCue+1).tick()<=exposure)nextCue++;
-            playScattered(schedule.get(nextCue++));
+            playScattered(schedule.get(nextCue++),exposure);
         }
         previous=exposure;
     }
@@ -200,16 +200,24 @@ final class TerrorFeedback {
         if(TerrorCues.heartbeat(exposure) && --beatDelay<=0){
             stop(beat);
             float pressure=(float)TerrorCues.tremor(exposure);
-            beat=play(SoundEvents.WARDEN_HEARTBEAT,0.88f+pressure*0.27f,(0.18f+pressure*0.31f)*(foregroundTicks>0?0.65f:1.0f));
+            beat=play(SoundEvents.WARDEN_HEARTBEAT,0.88f+pressure*0.27f,TerrorCues.foregroundGain(0.18f+pressure*0.31f,exposure)*(foregroundTicks>0?0.65f:1.0f));
             beatDelay=TerrorCues.heartbeatInterval(exposure);
         }
+    }
+    private static SimpleSoundInstance playFinalImpact(){
+        String ns=customNamespace();
+        if(ns!=null && Minecraft.getInstance().getResourceManager().getResource(
+                ResourceLocation.fromNamespaceAndPath(ns,"sounds/darkness/adaptive/impact.ogg")).isPresent()){
+            return play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns,"darkness.final_impact")),1.0f,0.82f);
+        }
+        return play(SoundEvents.WARDEN_SONIC_BOOM,0.80f,0.72f);
     }
     static void lightRepelled(){
         accept(0,false);
         stop(repelled);
-        // A distinct, restrained creature recoil, exempt from world ducking.
+        // V3 creature recoil already contains the impact, mixed into one bounded asset.
         String ns=customNamespace();
-        repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns==null?"was-that-you":ns,"darkness.repel")),1.0f,0.66f);
+        repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns==null?"was-that-you":ns,"darkness.repel")),1.0f,0.82f);
     }
     static void disconnect(){
         accept(0,false);stop(finale);finale=null;stop(repelled);repelled=null;
