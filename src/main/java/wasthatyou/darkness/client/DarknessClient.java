@@ -118,7 +118,10 @@ public final class DarknessClient implements ClientModInitializer {
     public static double visualExposure() { return inActiveWorld() ? shownExposure : 0; }
 
     public static float worldSoundGain() {
-        return terrorSounds && inActiveWorld() ? (float)TerrorCues.worldGain(shownExposure) : 1;
+        return terrorSounds && inActiveWorld() ? Math.min((float)TerrorCues.worldGain(shownExposure),TerrorFeedback.roarBackgroundGain()) : 1;
+    }
+    public static float challengeSoundGain(){
+        return terrorSounds&&inActiveWorld()?TerrorFeedback.challengeGain():1.0f;
     }
     public static float tremorStrength() {
         return terrorTremor && visualMode.equals("full") && inActiveWorld()
