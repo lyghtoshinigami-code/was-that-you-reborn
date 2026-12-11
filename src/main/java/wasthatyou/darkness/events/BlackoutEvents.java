@@ -52,7 +52,7 @@ public final class BlackoutEvents {
             .then(Commands.literal("transform").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true)?1:0))
             .then(Commands.literal("blackout").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.BLACKOUT,true)?1:0))
             .then(Commands.literal("dead_silence").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.DEAD_SILENCE,true)?1:0))
-            .then(Commands.literal("stop").requires(s->s.hasPermission(2)).executes(c->{end(c.getSource().getServer(),false);return 1;}))));
+            .then(Commands.literal("stop").requires(s->s.hasPermission(2)).executes(c->{end(c.getSource().getServer(),false);ManifestationController.stop();return 1;}))));
     }
     private static boolean eligible(ServerPlayer p){
         return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!p.isSleeping()&&p.serverLevel().dimension().equals(Level.OVERWORLD);
@@ -70,6 +70,7 @@ public final class BlackoutEvents {
         return e!=null&&e.entity()!=null&&e.entity().isAlive()&&inside(e,p);
     }
     public static boolean silence(ServerPlayer p){var e=active;return e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&inside(e,p);}
+    public static boolean eventActive(){return active!=null;}
     public static boolean suppresses(ServerPlayer p){var e=active;return e!=null&&inside(e,p);}
     public static void hear(ServerLevel level,Vec3 source,double radius,ServerPlayer player){
         // Physical game sounds also work on manually spawned Pursuers.
@@ -93,7 +94,7 @@ public final class BlackoutEvents {
                 mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,0,0);
                 if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
                 mob.bind(region);mob.acousticOnly(true);mob.markTemporary();
-                if(l.addFreshEntity(mob))return mob;
+                if(l.addFreshEntity(mob)&&ManifestationController.owns(mob))return mob;
                 mob.discard();
             }
         }
@@ -101,6 +102,7 @@ public final class BlackoutEvents {
     }
     private static boolean spawnPreview(ServerPlayer p){return spawnPreview(p,false);}
     private static boolean spawnPreview(ServerPlayer p,boolean morph){
+        if(!ManifestationController.free()||eventActive())return false;
         var level=p.serverLevel();
         var forward=p.getLookAngle();
         double angle=Math.atan2(forward.z,forward.x);
@@ -116,7 +118,7 @@ public final class BlackoutEvents {
                     mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,p.getYRot()+180,0);
                     if(level.noCollision(mob)&&!level.containsAnyLiquid(mob.getBoundingBox())){
                         if(morph)mob.beginTransformation(p);
-                        if(level.addFreshEntity(mob))return true;
+                        if(level.addFreshEntity(mob)&&ManifestationController.owns(mob))return true;
                     }
                     mob.discard();
                 }
@@ -126,7 +128,7 @@ public final class BlackoutEvents {
         return false;
     }
     private static boolean start(ServerPlayer p,int kind,boolean forced){
-        if(active!=null||PursuerManifestations.near(p,32)||!eligible(p)||!ServerPlayNetworking.canSend(p,EncounterPayload.TYPE)){System.out.println("[WTY ENCOUNTER] start refused: active or ineligible");return false;}
+        if(active!=null||!ManifestationController.free()||PursuerManifestations.near(p,32)||!eligible(p)||!ServerPlayNetworking.canSend(p,EncounterPayload.TYPE)){System.out.println("[WTY ENCOUNTER] start refused: active or ineligible");return false;}
         var l=p.serverLevel();var pos=p.blockPosition();
         var region=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),EncounterRules.RADIUS,EncounterRules.HALF_HEIGHT);
         ListeningEntity mob=kind==EncounterRules.DEAD_SILENCE?spawn(p,region):null;

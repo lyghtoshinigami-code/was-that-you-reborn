@@ -30,7 +30,7 @@ public final class PursuerRepulsion {
     }
     public static boolean present(ServerPlayer p,int previousExposure){
         var level=p.serverLevel();
-        if(PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p))return false;
+        if(!ManifestationController.free()||BlackoutEvents.eventActive()||PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p))return false;
         ListeningEntity entity=spawnInFront(p);
         if(entity!=null)PursuerManifestations.track(p,entity);
         if(entity==null&&ServerPlayNetworking.canSend(p,LightRepelledPayload.TYPE))
@@ -60,7 +60,7 @@ public final class PursuerRepulsion {
                     if(visible.getType()!=HitResult.Type.MISS||!level.noCollision(mob)||level.containsAnyLiquid(mob.getBoundingBox())||
                         mob.getBoundingBox().intersects(p.getBoundingBox())){mob.discard();continue;}
                     mob.beginRepulsion(p);
-                    if(level.addFreshEntity(mob))return mob;
+                    if(level.addFreshEntity(mob)&&ManifestationController.owns(mob))return mob;
                     mob.discard();
                 }
             }

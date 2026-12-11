@@ -43,5 +43,6 @@
   "screen.was-that-you.hearing.disabled": "Disabled",
   "item.was-that-you.listener_spawn_egg": "He Wanted to Be Spawn Egg",
   "advancement.was-that-you.reborn.adaptation": "Adaptation",
-  "advancement.was-that-you.reborn.adaptation.description": "What worked yesterday no longer works today."
+  "advancement.was-that-you.reborn.adaptation.description": "What worked yesterday no longer works today.",
+  "entity.was-that-you.other_presence": "Watcher"
 }

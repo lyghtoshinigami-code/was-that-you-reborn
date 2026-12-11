@@ -29,6 +29,7 @@ public final class EncounterClient {
             if(ctx.client().screen instanceof HearingConsentScreen screen)screen.receive(p.allowed());
         });
         EntityRendererRegistry.register(EncounterEntities.LISTENER,PursuerRenderer::new);
+        EntityRendererRegistry.register(EncounterEntities.OTHER,OtherPresenceRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(EncounterPayload.TYPE,(payload,ctx)->{
             var mc=Minecraft.getInstance();
             if(mc.level==null)return;

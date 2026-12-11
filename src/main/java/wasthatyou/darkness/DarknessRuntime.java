@@ -37,7 +37,9 @@ public final class DarknessRuntime {
     }
 
     public static void initialize() {
+        wasthatyou.darkness.events.ManifestationController.initialize();
         BlackoutEvents.initialize();
+        wasthatyou.darkness.events.OtherPresenceEvents.initialize();
         PursuerRepulsion.initialize();
         PayloadTypeRegistry.playS2C().register(DarknessIntroPayload.TYPE,DarknessIntroPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DarknessPayload.TYPE, DarknessPayload.CODEC);
@@ -65,6 +67,10 @@ public final class DarknessRuntime {
                 }))));
     }
 
+    public static boolean presencePressure(ServerPlayer p){
+        var s=states.get(p);
+        return s!=null&&s.domain().exposure()>=100;
+    }
     private static void sendPhysical(ServerPlayer p,boolean active,int light,int tolerance){
         if(ServerPlayNetworking.canSend(p,DarknessPayload.TYPE))
             ServerPlayNetworking.send(p,new DarknessPayload(active,0,light,balance.band(light),tolerance,balance.safeMin(),false,true,false));

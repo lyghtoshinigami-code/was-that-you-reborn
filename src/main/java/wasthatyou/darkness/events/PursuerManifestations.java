@@ -47,6 +47,7 @@ public final class PursuerManifestations {
     }
     public static boolean spawn(ServerPlayer p,boolean cave){
         if(active(p))return true;
+        if(!ManifestationController.free()||BlackoutEvents.eventActive()){ManifestationController.requestHumanoidExit();return false;}
         var level=p.serverLevel();
         if(!level.dimension().equals(Level.OVERWORLD))return false;
         Vec3 eye=p.getEyePosition(),look=p.getLookAngle();
@@ -77,7 +78,7 @@ public final class PursuerManifestations {
                 // Route validation is not a sensory sample: do not give the AI the live target position.
                 mob.bind(new BlackoutRegion(p.blockPosition().getX(),p.blockPosition().getY(),p.blockPosition().getZ(),24,10));
                 mob.markTemporary();mob.markNatural();
-                if(level.addFreshEntity(mob)){track(p,mob);return true;}
+                if(level.addFreshEntity(mob)&&ManifestationController.owns(mob)){track(p,mob);return true;}
                 mob.discard();
             }
         }

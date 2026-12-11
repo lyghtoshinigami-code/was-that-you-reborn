@@ -287,6 +287,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         super.tick();
         if(!server)return;
+        if(!ManifestationController.owns(this)){discard();return;}
         if(transforming()){
             setDeltaMovement(Vec3.ZERO);getNavigation().stop();
             int age=morphAge()+1;
@@ -324,6 +325,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(VISUAL_CONFIRMED,confirmed);
         if(confirmed){
             focusedPlayer=heardPlayer=candidate.getUUID();heard=candidate.position();uninterested=0;
+            if(tickCount%20==0)PresenceMemory.get((ServerLevel)level()).observe(this,candidate,PresenceRules.mayLearn(PursuerAdaptation.day((ServerLevel)level())));
             if(newlyConfirmed){
                 attention.confirmVisual();lockedBodyYaw=yBodyRot;
                 lockBody();setNoAi(true);entityData.set(TARGET_AGE,0);

@@ -43,5 +43,6 @@
   "screen.was-that-you.hearing.disabled": "Desativado",
   "item.was-that-you.listener_spawn_egg": "Ovo gerador de He Wanted to Be",
   "advancement.was-that-you.reborn.adaptation": "Adaptation",
-  "advancement.was-that-you.reborn.adaptation.description": "Aquilo que funcionava ontem já não funciona hoje."
+  "advancement.was-that-you.reborn.adaptation.description": "Aquilo que funcionava ontem já não funciona hoje.",
+  "entity.was-that-you.other_presence": "Observador"
 }

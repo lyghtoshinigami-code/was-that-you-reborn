@@ -1,0 +1,105 @@
+package wasthatyou.darkness.events;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import wasthatyou.darkness.DarknessRuntime;
+
+public final class OtherPresenceEvents {
+    private static long next;
+    private static int last=-1;
+    private OtherPresenceEvents(){}
+    public static void initialize(){
+        ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;});
+        ServerTickEvents.END_SERVER_TICK.register(OtherPresenceEvents::tick);
+        CommandRegistrationCallback.EVENT.register((d,r,e)->{
+            var root=Commands.literal("wtypresence").requires(s->s.hasPermission(2));
+            for(var mode:PresenceRules.Mode.values())root.then(Commands.literal(mode.name().toLowerCase(java.util.Locale.ROOT)).executes(c->spawn(c.getSource().getPlayerOrException(),mode,true)?1:0));
+            root.then(Commands.literal("memory").executes(c->{var p=c.getSource().getPlayerOrException();c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY evidence: "+PresenceMemory.get(p.serverLevel()).size()+" | form: "+ManifestationController.form()),false);return 1;}));
+            d.register(root);
+        });
+    }
+    private static boolean eligible(ServerPlayer p){return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!p.isSleeping()&&p.serverLevel().dimension().equals(Level.OVERWORLD);}
+    private static void schedule(ServerLevel l){next=l.getGameTime()+OtherPresenceConfig.minInterval+l.random.nextInt(OtherPresenceConfig.maxInterval-OtherPresenceConfig.minInterval+1);}
+    private static void tick(MinecraftServer s){
+        var l=s.overworld();if(l.getGameTime()<next)return;
+        if(!ManifestationController.free()||BlackoutEvents.eventActive()){next=l.getGameTime()+200;return;}
+        schedule(l);long day=PursuerAdaptation.day(l);
+        if(day<2||l.random.nextInt(3)==0)return;
+        var candidates=l.players().stream().filter(p->eligible(p)&&!DarknessRuntime.presencePressure(p)).toList();
+        if(candidates.isEmpty())return;
+        int count=day>=3?3:1;
+        int index=PresenceRules.nextIndex(last,l.random.nextInt(count),count);
+        spawn(candidates.get(l.random.nextInt(candidates.size())),PresenceRules.Mode.values()[index],false);
+    }
+    static boolean validGround(ServerLevel l,BlockPos q){return l.hasChunkAt(q)&&l.hasChunkAt(q.below())&&l.hasChunkAt(q.above())&&l.getBlockState(q.below()).isSolidRender(l,q.below())&&l.getBlockState(q).getCollisionShape(l,q).isEmpty()&&l.getBlockState(q.above()).getCollisionShape(l,q.above()).isEmpty();}
+    private static boolean ray(ServerLevel l,Vec3 from,Vec3 to,Entity context){return l.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,context)).getType()==HitResult.Type.MISS;}
+    static boolean hiddenFromAll(ServerLevel l,Vec3 pos,Entity context){
+        for(var p:l.players())if(p.isAlive()&&!p.isSpectator()&&p.distanceToSqr(pos)<64*64&&ray(l,p.getEyePosition(),pos.add(0,1.5,0),context))return false;
+        return true;
+    }
+    private static boolean otherPlayerSees(ServerLevel l,ServerPlayer subject,Vec3 pos){
+        for(var p:l.players())if(p!=subject&&p.isAlive()&&!p.isSpectator()&&p.distanceToSqr(pos)<64*64){
+            Vec3 delta=pos.add(0,1.5,0).subtract(p.getEyePosition());
+            if(delta.normalize().dot(p.getLookAngle())>=0.20&&ray(l,p.getEyePosition(),pos.add(0,1.5,0),p))return true;
+        }return false;
+    }
+    private static boolean cover(ServerLevel l,BlockPos q){
+        for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
+            var b=q.offset(x,1,z);
+            if(l.hasChunkAt(b)&&!l.getBlockState(b).getCollisionShape(l,b).isEmpty())return true;
+        }return false;
+    }
+    private static boolean spawn(ServerPlayer p,PresenceRules.Mode mode,boolean forced){
+        var l=p.serverLevel();long day=PursuerAdaptation.day(l);
+        if(!ManifestationController.free()||BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator()||!l.dimension().equals(Level.OVERWORLD)||(!forced&&(!eligible(p)||!PresenceRules.unlocked(mode,day)||DarknessRuntime.presencePressure(p))))return false;
+        Vec3 eye=p.getEyePosition(),look=p.getLookAngle();double start=l.random.nextDouble()*Math.PI*2;
+        for(int i=0;i<48;i++){
+            double a=start+i*Math.PI/24;int min=forced?OtherPresenceConfig.minDistance:day>=5?Math.max(10,OtherPresenceConfig.minDistance-4):OtherPresenceConfig.minDistance;
+            int r=min+l.random.nextInt(OtherPresenceConfig.maxDistance-min+1);
+            var base=p.blockPosition().offset((int)Math.round(Math.cos(a)*r),0,(int)Math.round(Math.sin(a)*r));
+            for(int dy:new int[]{0,1,-1,2,-2,3,-3}){
+                var q=base.above(dy);if(!validGround(l,q))continue;
+                Vec3 pos=Vec3.atBottomCenterOf(q),delta=pos.add(0,1.5,0).subtract(eye);
+                double dot=delta.normalize().dot(look);
+                if(otherPlayerSees(l,p,pos))continue;
+                boolean visible=ray(l,eye,pos.add(0,1.5,0),p);
+                if(mode==PresenceRules.Mode.PERIPHERAL&&(!visible||!PresenceRules.peripheral(dot)))continue;
+                if(mode==PresenceRules.Mode.WATCHER&&(!visible||dot>=0.78||!cover(l,q)))continue;
+                if(mode==PresenceRules.Mode.PASSING&&!hiddenFromAll(l,pos,p))continue;
+                var mob=EncounterEntities.OTHER.create(l);if(mob==null)return false;
+                mob.moveTo(pos.x,pos.y,pos.z,(float)Math.toDegrees(Math.atan2(-(p.getX()-pos.x),p.getZ()-pos.z)),0);
+                if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
+                Vec3 end=null;
+                if(mode==PresenceRules.Mode.PASSING){end=passingEnd(l,p,mob,q);if(end==null){mob.discard();continue;}}
+                int ticks=switch(mode){case PERIPHERAL->OtherPresenceConfig.peripheralTicks;case WATCHER->OtherPresenceConfig.watcherTicks;case PASSING->OtherPresenceConfig.passingTicks;};
+                mob.configure(p,mode,ticks,end);
+                if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){last=mode.ordinal();schedule(l);OtherPresenceConfig.log("MANIFEST "+mode+" day="+day+" forced="+forced);return true;}
+                mob.discard();
+            }
+        }
+        OtherPresenceConfig.log("NO VALID POSITION "+mode);return false;
+    }
+    private static Vec3 passingEnd(ServerLevel l,ServerPlayer p,OtherPresenceEntity mob,BlockPos start){
+        for(int i=0;i<16;i++){
+            double a=i*Math.PI/8;var q=start.offset((int)Math.round(Math.cos(a)*8),0,(int)Math.round(Math.sin(a)*8));
+            if(!validGround(l,q))continue;Vec3 end=Vec3.atBottomCenterOf(q);
+            if(!hiddenFromAll(l,end,mob))continue;
+            var path=mob.getNavigation().createPath(q,0);
+            if(path==null||!path.canReach()||path.getNodeCount()<3)continue;
+            for(int k=1;k<path.getNodeCount()-1;k++){
+                var node=path.getNode(k);var point=new Vec3(node.x+0.5,node.y+1.5,node.z+0.5);
+                if(point.subtract(p.getEyePosition()).normalize().dot(p.getLookAngle())>=0.20&&ray(l,p.getEyePosition(),point,p))return end;
+            }
+        }return null;
+    }
+}
