@@ -15,6 +15,7 @@ import wasthatyou.darkness.LightRepelledPayload;
 import wasthatyou.darkness.AtmosphereRules;
 import wasthatyou.darkness.TerrorCues;
 import wasthatyou.darkness.DarknessRules;
+import wasthatyou.darkness.DarknessDomain;
 
 public final class DarknessClient implements ClientModInitializer {
     private static boolean active;
@@ -30,11 +31,12 @@ public final class DarknessClient implements ClientModInitializer {
             active = payload.active();
             exposure = Math.max(0, Math.min(DarknessRules.FATAL_TICKS, payload.exposure()));
             if (!active) shownExposure = 0;
-            TerrorFeedback.accept(active ? exposure : 0, terrorSounds);
+            TerrorFeedback.accept(active ? exposure : 0,active && terrorSounds,
+                    payload.band(),payload.tolerance(),payload.safeMin(),payload.partialPresence());
         });
         ClientPlayNetworking.registerGlobalReceiver(LightRepelledPayload.TYPE, (payload, context) -> {
-            if (terrorSounds && inActiveWorld() && exposure == 0
-                    && DarknessRules.lightRepelled(payload.previousExposure(), true, 1)) {
+            if (terrorSounds && inActiveWorld()
+                    && DarknessRules.lateExposure(payload.previousExposure())) {
                 TerrorFeedback.lightRepelled();
             }
         });
@@ -43,7 +45,7 @@ public final class DarknessClient implements ClientModInitializer {
             TerrorFeedback.disconnect();
         });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (!inActiveWorld()) { shownExposure = 0; TerrorFeedback.accept(0,false); return; }
+            if (!inActiveWorld()) { shownExposure = 0; TerrorFeedback.disconnect(); return; }
             shownExposure += (exposure - shownExposure) * 0.25;
             TerrorFeedback.tick(exposure,terrorSounds);
         });
