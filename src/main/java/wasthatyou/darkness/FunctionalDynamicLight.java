@@ -4,6 +4,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
@@ -29,6 +31,10 @@ public final class FunctionalDynamicLight {
         }
         return 0;
     }
+    public static int dropped(ItemEntity item){
+        if(!item.isAlive())return 0;
+        return DynamicLightRules.droppedEmission(emission(item.getItem(),item.isInWater()));
+    }
     private static int held(ServerPlayer p){
         if(!p.isAlive()||p.isSpectator())return 0;
         boolean wet=p.isUnderWater();
@@ -50,6 +56,20 @@ public final class FunctionalDynamicLight {
             if(value<=best)continue;
             if(!own&&level.clip(new ClipContext(origin,sample,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p)).getType()!=HitResult.Type.MISS)continue;
             best=value;
+        }
+        // Local entity-section query: no global item scan, no loading chunks.
+        if(best<12){
+            for(ItemEntity item:level.getEntitiesOfClass(ItemEntity.class,new AABB(pos).inflate(12),i->i.isAlive())){
+                int source=dropped(item);if(source<=best)continue;
+                if(BlackoutLighting.masked(level.getLightEngine(),item.blockPosition()))continue;
+                Vec3 origin=item.position().add(0,0.15,0);
+                boolean own=pos.equals(item.blockPosition());
+                int value=DynamicLightRules.contribution(source,own?0:origin.distanceTo(sample),true,false);
+                if(value<=best)continue;
+                if(!own&&level.clip(new ClipContext(origin,sample,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,item)).getType()!=HitResult.Type.MISS)continue;
+                best=value;
+                if(best>=12)break;
+            }
         }
         return best;
     }
