@@ -71,10 +71,12 @@ final class TerrorFeedback {
         double angle=walkingAngle+(RANDOM.nextBoolean()?0.16:-0.16);
         double distance=running?0.72:0.90;
         double sx=x+Math.cos(angle)*distance,sz=z+Math.sin(angle)*distance;
-        float pitch=running?1.14f+RANDOM.nextFloat()*0.08f:0.83f+RANDOM.nextFloat()*0.08f;
-        float volume=TerrorCues.foregroundGain(running?0.50f:0.46f,exposure);
+        // Lower pitch adds weight without stacking additional impacts.
+        float pitch=running?0.99f+RANDOM.nextFloat()*0.06f:0.73f+RANDOM.nextFloat()*0.07f;
+        float base=running?0.67f:0.61f;
+        float volume=Math.min(0.82f,base*(1.0f+0.22f*(float)TerrorCues.climax(exposure)));
         var group=List.of(spatial("heavy_step",volume,pitch,sx,p.getY(),sz),
-            spatial("heavy_chain",volume*0.22f,pitch*0.95f,sx,p.getY(),sz));
+            spatial("heavy_chain",volume*0.16f,pitch*0.95f,sx,p.getY(),sz));
         while(movement.size()>=2)movement.removeFirst().forEach(TerrorFeedback::stop);
         movement.addLast(group);
         group.forEach(client.getSoundManager()::play);
@@ -242,13 +244,13 @@ final class TerrorFeedback {
         accept(0,true);
         if(overtone!=null)overtone.fadeOut(TerrorCues.REPEL_FADE_TICKS);
         stop(repelled);
-        // V3 creature recoil already contains the impact, mixed into one bounded asset.
+        // V4 recoil contains the impact; foreground the single mixed asset.
         String ns=customNamespace();
         if(ns==null){
             System.err.println("[WTY DARKNESS] V4 repulsion missing; no vanilla substitute");
             return;
         }
-        repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns,"darkness.repel")),1.0f,0.82f);
+        repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns,"darkness.repel")),1.0f,0.96f);
     }
     static void disconnect(){
         accept(0,false);stop(finale);finale=null;stop(repelled);repelled=null;
