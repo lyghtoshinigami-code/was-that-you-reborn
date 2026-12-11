@@ -63,7 +63,7 @@ public final class PursuerManifestations {
                 Vec3 pos=Vec3.atBottomCenterOf(q);
                 Vec3 direction=pos.add(0,1.4,0).subtract(eye);
                 if(direction.lengthSqr()<16||direction.normalize().dot(look)>0.25)continue;
-                int block=level.getBrightness(LightLayer.BLOCK,q);
+                int block=wasthatyou.darkness.FunctionalDynamicLight.blockLight(level,q);
                 int sky=level.getBrightness(LightLayer.SKY,q);
                 if(DarknessRules.effectiveLight(block,sky,level.getDayTime())>0)continue;
                 // Cavern candidate must fit a generous open pocket, not a narrow shaft.

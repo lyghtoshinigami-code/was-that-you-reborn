@@ -1,0 +1,56 @@
+package wasthatyou.darkness;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import wasthatyou.darkness.events.BlackoutLighting;
+
+/** Server-side carried-light samples. Does not mutate blocks or trust client render values. */
+public final class FunctionalDynamicLight {
+    private FunctionalDynamicLight(){}
+    public static int emission(ItemStack stack,boolean underwater){
+        if(stack.isEmpty())return 0;
+        if(stack.is(Items.TORCH))return underwater?0:10;
+        if(stack.is(Items.SOUL_TORCH)||stack.is(Items.REDSTONE_TORCH))
+            return underwater?0:((BlockItem)stack.getItem()).getBlock().defaultBlockState().getLightEmission();
+        if(stack.is(Items.LANTERN)||stack.is(Items.CAMPFIRE))return underwater&&stack.is(Items.CAMPFIRE)?0:15;
+        if(stack.is(Items.GLOW_LICHEN))return 7;
+        if(stack.getItem() instanceof BlockItem item){
+            if(item.getBlock()==Blocks.LIGHT)return 0;
+            return Math.max(0,Math.min(15,item.getBlock().defaultBlockState().getLightEmission()));
+        }
+        return 0;
+    }
+    private static int held(ServerPlayer p){
+        if(!p.isAlive()||p.isSpectator())return 0;
+        boolean wet=p.isUnderWater();
+        return Math.max(emission(p.getMainHandItem(),wet),emission(p.getOffhandItem(),wet));
+    }
+    public static int blockLight(ServerLevel level,BlockPos pos){
+        if(!level.hasChunkAt(pos)||BlackoutLighting.masked(level.getLightEngine(),pos))return 0;
+        int best=level.getBrightness(LightLayer.BLOCK,pos);
+        if(best>=15)return 15;
+        Vec3 sample=Vec3.atCenterOf(pos);
+        for(ServerPlayer p:level.players()){
+            int source=held(p);if(source<=best)continue;
+            if(BlackoutLighting.masked(level.getLightEngine(),p.blockPosition())||
+                    BlackoutLighting.masked(level.getLightEngine(),BlockPos.containing(p.getEyePosition())))continue;
+            Vec3 origin=p.getEyePosition();
+            double distance=origin.distanceTo(sample);
+            boolean own=pos.equals(p.blockPosition())||pos.equals(BlockPos.containing(origin));
+            int value=DynamicLightRules.contribution(source,own?0:distance,true,false);
+            if(value<=best)continue;
+            if(!own&&level.clip(new ClipContext(origin,sample,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p)).getType()!=HitResult.Type.MISS)continue;
+            best=value;
+        }
+        return best;
+    }
+}

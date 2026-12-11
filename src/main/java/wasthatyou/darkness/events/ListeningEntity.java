@@ -176,7 +176,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private int lightAt(BlockPos pos){
         if(!level().hasChunkAt(pos))return DarknessRuntime.safeLightThreshold();
-        int block=BlackoutLighting.masked(level().getLightEngine(),pos)?0:level().getBrightness(LightLayer.BLOCK,pos);
+        int block=wasthatyou.darkness.FunctionalDynamicLight.blockLight((ServerLevel)level(),pos);
         return DarknessRules.effectiveLight(block,level().getBrightness(LightLayer.SKY,pos),level().getDayTime());
     }
     private int lightAt(Vec3 pos){
