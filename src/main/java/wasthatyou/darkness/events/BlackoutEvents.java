@@ -63,9 +63,13 @@ public final class BlackoutEvents {
     public static boolean silence(ServerPlayer p){var e=active;return e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&inside(e,p);}
     public static boolean suppresses(ServerPlayer p){var e=active;return e!=null&&inside(e,p);}
     public static void hear(ServerLevel level,Vec3 source,double radius){
-        var e=active;if(e==null||e.kind()!=EncounterRules.DEAD_SILENCE||e.level()!=level||e.entity()==null||!e.entity().isAlive())return;
-        var mob=e.entity();
-        if(EncounterRules.audible(mob.position().distanceTo(source),false,radius))mob.hear(source);
+        // Physical game sounds also work on manually spawned Pursuers.
+        // Voice activity still enters here only from the existing opted-in DEAD SILENCE path.
+        var search=new net.minecraft.world.phys.AABB(source.x-radius,source.y-radius,source.z-radius,
+            source.x+radius,source.y+radius,source.z+radius);
+        for(var mob:level.getEntitiesOfClass(ListeningEntity.class,search,m->m.isAlive()&&!m.repelling())){
+            if(EncounterRules.audible(mob.position().distanceTo(source),false,radius))mob.hear(source);
+        }
     }
     private static ListeningEntity spawn(ServerPlayer p,BlackoutRegion region){
         var l=p.serverLevel();var base=p.blockPosition();
