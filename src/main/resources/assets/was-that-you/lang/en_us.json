@@ -41,5 +41,6 @@
   "screen.was-that-you.hearing.deny": "Deny / revoke",
   "screen.was-that-you.hearing.pending": "Checking server…",
   "screen.was-that-you.hearing.enabled": "Allowed this session",
-  "screen.was-that-you.hearing.disabled": "Disabled"
+  "screen.was-that-you.hearing.disabled": "Disabled",
+  "item.was-that-you.listener_spawn_egg": "He Wanted to Be Spawn Egg"
 }

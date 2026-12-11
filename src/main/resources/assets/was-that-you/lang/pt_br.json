@@ -41,5 +41,6 @@
   "screen.was-that-you.hearing.deny": "Recusar / revogar",
   "screen.was-that-you.hearing.pending": "Consultando servidor…",
   "screen.was-that-you.hearing.enabled": "Autorizado nesta sessão",
-  "screen.was-that-you.hearing.disabled": "Desativado"
+  "screen.was-that-you.hearing.disabled": "Desativado",
+  "item.was-that-you.listener_spawn_egg": "Ovo gerador de He Wanted to Be"
 }

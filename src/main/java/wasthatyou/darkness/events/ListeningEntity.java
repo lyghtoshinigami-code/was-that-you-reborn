@@ -49,7 +49,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     @Override public void tick(){
         super.tick();
         if(level().isClientSide)return;
-        if(bounds==null||!bounds.contains(blockPosition().getX(),blockPosition().getY(),blockPosition().getZ())){discard();return;}
+        // Manual summons and spawn eggs are visual previews, independent of encounters.
+        if(bounds==null){getNavigation().stop();setSprinting(false);return;}
+        if(!bounds.contains(blockPosition().getX(),blockPosition().getY(),blockPosition().getZ())){discard();return;}
         if(attackDelay>0)attackDelay--;
         if(heard==null||--memory<=0){
             heard=null;entityData.set(INVESTIGATING,false);getNavigation().stop();setSprinting(false);return;

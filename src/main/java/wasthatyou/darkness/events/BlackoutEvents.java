@@ -48,6 +48,7 @@ public final class BlackoutEvents {
         });
         ServerTickEvents.END_SERVER_TICK.register(BlackoutEvents::tick);
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("wtydark")
+            .then(Commands.literal("spawn").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("blackout").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.BLACKOUT,true)?1:0))
             .then(Commands.literal("dead_silence").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.DEAD_SILENCE,true)?1:0))
             .then(Commands.literal("stop").requires(s->s.hasPermission(2)).executes(c->{end(c.getSource().getServer(),false);return 1;}))));
@@ -84,6 +85,28 @@ public final class BlackoutEvents {
             }
         }
         return null;
+    }
+    private static boolean spawnPreview(ServerPlayer p){
+        var level=p.serverLevel();
+        var forward=p.getLookAngle();
+        double angle=Math.atan2(forward.z,forward.x);
+        for(int distance:new int[]{3,5,7}){
+            for(int offset:new int[]{0,1,-1,2,-2,3,-3,4}){
+                double a=angle+offset*Math.PI/4;
+                BlockPos base=p.blockPosition().offset((int)Math.round(Math.cos(a)*distance),0,(int)Math.round(Math.sin(a)*distance));
+                for(int dy:new int[]{0,1,-1,2,-2}){
+                    BlockPos q=base.above(dy);
+                    if(!level.hasChunkAt(q)||!level.getBlockState(q.below()).isSolidRender(level,q.below()))continue;
+                    var mob=EncounterEntities.LISTENER.create(level);
+                    if(mob==null)return false;
+                    mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,p.getYRot()+180,0);
+                    if(level.noCollision(mob)&&!level.containsAnyLiquid(mob.getBoundingBox())&&level.addFreshEntity(mob))return true;
+                    mob.discard();
+                }
+            }
+        }
+        System.out.println("[WTY PURSUER] Manual spawn refused: no clear ground and space.");
+        return false;
     }
     private static boolean start(ServerPlayer p,int kind,boolean forced){
         if(active!=null||!eligible(p)||!ServerPlayNetworking.canSend(p,EncounterPayload.TYPE)){System.out.println("[WTY ENCOUNTER] start refused: active or ineligible");return false;}
