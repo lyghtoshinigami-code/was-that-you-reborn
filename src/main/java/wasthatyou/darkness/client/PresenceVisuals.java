@@ -14,7 +14,8 @@ import wasthatyou.darkness.DarknessRules;
 final class PresenceVisuals {
     private static final Random RANDOM=new Random();
     private static Vec3 origin;
-    private static int remaining,cooldown;
+    private static int remaining,cooldown,burstRemaining,burstTicks,lastBurst;
+    private static Vec3 burstOrigin;
     private static double shown;
     private PresenceVisuals(){}
 
@@ -22,11 +23,13 @@ final class PresenceVisuals {
         origin=new Vec3(x,y,z);
         remaining=45;
     }
-    static void reset(){origin=null;remaining=cooldown=0;shown=0;}
+    static void reset(){origin=burstOrigin=null;remaining=cooldown=burstRemaining=burstTicks=lastBurst=0;shown=0;}
+    static int lastBurst(){return lastBurst;}
     static double current(){return shown;}
     static void tick(DarknessPayload state,double exposure,boolean soundsEnabled){
         if(remaining>0)remaining--;
         if(cooldown>0)cooldown--;
+        tickBurst();
         var p=Minecraft.getInstance().player;
         double nearby=0;
         if(p!=null&&remaining>0&&origin!=null){
@@ -55,31 +58,42 @@ final class PresenceVisuals {
 
     static void onLightChange(DarknessPayload old,DarknessPayload next,boolean reduced){
         if(old==null||!old.active()||!next.active()||cooldown>0||
-                old.light()>=old.safeMin()||next.light()<next.safeMin()||
-                (old.exposure()<20&&!old.partialPresence()))return;
+                !AtmosphereRules.dissipates(old.light(),next.light(),next.safeMin(),old.exposure(),old.partialPresence()))return;
         var mc=Minecraft.getInstance();var p=mc.player;var level=mc.level;
         if(p==null||level==null||!p.isAlive()||p.isCreative()||p.isSpectator()||p.isSleeping())return;
         Vec3 center=origin;
         double near=remaining>0&&center!=null?AtmosphereRules.proximity(p.position().distanceTo(center),1):0;
         if(center==null||remaining<=0||p.position().distanceTo(center)>4.0||
+                center.subtract(p.getEyePosition()).dot(p.getLookAngle())<0.2||
                 !level.hasChunkAt(BlockPos.containing(center.x,center.y,center.z))||
                 !level.getBlockState(BlockPos.containing(center.x,center.y,center.z))
                     .getCollisionShape(level,BlockPos.containing(center.x,center.y,center.z)).isEmpty()){
             Vec3 look=p.getLookAngle();
-            center=p.position().add(-look.x*0.8,0.9,-look.z*0.8);
+            center=p.getEyePosition().add(look.x*1.2,look.y*0.65-0.35,look.z*1.2);
         }
-        // Single bounded burst on entering the safe band, not every light update.
-        cooldown=60;
+        // Spread a bounded burst across 8 ticks so it is visible while walking.
+        cooldown=45;
         int count=AtmosphereRules.dissipationCount(old.exposure(),near);
         if(reduced)count=Math.max(2,count/3);
+        burstOrigin=center;burstRemaining=lastBurst=count;burstTicks=8;
+        remaining=0;origin=null;
+        tickBurst();
+    }
+    private static void tickBurst(){
+        if(burstTicks<=0||burstRemaining<=0||burstOrigin==null)return;
+        var mc=Minecraft.getInstance();var p=mc.player;var level=mc.level;
+        if(p==null||level==null||!p.isAlive()){burstTicks=burstRemaining=0;burstOrigin=null;return;}
+        int count=(burstRemaining+burstTicks-1)/burstTicks;
+        burstTicks--;burstRemaining-=count;
+        Vec3 center=burstOrigin;
         for(int i=0;i<count;i++){
-            double a=RANDOM.nextDouble()*Math.PI*2,r=0.15+RANDOM.nextDouble()*0.55;
-            double x=center.x+Math.cos(a)*r,y=center.y+RANDOM.nextDouble()*0.85,z=center.z+Math.sin(a)*r;
+            double a=RANDOM.nextDouble()*Math.PI*2,r=0.15+RANDOM.nextDouble()*0.60;
+            double x=center.x+Math.cos(a)*r,y=center.y+RANDOM.nextDouble()*0.75,z=center.z+Math.sin(a)*r;
             BlockPos pos=BlockPos.containing(x,y,z);
             if(!level.hasChunkAt(pos)||!level.getBlockState(pos).getCollisionShape(level,pos).isEmpty())continue;
-            level.addParticle(i%4==0?ParticleTypes.LARGE_SMOKE:ParticleTypes.SMOKE,
-                x,y,z,Math.cos(a)*0.035,0.025+RANDOM.nextDouble()*0.055,Math.sin(a)*0.035);
+            level.addParticle(i%3==0?ParticleTypes.LARGE_SMOKE:ParticleTypes.SMOKE,
+                x,y,z,Math.cos(a)*0.045,0.03+RANDOM.nextDouble()*0.065,Math.sin(a)*0.045);
         }
-        remaining=0;origin=null;
+        if(burstTicks==0)burstOrigin=null;
     }
 }

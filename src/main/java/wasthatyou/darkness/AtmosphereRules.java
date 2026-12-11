@@ -32,15 +32,20 @@ public final class AtmosphereRules {
     }
     public static double vignette(int light,int safeMin,double exposure,double proximity,boolean reduced){
         double darkness=unit(1.0-light/(double)Math.max(1,safeMin));
-        double ambient=0.30*smooth(darkness);
-        double presence=0.36*unit(proximity)*Math.sqrt(darkness);
-        double pressure=0.62*smooth(exposure/DarknessRules.FATAL_TICKS);
+        double ambient=0.60*Math.pow(darkness,0.85);
+        double presence=0.48*unit(proximity)*Math.sqrt(darkness);
+        double pressure=0.72*smooth(exposure/DarknessRules.FATAL_TICKS);
         double combined=1.0-(1.0-ambient)*(1.0-presence)*(1.0-pressure);
         return unit(combined)*(reduced?0.40:1.0);
     }
     public static int dissipationCount(int exposure,double proximity){
         double intensity=unit(exposure/(double)DarknessRules.FATAL_TICKS);
-        return 4+(int)Math.round(30*smooth(intensity)+6*unit(proximity));
+        return 8+(int)Math.round(46*smooth(intensity)+10*unit(proximity));
+    }
+    /** Trigger a visible exit when sufficient light is reached, even below the safe band. */
+    public static boolean dissipates(int oldLight,int newLight,int safeMin,int exposure,boolean presence){
+        return (exposure>=20||presence)&&newLight>oldLight&&
+            ((oldLight<=3&&newLight>=4)||(oldLight<safeMin&&newLight>=safeMin));
     }
     // Progressive cues, with a restrained slow pulse only after 20 seconds.
     // The reduced mode never pulses.
