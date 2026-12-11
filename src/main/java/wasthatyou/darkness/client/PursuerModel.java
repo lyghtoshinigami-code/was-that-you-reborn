@@ -5,6 +5,7 @@ import net.minecraft.util.Mth;
 import software.bernie.geckolib.model.DefaultedEntityGeoModel;
 import software.bernie.geckolib.animation.AnimationState;
 import wasthatyou.darkness.events.ListeningEntity;
+import wasthatyou.darkness.events.PursuerHuntRules;
 
 /** V5.1 target_acquired keeps its authored head motion. Freeze other animated bones
  * in the original target clip's initial pose rather than allowing a torso/limb turn. */
@@ -40,9 +41,8 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
         var head=processor.getBone("head");
         if(head!=null){
             float t=Mth.clamp((entity.targetAge()+state.getPartialTick())/13f,0f,1f);
-            t=t*t*(3-2*t);
-            // Neck is held at -3 degrees of model-space yaw. The head alone turns.
-            head.setRotY((Mth.wrapDegrees(entity.targetYaw())*t+3)*RAD);
+            // GeckoLib's model yaw is opposite the world-space relative yaw.
+            head.setRotY(PursuerHuntRules.modelYaw(Mth.wrapDegrees(entity.targetYaw()),t));
         }
     }
 }

@@ -26,6 +26,7 @@ public final class DarknessRuntime {
     private static final String VERSION="ENCOUNTERS-1";
     private static State initial(){return new State(DarknessDomain.State.initial(balance),false);}
     private DarknessRuntime() {}
+    public static int safeLightThreshold(){return balance.safeMin();}
     static int placementThreshold(ServerPlayer p){
         var state=states.get(p);
         return !BlackoutEvents.suppresses(p)&&state!=null&&state.active()&&p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&

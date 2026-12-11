@@ -19,15 +19,25 @@ import wasthatyou.darkness.events.PursuerPresentation;
 final class PursuerAudio {
     private record Step(Vec3 position,int movingTicks,boolean running){}
     private static final Map<UUID,Step> steps=new HashMap<>();
+    private static final HashSet<UUID> recoilPlayed=new HashSet<>();
     private static ClientLevel world;
     private PursuerAudio(){}
-    static void reset(){steps.clear();world=null;}
+    static void reset(){steps.clear();recoilPlayed.clear();world=null;}
     static void tick(Minecraft mc){
         if(mc.level!=world){reset();world=mc.level;}
         if(mc.level==null||mc.player==null||!DarknessClient.terrorSoundsEnabled()){steps.clear();return;}
-        var seen=new HashSet<UUID>();
+        var seen=new HashSet<UUID>();var recoilSeen=new HashSet<UUID>();
         for(var entity:mc.level.entitiesForRendering()){
-            if(!(entity instanceof ListeningEntity mob)||mob.repelling()||mob.targeting()||!mob.isAlive()||mob.distanceToSqr(mc.player)>32*32)continue;
+            if(!(entity instanceof ListeningEntity mob)||!mob.isAlive()||mob.distanceToSqr(mc.player)>32*32)continue;
+            if(mob.repelling()){
+                recoilSeen.add(mob.getUUID());
+                if(mob.localRepelSound()&&recoilPlayed.add(mob.getUUID())&&mob.repulsionAge()<=12){
+                    var id=ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","darkness.repel");
+                    emit(mc,mob,id,0.96f,1.0f);
+                }
+                continue;
+            }
+            if(mob.targeting())continue;
             UUID id=mob.getUUID();seen.add(id);
             var old=steps.get(id);Vec3 pos=mob.position();
             boolean running=mob.isSprinting();
@@ -44,7 +54,7 @@ final class PursuerAudio {
             }
             steps.put(id,new Step(pos,ticks,running));
         }
-        steps.keySet().retainAll(seen);
+        steps.keySet().retainAll(seen);recoilPlayed.retainAll(recoilSeen);
     }
     private static void play(Minecraft mc,ListeningEntity mob,boolean running){
         String ns=mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","v4.marker")).isPresent()?"wty_darkness_audio":"was-that-you";

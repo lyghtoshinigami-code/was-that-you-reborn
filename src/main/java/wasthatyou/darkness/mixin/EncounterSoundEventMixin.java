@@ -22,6 +22,6 @@ abstract class EncounterSoundEventMixin {
             event.equals(GameEvent.BLOCK_OPEN)||event.equals(GameEvent.BLOCK_CLOSE)||
             event.equals(GameEvent.CONTAINER_OPEN)||event.equals(GameEvent.CONTAINER_CLOSE)||
             event.equals(GameEvent.EAT)||event.equals(GameEvent.DRINK)||event.equals(GameEvent.SWIM)||event.equals(GameEvent.HIT_GROUND))
-            BlackoutEvents.hear((ServerLevel)(Object)this,pos,step?8:12);
+            BlackoutEvents.hear((ServerLevel)(Object)this,pos,step?8:12,p);
     }
 }

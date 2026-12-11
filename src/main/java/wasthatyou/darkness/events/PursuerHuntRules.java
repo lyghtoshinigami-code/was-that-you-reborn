@@ -1,0 +1,21 @@
+package wasthatyou.darkness.events;
+
+/** Game-only movement and light thresholds shared with the presentation. */
+public final class PursuerHuntRules {
+    public static final double RUN_SPEED=2.05, PATROL_SPEED=0.75;
+    public static final double SIGHT_RANGE=20.0, ATTACK_RANGE=2.1, REPEL_RANGE=3.2;
+    public static final int ATTACK_COOLDOWN=16, REPATH_TICKS=4;
+    private PursuerHuntRules(){}
+    public static float modelYaw(float relativeYaw,float progress){
+        float t=Math.max(0,Math.min(1,progress));
+        t=t*t*(3-2*t);
+        return (-relativeYaw*t+3)*(float)(Math.PI/180.0);
+    }
+    public static boolean avoidPatrol(int light,int safe){return light>=Math.max(1,safe-3);}
+    public static boolean repel(int ownLight,int targetLight,double distance,int safe){
+        return ownLight>=safe||(targetLight>=safe&&distance<=REPEL_RANGE);
+    }
+    public static boolean attack(double horizontalDistance,double verticalDistance,boolean visible){
+        return visible&&horizontalDistance<=ATTACK_RANGE&&Math.abs(verticalDistance)<=1.65;
+    }
+}
