@@ -27,13 +27,13 @@ final class VoiceConsentScreen extends Screen {
     private int selected=-1;
     private boolean waiting;
     private int ticksWaiting;
-    private int left,panelWidth;
+    private int left,panelWidth,scroll,scrollMax;
     VoiceConsentScreen(ConsentPackets.State state){
         super(Component.literal("THE VOICE — Permissões"));
         this.state=state;
     }
     void receive(ConsentPackets.State next){
-        state=next;waiting=false;ticksWaiting=0;
+        state=next;waiting=false;ticksWaiting=0;scroll=0;
         rebuildWidgets();
     }
     private boolean flag(int mask){return (state.flags()&mask)!=0;}
@@ -60,15 +60,19 @@ final class VoiceConsentScreen extends Screen {
     @Override protected void init(){
         panelWidth=Math.min(410,width-24);left=(width-panelWidth)/2;
         if(selected<0){
-            int rowY=height/2-60;
+            int rowY=Math.max(52,(height-178)/2);
             for(int i=0;i<NAMES.length;i++){
                 final int option=i;
                 addRenderableWidget(Button.builder(Component.literal(NAMES[i]+" — "+status(i)),b->{
-                    selected=option;rebuildWidgets();
+                    selected=option;scroll=0;rebuildWidgets();
                 }).bounds(left+6,rowY+i*23,panelWidth-12,20).build());
             }
+            int half=(panelWidth-18)/2;
+            addRenderableWidget(Button.builder(Component.literal("Recusar / revogar tudo"),b->{
+                selected=0;scroll=0;rebuildWidgets();
+            }).bounds(left+6,height-28,half,20).build()).active=available();
             addRenderableWidget(Button.builder(Component.literal("Fechar"),b->onClose())
-                .bounds(left+6,height-28,panelWidth-12,20).build());
+                .bounds(left+12+half,height-28,half,20).build());
         }else{
             int half=(panelWidth-18)/2;
             Button allow=Button.builder(Component.literal("Autorizar"),b->choose(true))
@@ -79,7 +83,7 @@ final class VoiceConsentScreen extends Screen {
                 .bounds(left+12+half,height-53,half,20).build();
             deny.active=!waiting&&available();
             addRenderableWidget(deny);
-            addRenderableWidget(Button.builder(Component.literal("Voltar"),b->{selected=-1;rebuildWidgets();})
+            addRenderableWidget(Button.builder(Component.literal("Voltar"),b->{selected=-1;scroll=0;rebuildWidgets();})
                 .bounds(left+6,height-28,panelWidth-12,20).build()).active=!waiting;
         }
     }
@@ -101,19 +105,27 @@ final class VoiceConsentScreen extends Screen {
         }else{
             g.drawCenteredString(font,NAMES[selected],width/2,35,0xFFF0E8DA);
             g.drawCenteredString(font,status(selected),width/2,48,enabled(selected)?0xFFA5D6A7:0xFFB8C0CA);
-            int y=63;
-            for(FormattedCharSequence line:font.split(Component.literal(DESCRIPTIONS[selected]),panelWidth-16)){
-                if(y>=height-77)break;
-                g.drawString(font,line,left+8,y,0xFFE0E2E5,false);y+=10;
-            }
+            int top=62,bottom=Math.max(top+1,height-63);
+            List<FormattedCharSequence> description=font.split(Component.literal(DESCRIPTIONS[selected]),panelWidth-20);
             String msg=waiting?"Salvando preferência…":state.message();
-            if(!msg.isBlank()){
-                List<FormattedCharSequence> lines=font.split(Component.literal(msg),panelWidth-16);
-                int limit=Math.min(lines.size(),Math.max(0,(height-59-y)/10));
-                for(int i=0;i<limit;i++){g.drawString(font,lines.get(i),left+8,y,0xFFE0C08C,false);y+=10;}
-            }
+            List<FormattedCharSequence> feedback=msg.isBlank()?List.of():font.split(Component.literal(msg),panelWidth-20);
+            // Put result first, so cleanup warnings are not hidden below the fold.
+            int total=(feedback.size()+description.size())*10+(feedback.isEmpty()?0:8);
+            scrollMax=Math.max(0,total-(bottom-top));
+            scroll=Math.min(scroll,scrollMax);
+            int y=top-scroll;
+            g.enableScissor(left+8,top,left+panelWidth-8,bottom);
+            for(var line:feedback){g.drawString(font,line,left+8,y,0xFFE0C08C,false);y+=10;}
+            if(!feedback.isEmpty())y+=8;
+            for(var line:description){g.drawString(font,line,left+8,y,0xFFE0E2E5,false);y+=10;}
+            g.disableScissor();
+            if(scrollMax>0)g.drawCenteredString(font,"Role para ver mais",width/2,height-64,0xFFB8C0CA);
         }
         super.render(g,mouseX,mouseY,delta);
+    }
+    @Override public boolean mouseScrolled(double mouseX,double mouseY,double scrollX,double scrollY){
+        if(selected>=0&&scrollMax>0){scroll=Math.max(0,Math.min(scrollMax,scroll-(int)Math.round(scrollY*20)));return true;}
+        return super.mouseScrolled(mouseX,mouseY,scrollX,scrollY);
     }
     @Override public boolean isPauseScreen(){return false;}
 }
