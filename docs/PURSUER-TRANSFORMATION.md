@@ -1,0 +1,5 @@
+# Pursuer transformation preview
+
+Base: voicecopy-com-darkness (b3d6083a2f4b4e2407926b507d54f1cd405dabb2). Separate test branch. Extract REBORN_Pursuer_Transformation_Assets.zip at repository root, overwriting old geo/animation files. Keep the original V5.1 pack as backup. Then run gradlew.bat runClient and use /wtydark transform (operator level 2). This spawns a dedicated non-combat preview using the command player's skin. The original spawn and natural encounters are unchanged.
+
+At 3.42s vanilla player model starts appearing; 3.78s monster is hidden; 3.95s player reaches full scale; 5.20s pose finishes, then stays for 10 seconds and preview is discarded. The skin is resolved from client player info (default skin if missing). Preview root X offset is intentionally excluded (Blockbench display separation). The original collision hull is retained for this visual preview. No automatic morph trigger or gameplay identity replacement is introduced. Server age and selected UUID are synchronized; GeckoLib's client animation may differ if the entity first enters render range mid-clip. Full compile, pose direction and in-game synchronization remain unverified.

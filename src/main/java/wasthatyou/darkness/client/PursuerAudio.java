@@ -37,7 +37,7 @@ final class PursuerAudio {
                 }
                 continue;
             }
-            if(mob.targeting())continue;
+            if(mob.targeting()||mob.transforming())continue;
             UUID id=mob.getUUID();seen.add(id);
             var old=steps.get(id);Vec3 pos=mob.position();
             boolean running=mob.isSprinting();

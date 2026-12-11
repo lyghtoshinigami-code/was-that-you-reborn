@@ -49,6 +49,7 @@ public final class BlackoutEvents {
         ServerTickEvents.END_SERVER_TICK.register(BlackoutEvents::tick);
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("wtydark")
             .then(Commands.literal("spawn").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException())?1:0))
+            .then(Commands.literal("transform").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true)?1:0))
             .then(Commands.literal("blackout").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.BLACKOUT,true)?1:0))
             .then(Commands.literal("dead_silence").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.DEAD_SILENCE,true)?1:0))
             .then(Commands.literal("stop").requires(s->s.hasPermission(2)).executes(c->{end(c.getSource().getServer(),false);return 1;}))));
@@ -90,7 +91,8 @@ public final class BlackoutEvents {
         }
         return null;
     }
-    private static boolean spawnPreview(ServerPlayer p){
+    private static boolean spawnPreview(ServerPlayer p){return spawnPreview(p,false);}
+    private static boolean spawnPreview(ServerPlayer p,boolean morph){
         var level=p.serverLevel();
         var forward=p.getLookAngle();
         double angle=Math.atan2(forward.z,forward.x);
@@ -104,7 +106,10 @@ public final class BlackoutEvents {
                     var mob=EncounterEntities.LISTENER.create(level);
                     if(mob==null)return false;
                     mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,p.getYRot()+180,0);
-                    if(level.noCollision(mob)&&!level.containsAnyLiquid(mob.getBoundingBox())&&level.addFreshEntity(mob))return true;
+                    if(level.noCollision(mob)&&!level.containsAnyLiquid(mob.getBoundingBox())){
+                        if(morph)mob.beginTransformation(p);
+                        if(level.addFreshEntity(mob))return true;
+                    }
                     mob.discard();
                 }
             }

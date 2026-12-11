@@ -6,6 +6,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 import java.util.UUID;
+import java.util.Optional;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -34,9 +35,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final RawAnimation IDLE=RawAnimation.begin().thenLoop("animation.pursuer.idle"), WALK=RawAnimation.begin().thenLoop("animation.pursuer.walk"), RUN=RawAnimation.begin().thenLoop("animation.pursuer.run"), LISTEN=RawAnimation.begin().thenLoop("animation.pursuer.listen"), INVESTIGATE=RawAnimation.begin().thenLoop("animation.pursuer.investigate"), ATTACK=RawAnimation.begin().thenPlay("animation.pursuer.attack");
     private static final RawAnimation TARGET=RawAnimation.begin().thenPlayAndHold("animation.pursuer.target_acquired");
     private static final RawAnimation REPEL=RawAnimation.begin().thenPlayAndHold("animation.pursuer.light_repel");
+    private static final RawAnimation MORPH=RawAnimation.begin().thenPlayAndHold("animation.pursuer.transform");
+    public static final int MORPH_END=104, MORPH_PREVIEW_END=304;
     @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return geoCache;}
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers){
-        controllers.add(new AnimationController<ListeningEntity>(this,"presence",4,state->{
+        controllers.add(new AnimationController<ListeningEntity>(this,"presence",transforming()?0:4,state->{
+            if(transforming())return state.setAndContinue(MORPH);
             if(repelling())return state.setAndContinue(REPEL);
             if(targeting())return state.setAndContinue(TARGET);
             if(state.isMoving())return state.setAndContinue(isSprinting()?RUN:WALK);
@@ -49,6 +53,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Integer> TARGET_AGE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> TARGET_YAW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> LOCAL_REPEL_SOUND=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> MORPH_AGE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Optional<UUID>> MORPH_PLAYER=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.OPTIONAL_UUID);
     private final PursuerAttention attention=new PursuerAttention();
     private float lockedBodyYaw;
     private int patrolWait;
@@ -61,7 +67,18 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,16);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());}
+    public int morphAge(){return entityData.get(MORPH_AGE);}
+    public boolean transforming(){return morphAge()>=0;}
+    public Optional<UUID> morphPlayer(){return entityData.get(MORPH_PLAYER);}
+    // Dedicated preview only; never changes the natural DEAD SILENCE encounter.
+    void beginTransformation(ServerPlayer player){
+        if(level().isClientSide||transforming()||repelling())return;
+        entityData.set(MORPH_PLAYER,Optional.of(player.getUUID()));
+        entityData.set(MORPH_AGE,0);
+        getNavigation().stop();setSprinting(false);
+        setNoAi(true);setInvulnerable(true);setNoGravity(true);setDeltaMovement(Vec3.ZERO);
+    }
     public int targetAge(){return entityData.get(TARGET_AGE);}
     public boolean targeting(){return targetAge()>=0;}
     public float targetYaw(){return entityData.get(TARGET_YAW);}
@@ -70,7 +87,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     public boolean localRepelSound(){return entityData.get(LOCAL_REPEL_SOUND);}
     void beginRepulsion(ServerPlayer owner){beginRepulsion(owner,false);}
     private void beginRepulsion(ServerPlayer owner,boolean localSound){
-        if(repelling())return;
+        if(repelling()||transforming())return;
         repulsionOwner=owner==null?null:owner.getUUID();
         heard=null;heardPlayer=focusedPlayer=null;
         entityData.set(TARGET_AGE,-1);entityData.set(INVESTIGATING,false);
@@ -79,7 +96,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         setNoAi(true);setInvulnerable(true);setNoGravity(true);setDeltaMovement(Vec3.ZERO);
         if(localSound)triggerAnim("presence","light_repel");
     }
-    @Override public boolean isPushable(){return !repelling()&&!targeting()&&super.isPushable();}
+    @Override public boolean isPushable(){return !transforming()&&!repelling()&&!targeting()&&super.isPushable();}
     // Custom physical footfalls are played once by the client from this entity's actual position.
     @Override protected void playStepSound(BlockPos pos,BlockState state){}
     private void tickRepulsion(ServerLevel server){
@@ -114,7 +131,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(TARGET_YAW,Mth.wrapDegrees(yaw-lockedBodyYaw));
     }
     void hear(Vec3 source,ServerPlayer player){
-        if(repelling()||!isAlive())return;
+        if(transforming()||repelling()||!isAlive())return;
         ensureBounds();
         if(!inside(source))return;
         if(focusedPlayer!=null&&visiblePlayer(resolve(focusedPlayer)))return;
@@ -178,6 +195,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(server&&targeting())lockBody();
         super.tick();
         if(!server)return;
+        if(transforming()){
+            setDeltaMovement(Vec3.ZERO);getNavigation().stop();
+            int age=morphAge()+1;
+            if(age>=MORPH_PREVIEW_END){discard();return;}
+            entityData.set(MORPH_AGE,age);return;
+        }
         if(repelling()){tickRepulsion((ServerLevel)level());return;}
         ensureBounds();
         if(!inside(position())){discard();return;}

@@ -9,12 +9,21 @@ import wasthatyou.darkness.events.ListeningEntity;
 
 /** Pursuer V5.1: original exported rig and base texture. No emissive layer in DEAD SILENCE. */
 final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
+    private final PursuerMorphPlayer morphPlayer;
     PursuerRenderer(EntityRendererProvider.Context context){
         super(context,new PursuerModel());
+        morphPlayer=new PursuerMorphPlayer(context);
         withScale(0.70f);
         shadowRadius=0.55f;
     }
     @Override public void render(ListeningEntity entity,float yaw,float partialTick,PoseStack poses,MultiBufferSource buffers,int light){
+        if(entity.transforming()){
+            float seconds=Math.min(5.2f,(entity.morphAge()+partialTick)/20f);
+            shadowRadius=seconds<3.78f?0.55f:0.25f;
+            if(seconds<3.78f)super.render(entity,yaw,partialTick,poses,buffers,light);
+            if(seconds>=3.42f)morphPlayer.render(entity,yaw,partialTick,seconds,poses,buffers,light);
+            return;
+        }
         // Preserve the full silhouette scale; the texture erodes into smoke.
         float visible=entity.repelling()?PursuerPresentation.visibleScale(entity.repulsionAge()+partialTick):1.0f;
         withScale(0.70f);
