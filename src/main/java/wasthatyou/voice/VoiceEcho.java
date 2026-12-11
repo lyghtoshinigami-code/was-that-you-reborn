@@ -101,7 +101,7 @@ public final class VoiceEcho {
         owner = p.getUUID();
         ownerWorld = p.getServer();
         nextEcho = p.getServer().overworld().getGameTime() + 600;
-        tell(p, "Escuta ativada: trechos do Voice Chat podem ser repetidos para você. Apenas RAM, até 20 minutos. /wty consent deny apaga e desativa também nos próximos acessos.");
+        // Consent and its scope are displayed in the permissions screen.
         System.out.println("[WTY ECHO] SESSION_ENABLED");
         return true;
     }

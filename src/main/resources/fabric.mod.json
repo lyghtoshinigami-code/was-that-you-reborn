@@ -22,7 +22,8 @@
     ],
     "client": [
       "wasthatyou.darkness.client.DarknessClient",
-      "wasthatyou.fragilelight.client.FragileLightClient"
+      "wasthatyou.fragilelight.client.FragileLightClient",
+      "wasthatyou.voice.client.VoiceConsentClient"
     ]
   },
   "depends": {

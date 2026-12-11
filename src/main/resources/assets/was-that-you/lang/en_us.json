@@ -23,5 +23,7 @@
   "block.was-that-you.damp_torch_2": "Damp Torch",
   "block.was-that-you.damp_wall_torch_2": "Damp Torch",
   "block.was-that-you.damp_torch_3": "Extinguished Torch",
-  "block.was-that-you.damp_wall_torch_3": "Extinguished Torch"
+  "block.was-that-you.damp_wall_torch_3": "Extinguished Torch",
+  "key.was-that-you.voice_permissions": "THE VOICE permissions",
+  "category.was-that-you": "Was That You? — Reborn"
 }
