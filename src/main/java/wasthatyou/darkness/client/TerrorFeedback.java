@@ -119,8 +119,11 @@ final class TerrorFeedback {
         if(upper && ns!=null)return SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns,"darkness.tension.strings"));
         return SoundEvents.BEACON_AMBIENT;
     }
-    private static void stopTension(){
+    private static void stopLowTension(){
         if(tension!=null){tension.finish();stop(tension);tension=null;}
+    }
+    private static void stopTension(){
+        stopLowTension();
         if(overtone!=null){overtone.finish();stop(overtone);overtone=null;}
     }
 
@@ -128,6 +131,13 @@ final class TerrorFeedback {
         private float desired;
         private float desiredPitch=0.55f;
         private final boolean upper;
+        private int fadeRemaining,fadeDuration;
+        private float fadeStart;
+        void fadeOut(int ticks){
+            if(isStopped())return;
+            fadeStart=volume;
+            fadeRemaining=fadeDuration=Math.max(1,ticks);
+        }
         TensionLoop(boolean upper){
             // Low, sustained vanilla hum, kept separate from music/world ducking.
             super(layerSound(upper), SoundSource.MASTER, RandomSource.create());
@@ -142,6 +152,11 @@ final class TerrorFeedback {
             desiredPitch=upper?1.0f:0.55f+0.12f*(float)TerrorCues.tremor(exposure);
         }
         @Override public void tick(){
+            if(fadeDuration>0){
+                volume=fadeStart*(float)TerrorCues.fadeGain(--fadeRemaining,fadeDuration);
+                if(fadeRemaining<=0)finish();
+                return;
+            }
             volume+=(desired-volume)*0.12f;
             pitch+=(desiredPitch-pitch)*0.10f;
         }
@@ -150,7 +165,15 @@ final class TerrorFeedback {
 
     static void accept(int exposure,boolean enabled){
         if(exposure<=0 || !enabled){
-            clearScattered();clearMovement();stop(beat);stopTension();beat=null;
+            clearScattered();clearMovement();stop(beat);beat=null;
+            if(!enabled || previous>=DarknessRules.FATAL_TICKS){
+                stopTension();
+            }else if(previous>0){
+                stopLowTension();
+                // The reset packet precedes the repulsion packet. Preserve the
+                // active violin so that lightRepelled can extend its fade.
+                if(overtone!=null)overtone.fadeOut(12);
+            }
             schedule=null;nextCue=0;previous=0;beatDelay=0;foregroundTicks=0;
             return;
         }
@@ -213,7 +236,8 @@ final class TerrorFeedback {
         return play(SoundEvents.WARDEN_SONIC_BOOM,0.80f,0.72f);
     }
     static void lightRepelled(){
-        accept(0,false);
+        accept(0,true);
+        if(overtone!=null)overtone.fadeOut(TerrorCues.REPEL_FADE_TICKS);
         stop(repelled);
         // V3 creature recoil already contains the impact, mixed into one bounded asset.
         String ns=customNamespace();

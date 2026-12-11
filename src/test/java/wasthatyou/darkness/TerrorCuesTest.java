@@ -30,6 +30,12 @@ class TerrorCuesTest {
         assertEquals(9,TerrorCues.heartbeatInterval(790));
         for(int t=101;t<=790;t++)assertTrue(TerrorCues.heartbeatInterval(t)<=TerrorCues.heartbeatInterval(t-1));
     }
+    @Test void repulsionFadeReachesSilence(){
+        assertEquals(73,TerrorCues.REPEL_FADE_TICKS);
+        assertEquals(1.0,TerrorCues.fadeGain(73,73),1e-9);
+        assertEquals(0.0,TerrorCues.fadeGain(0,73),1e-9);
+        for(int i=1;i<=73;i++)assertTrue(TerrorCues.fadeGain(i,73)>TerrorCues.fadeGain(i-1,73));
+    }
     @Test void climaxIsLateAndBounded(){
         assertEquals(0.0,TerrorCues.climax(599),1e-9);
         assertEquals(0.0,TerrorCues.climax(600),1e-9);
