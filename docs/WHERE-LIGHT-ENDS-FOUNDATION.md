@@ -7,3 +7,5 @@ Conflicts identified: direct fatal call, fixed physical safe threshold 12, abstr
 Torch emission 10 (floor and wall), damp stages 9/4/0 retained. Vanilla glow lichen 7, lantern 15 and lit campfire 15 remain; unlit campfire stays zero. Existing torch positions queue relight; old chunk lighting and Dynamic Lights need in-game verification. No changes to THE VOICE, model, audio assets, or previous eyes/transform code.
 
 Tests added for pure routing; compile and live playtest pending. Check open sky, dense canopy, small cave, large cavern, blocked spawn, light arrival, two players, disconnect and re-entry, relight of old torches. Network payload changed; use matching client/server build. No new assets.
+
+Physical repulsion uses the existing entity-positioned recoil audio; only a failed repulsion spawn sends the prior abstract audio fallback. Encounter packets are sent at handoff and every five ticks. A player with an associated physical body cannot initiate another blackout encounter until it ends.

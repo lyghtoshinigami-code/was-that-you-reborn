@@ -95,9 +95,9 @@ public final class DarknessRuntime {
             var previous=old.domain();
             boolean physical=eligible&&(PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p)||BlackoutEvents.silence(p));
             if(physical){
-                physicalLast.add(p);retryAt.remove(p);LightPlacement.clear(p);
+                boolean first=physicalLast.add(p);retryAt.remove(p);LightPlacement.clear(p);
                 states.put(p,initial());
-                sendPhysical(p,active,Math.max(block,solar),previous.tolerance());
+                if(first||tick%5==0)sendPhysical(p,active,Math.max(block,solar),balance.tolerance(server.overworld().getGameTime()));
                 continue;
             }
             if(physicalLast.remove(p)){

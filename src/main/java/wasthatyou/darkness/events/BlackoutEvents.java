@@ -126,7 +126,7 @@ public final class BlackoutEvents {
         return false;
     }
     private static boolean start(ServerPlayer p,int kind,boolean forced){
-        if(active!=null||!eligible(p)||!ServerPlayNetworking.canSend(p,EncounterPayload.TYPE)){System.out.println("[WTY ENCOUNTER] start refused: active or ineligible");return false;}
+        if(active!=null||PursuerManifestations.active(p)||!eligible(p)||!ServerPlayNetworking.canSend(p,EncounterPayload.TYPE)){System.out.println("[WTY ENCOUNTER] start refused: active or ineligible");return false;}
         var l=p.serverLevel();var pos=p.blockPosition();
         var region=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),EncounterRules.RADIUS,EncounterRules.HALF_HEIGHT);
         ListeningEntity mob=kind==EncounterRules.DEAD_SILENCE?spawn(p,region):null;
