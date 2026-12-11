@@ -114,6 +114,7 @@ final class TerrorFeedback {
         while(movement.size()>=2)movement.removeFirst().forEach(TerrorFeedback::stop);
         movement.addLast(group);
         group.forEach(client.getSoundManager()::play);
+        PresenceVisuals.mark(sx,p.getY()+0.8,sz);
     }
     private static void playScattered(ScatteredSounds.Cue cue,int exposure){
         if(cue.kind()==ScatteredSounds.Kind.HEAVY_STEP ||
@@ -134,6 +135,7 @@ final class TerrorFeedback {
         while(scattered.size()>=2)scattered.removeFirst().forEach(TerrorFeedback::stop);
         scattered.addLast(List.copyOf(group));
         group.forEach(client.getSoundManager()::play);
+        if(cue.kind().foreground())PresenceVisuals.mark(x,y,z);
     }
     /** A separate short encounter, independent of accumulated fatal exposure. */
     private static void tickPeripheral(){
@@ -155,6 +157,7 @@ final class TerrorFeedback {
             while(scattered.size()>=2)scattered.removeFirst().forEach(TerrorFeedback::stop);
             scattered.addLast(List.of(sound));
             client.getSoundManager().play(sound);
+            PresenceVisuals.mark(x,y,z);
             break;
         }
     }
