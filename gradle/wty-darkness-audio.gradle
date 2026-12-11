@@ -12,8 +12,8 @@ import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 
 abstract class WtyPrepareDarknessAudio extends DefaultTask {
-    static final String NAME = 'REBORN_Darkness_Adaptive_Audio_V2.zip'
-    static final String SHA = '55dd9cc702e8da9940e2a6f65845551e9e05e7c0572a0731b8e9abea6bc5de99'
+    static final String NAME = 'REBORN_Darkness_Adaptive_Audio_V3.zip'
+    static final String SHA = '806e08b488aa0e8d400dc172fe3f8868472468cbf161d5c6c7fea61f85be3c1b'
     static final String SOURCE = 'assets/was-that-you/'
     static final String DEST = 'assets/wty_darkness_audio/'
     @Internal abstract DirectoryProperty getRunDir()
@@ -39,7 +39,7 @@ abstract class WtyPrepareDarknessAudio extends DefaultTask {
             candidates.add(new File(dir,NAME))
             File[] matches=dir.listFiles()
             if(matches!=null) for(File f:matches)
-                if(f.name.startsWith('REBORN_Darkness_Adaptive_Audio_V2') && f.name.endsWith('.zip')) candidates.add(f)
+                if(f.name.startsWith('REBORN_Darkness_Adaptive_Audio_V3') && f.name.endsWith('.zip')) candidates.add(f)
         }
         File source=null
         for(File f:candidates) {
@@ -65,7 +65,7 @@ abstract class WtyPrepareDarknessAudio extends DefaultTask {
                     count++
                 }
             }
-            if(count!=15)throw new IOException('Expected 15 audio files, found '+count)
+            if(count!=16)throw new IOException('Expected 16 audio files, found '+count)
             def definition
             zip.getInputStream(zip.getEntry(SOURCE+'sounds.json')).withCloseable { input ->
                 definition=new JsonSlurper().parse(input,'UTF-8')

@@ -20,6 +20,13 @@ public final class TerrorCues {
     public static int lateCue(long seed){return 620+new Random(seed).nextInt(101);}
     private static double unit(double x){return Math.max(0,Math.min(1,x));}
     private static double smooth(double x){x=unit(x);return x*x*(3-2*x);}
+    public static final int CLIMAX_START=DarknessRules.FATAL_TICKS-200;
+    public static double climax(double exposure){
+        return smooth((exposure-CLIMAX_START)/(HUSH_TICK-(double)CLIMAX_START));
+    }
+    public static float foregroundGain(float base,int exposure){
+        return Math.min(0.72f,base*(1.0f+0.30f*(float)climax(exposure)));
+    }
     public static double worldGain(double exposure){
         double p=unit(exposure/DarknessRules.FATAL_TICKS);
         return 0.01+0.99*Math.pow(1-p,2.25);
@@ -36,7 +43,7 @@ public final class TerrorCues {
     }
     public static double overtoneGain(double exposure){
         if(exposure<OVERTONE_START || exposure>=HUSH_TICK)return 0;
-        return 0.34+0.18*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));
+        return 0.34+0.12*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START))+0.14*climax(exposure);
     }
     public static double overtonePitch(double exposure){
         return 0.60+0.13*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));

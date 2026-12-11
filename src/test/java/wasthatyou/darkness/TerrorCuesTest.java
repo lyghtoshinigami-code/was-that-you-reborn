@@ -30,6 +30,16 @@ class TerrorCuesTest {
         assertEquals(9,TerrorCues.heartbeatInterval(790));
         for(int t=101;t<=790;t++)assertTrue(TerrorCues.heartbeatInterval(t)<=TerrorCues.heartbeatInterval(t-1));
     }
+    @Test void climaxIsLateAndBounded(){
+        assertEquals(0.0,TerrorCues.climax(599),1e-9);
+        assertEquals(0.0,TerrorCues.climax(600),1e-9);
+        assertTrue(TerrorCues.climax(700)>0);
+        assertEquals(1.0,TerrorCues.climax(790),1e-9);
+        assertEquals(0.5f,TerrorCues.foregroundGain(0.5f,599),1e-6f);
+        assertTrue(TerrorCues.foregroundGain(0.5f,789)>0.6f);
+        assertTrue(TerrorCues.foregroundGain(0.70f,789)<=0.72f);
+        assertEquals(0.0,TerrorCues.overtoneGain(790),1e-9);
+    }
     @Test void delayedPresence(){
         for(long seed=0;seed<1000;seed++){
             int start=TerrorCues.manifestationTick(seed);
