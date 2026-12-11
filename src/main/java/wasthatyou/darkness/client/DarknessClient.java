@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.level.Level;
 import wasthatyou.darkness.DarknessPayload;
+import wasthatyou.darkness.DarknessIntroPayload;
 import wasthatyou.darkness.LightRepelledPayload;
 import wasthatyou.darkness.AtmosphereRules;
 import wasthatyou.darkness.TerrorCues;
@@ -32,7 +33,7 @@ public final class DarknessClient implements ClientModInitializer {
 
     @Override public void onInitializeClient() {
         loadOptions();
-        System.out.println("[WTY DARKNESS] VISUALS-2 enabled | visualMode="+visualMode);
+        System.out.println("[WTY DARKNESS] REFINEMENT-1 enabled | visualMode="+visualMode);
         debugKey=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.was-that-you.darkness_debug",GLFW.GLFW_KEY_F8,"category.was-that-you"));
         ClientPlayNetworking.registerGlobalReceiver(DarknessPayload.TYPE, (payload, context) -> {
             if(!visualMode.equals("off"))PresenceVisuals.onLightChange(latest,payload,visualMode.equals("reduced"));
@@ -42,6 +43,9 @@ public final class DarknessClient implements ClientModInitializer {
             if (!active) shownExposure = 0;
             TerrorFeedback.accept(active ? exposure : 0,active && terrorSounds,
                     payload.band(),payload.tolerance(),payload.safeMin(),payload.partialPresence());
+        });
+        ClientPlayNetworking.registerGlobalReceiver(DarknessIntroPayload.TYPE,(payload,context)->{
+            if(terrorSounds&&inActiveWorld()&&exposure>0)TerrorFeedback.introduce();
         });
         ClientPlayNetworking.registerGlobalReceiver(LightRepelledPayload.TYPE, (payload, context) -> {
             if (terrorSounds && inActiveWorld()
@@ -73,7 +77,7 @@ public final class DarknessClient implements ClientModInitializer {
             case DarknessDomain.DISTANT -> "DISTANT";
             default -> "SAFE";
         };
-        String[] lines={"WTY | EXPANSION-1",
+        String[] lines={"WTY | REFINEMENT-1",
             "Luz: "+latest.light()+" | "+domain,
             "Exposicao: "+latest.exposure()+"/"+DarknessRules.FATAL_TICKS+" ticks",
             "Tolerancia: "+latest.tolerance()+" | Presenca: "+(latest.partialPresence()?"ON":"OFF"),

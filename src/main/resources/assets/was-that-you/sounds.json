@@ -154,5 +154,12 @@
         "type": "event"
       }
     ]
+  },
+  "darkness.introduction": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/growl_03"
+      }
+    ]
   }
 }

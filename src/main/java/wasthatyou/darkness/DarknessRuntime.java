@@ -21,17 +21,24 @@ public final class DarknessRuntime {
     private static int tick;
     private static DarknessDomain.Balance balance=DarknessDomain.DEFAULT;
     private static final java.util.Random RANDOM=new java.util.Random();
-    private static final String VERSION="EXPANSION-1";
+    private static final String VERSION="REFINEMENT-1";
     private static State initial(){return new State(DarknessDomain.State.initial(balance),false);}
     private DarknessRuntime() {}
+    static int placementThreshold(ServerPlayer p){
+        var state=states.get(p);
+        return state!=null&&state.active()&&p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&
+            state.domain().band()!=DarknessDomain.SAFE&&!state.domain().resolved()&&
+            DarknessRules.lateExposure(state.domain().exposure())?balance.safeMin():0;
+    }
 
     public static void initialize() {
+        PayloadTypeRegistry.playS2C().register(DarknessIntroPayload.TYPE,DarknessIntroPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DarknessPayload.TYPE, DarknessPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(LightRepelledPayload.TYPE, LightRepelledPayload.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(DarknessRuntime::update);
-        ServerLifecycleEvents.SERVER_STARTED.register(server-> { balance=DarknessBalanceConfig.load(); states.clear();tick=0;
+        ServerLifecycleEvents.SERVER_STARTED.register(server-> { balance=DarknessBalanceConfig.load(); states.clear();LightPlacement.clear();tick=0;
             System.out.println("[WTY DARKNESS] "+VERSION+" loaded: "+balance); });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> { states.clear(); tick = 0; });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> { states.clear();LightPlacement.clear(); tick = 0; });
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) ->
             dispatcher.register(Commands.literal("wtydark")
                 .requires(source -> source.hasPermission(2))
@@ -55,7 +62,7 @@ public final class DarknessRuntime {
     private static void update(MinecraftServer server) {
         tick++;
         var players = server.getPlayerList().getPlayers();
-        states.keySet().retainAll(players);
+        states.keySet().retainAll(players);LightPlacement.retain(players);
         for (ServerPlayer p : players) {
             var level = p.serverLevel();
             boolean active = level.dimension().equals(Level.OVERWORLD);
@@ -72,8 +79,10 @@ public final class DarknessRuntime {
             }
             State old=states.getOrDefault(p,initial());
             var previous=old.domain();
+            if(!eligible)LightPlacement.clear(p);
+            boolean ownPlacement=eligible&&LightPlacement.qualifies(p,balance.safeMin(),block,solar);
             var transition=DarknessDomain.step(previous,eligible,block,solar,
-                    server.overworld().getGameTime(),balance,RANDOM);
+                    server.overworld().getGameTime(),balance,RANDOM,ownPlacement);
             var next=transition.state();
             states.put(p,new State(next,active));
             if(ServerPlayNetworking.canSend(p,DarknessPayload.TYPE)&&
@@ -86,15 +95,20 @@ public final class DarknessRuntime {
                 ServerPlayNetworking.send(p,new DarknessPayload(active,next.exposure(),next.light(),
                         next.band(),next.tolerance(),balance.safeMin(),next.partialPresence()));
             }
-
+            if(previous.exposure()<30&&next.exposure()>=30&&DarknessMilestones.introduce(p)&&
+                    ServerPlayNetworking.canSend(p,DarknessIntroPayload.TYPE))
+                ServerPlayNetworking.send(p,new DarknessIntroPayload(next.exposure()));
+            if(transition.escape())DarknessMilestones.award(p,"safe_for_now");
             if(transition.repel()){
+                DarknessMilestones.award(p,"not_yet");
                 if(ServerPlayNetworking.canSend(p,LightRepelledPayload.TYPE))
                     ServerPlayNetworking.send(p,new LightRepelledPayload(previous.exposure()));
             }
             if(transition.fatal()){
-                states.put(p,initial());
+                states.put(p,initial());LightPlacement.clear(p);
                 System.out.println("[WTY DARKNESS] Fatal exposure for "+p.getUUID());
                 p.kill();
+                if(!p.isAlive())DarknessMilestones.award(p,"too_late");
             }
         }
     }

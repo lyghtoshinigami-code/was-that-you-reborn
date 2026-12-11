@@ -20,7 +20,7 @@ public final class TerrorCues {
     public static int lateCue(long seed){return 620+new Random(seed).nextInt(101);}
     private static double unit(double x){return Math.max(0,Math.min(1,x));}
     private static double smooth(double x){x=unit(x);return x*x*(3-2*x);}
-    public static final int CLIMAX_START=DarknessRules.REPEL_START_TICKS;
+    public static final int CLIMAX_START=DarknessRules.FATAL_TICKS-200;
     public static final int REPEL_FADE_TICKS=73;
     public static double fadeGain(int remaining,int duration){
         return duration<=0?0:unit(remaining/(double)duration);

@@ -35,6 +35,7 @@
     {
       "config": "wty-darkness.client.mixins.json",
       "environment": "client"
-    }
+    },
+    "wty-darkness.common.mixins.json"
   ]
 }

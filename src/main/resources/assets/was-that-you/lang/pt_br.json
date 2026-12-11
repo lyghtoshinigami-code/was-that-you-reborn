@@ -1,5 +1,15 @@
 {
   "message.was-that-you.dark_terror": "A escuridão te consumiu.",
   "key.was-that-you.darkness_debug": "Diagnóstico do DARKNESS",
-  "category.was-that-you": "Was That You? — Reborn"
+  "category.was-that-you": "Was That You? — Reborn",
+  "advancement.was-that-you.reborn.root": "A New Beginning",
+  "advancement.was-that-you.reborn.root.description": "Você chegou.",
+  "advancement.was-that-you.reborn.something_is_wrong": "Something Is Wrong",
+  "advancement.was-that-you.reborn.something_is_wrong.description": "Consegue ouvir?",
+  "advancement.was-that-you.reborn.not_yet": "Let There Be Light",
+  "advancement.was-that-you.reborn.not_yet.description": "A luz não machuca apenas seus olhos.",
+  "advancement.was-that-you.reborn.too_late": "Too Late",
+  "advancement.was-that-you.reborn.too_late.description": "Você deveria ter levado mais.",
+  "advancement.was-that-you.reborn.safe_for_now": "Safe for Now",
+  "advancement.was-that-you.reborn.safe_for_now.description": "Encontre refúgio na luz."
 }
