@@ -13,6 +13,10 @@ public final class PursuerAttention {
         if(acquire){reaction=Math.max(MIN_REACTION,Math.min(MAX_REACTION,requestedDelay));age=0;}
         return acquire;
     }
+    /** A newly confirmed visual target gets a fresh authored reaction window. */
+    public void confirmVisual(){
+        memory=MEMORY;reaction=MIN_REACTION;age=0;
+    }
     public void tick(){
         if(memory>0)memory--;
         if(reaction>0){reaction--;age++;}

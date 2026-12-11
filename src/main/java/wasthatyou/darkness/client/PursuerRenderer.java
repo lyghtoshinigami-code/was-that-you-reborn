@@ -13,6 +13,7 @@ final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
     PursuerRenderer(EntityRendererProvider.Context context){
         super(context,new PursuerModel());
         morphPlayer=new PursuerMorphPlayer(context);
+        addRenderLayer(new PursuerEyesLayer(this));
         withScale(0.70f);
         shadowRadius=0.55f;
     }

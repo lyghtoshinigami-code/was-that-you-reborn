@@ -140,7 +140,7 @@ tasks.named('test', Test) {
 apply from: 'gradle/wty-darkness-audio.gradle'
 
  // Do not silently launch with missing Pursuer assets.
- def pursuerAssetFiles = ['geo/entity/pursuer.geo.json','animations/entity/pursuer.animation.json','textures/entity/pursuer.png','pursuer/transformation_cues.json'].collect {
+ def pursuerAssetFiles = ['geo/entity/pursuer.geo.json','animations/entity/pursuer.animation.json','textures/entity/pursuer.png','textures/entity/pursuer_emissive.png','pursuer/transformation_cues.json'].collect {
      layout.projectDirectory.file("src/main/resources/assets/was-that-you/" + it).asFile
  }
  tasks.register('verifyPursuerAssets') {

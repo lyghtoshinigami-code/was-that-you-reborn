@@ -73,5 +73,8 @@ public final class EncounterClient {
         current=null;world=null;renderRegion=null;timeout=0;inside=false;
     }
     public static boolean masksDynamicLight(net.minecraft.core.BlockPos pos){var r=renderRegion;return r!=null&&r.contains(pos.getX(),pos.getY(),pos.getZ());}
+    public static int visualEncounter(net.minecraft.core.BlockPos pos){
+        return current!=null&&masksDynamicLight(pos)?current.kind():0;
+    }
     static boolean silence(){return inside&&current!=null&&current.kind()==EncounterRules.DEAD_SILENCE;}
 }

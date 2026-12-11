@@ -1,0 +1,9 @@
+# Night visibility and Pursuer eyes
+
+Base: pursuer-transformation-preview. Keep prior asset archive (including pursuer_emissive.png), extract at project root. No asset geometry, audio, voice, FRAGILE LIGHT, exposure, effective light or repulsion thresholds changed.
+
+Client config config/wty-darkness-client.properties (restart client; append keys on existing installs): nightOpen=0.075, nightCave=0.008, nightBlackout=0.012, nightSilence=0.004. Values clamped 0..0.20. Skylight interpolates forest visibility; daylight curve retained. Lightmap floor and cap operate on RGB, not server light. Encounter override is camera-region based (lightmap is global for that camera); at the boundary this is not a per-block visual filter. Existing regional block and dynamic-light masks remain untouched. These are lightmap RGB targets, not guaranteed measured screen luminance.
+
+Confirmed vision of a previously heard player starts target_acquired and a smooth 13-tick eye ramp. Loss of sight, repulsion, morph and acoustic-only disable eyes immediately. DEAD SILENCE entity is acoustic-only for life; no live navigation from heard-player UUID. Contact damage is permitted only at remembered sound position and actual overlapping body, never updates location. Existing physical sound and consent path unchanged. No dynamic-light emission. 
+
+Tests added for pure rules. Manual: /time set midnight, /wtydark spawn, make a sound and compare eyes with/without line of sight; /wtydark dead_silence in survival, verify silent standing/movement behind walls, sound origin investigation and no glow; /wtydark blackout; /wtydark transform; compare F8 exposure with baseline, torches and LambDynamicLights on/off. Verify twilight, forest, caves, boundary and resource reload. Full compile, shaders and live Dynamic Lights compatibility pending.

@@ -30,6 +30,7 @@ public final class DarknessClient implements ClientModInitializer {
     private static String visualMode = "full";
     private static boolean terrorSounds = true;
     private static boolean terrorTremor = true;
+    private static double nightOpen=wasthatyou.darkness.NightVisibility.DEFAULT_OPEN, nightCave=wasthatyou.darkness.NightVisibility.DEFAULT_CAVE, nightBlackout=wasthatyou.darkness.NightVisibility.DEFAULT_BLACKOUT, nightSilence=wasthatyou.darkness.NightVisibility.DEFAULT_SILENCE;
 
     @Override public void onInitializeClient() {
         loadOptions();
@@ -93,9 +94,13 @@ public final class DarknessClient implements ClientModInitializer {
         try {
             Files.createDirectories(file.getParent());
             if (!Files.exists(file)) Files.writeString(file,
-                    "# Visual accessibility: full, reduced or off\nvisualMode=full\nterrorSounds=true\nterrorTremor=true\n");
+                    "# Visual accessibility: full, reduced or off\nvisualMode=full\nterrorSounds=true\nterrorTremor=true\nnightOpen=0.075\nnightCave=0.008\nnightBlackout=0.012\nnightSilence=0.004\n");
             var properties = new Properties();
             try (var reader = Files.newBufferedReader(file)) { properties.load(reader); }
+            nightOpen=readVisual(properties,"nightOpen",0.075);
+            nightCave=readVisual(properties,"nightCave",0.008);
+            nightBlackout=readVisual(properties,"nightBlackout",0.012);
+            nightSilence=readVisual(properties,"nightSilence",0.004);
             String mode = properties.getProperty("visualMode", "full").strip();
             terrorSounds = Boolean.parseBoolean(properties.getProperty("terrorSounds","true"));
             terrorTremor = Boolean.parseBoolean(properties.getProperty("terrorTremor","true"));
@@ -105,6 +110,13 @@ public final class DarknessClient implements ClientModInitializer {
         }
     }
 
+    private static double readVisual(Properties p,String key,double fallback){
+        try{return wasthatyou.darkness.NightVisibility.clamp(Double.parseDouble(p.getProperty(key,Double.toString(fallback))),fallback);}
+        catch(NumberFormatException ex){return fallback;}
+    }
+    public static double nightFloor(int sky,long time,int encounter){
+        return wasthatyou.darkness.NightVisibility.floor(sky,time,nightOpen,nightCave,encounter,nightBlackout,nightSilence);
+    }
     private static boolean inActiveWorld() {
         var client = Minecraft.getInstance();
         return active && client.player != null && client.level != null &&
