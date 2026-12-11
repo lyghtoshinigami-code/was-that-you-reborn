@@ -77,8 +77,9 @@ final class CoopVoice {
                 .then(Commands.literal("testar").requires(source -> source.hasPermission(2))
                         .executes(c -> {
                             var p=c.getSource().getPlayerOrException();
-                            if (haunt(p.getServer(),p)) return 1;
-                            tell(p,"Nada para tocar: precisa de um amigo OFFLINE que usou /wtycoop entrar e já disse as palavras.");
+                            String problem=haunt(p.getServer(),p);
+                            if (problem == null) return 1;
+                            tell(p,problem);
                             return 0;
                         }))));
     }
@@ -198,15 +199,19 @@ final class CoopVoice {
         if (time >= nextHaunt) {
             var listeners=server.getPlayerList().getPlayers().stream()
                     .filter(p -> LISTENING.contains(p.getUUID()) && p.isAlive() && !p.isSpectator()).toList();
-            boolean spoke=!listeners.isEmpty() && haunt(server,listeners.get(RANDOM.nextInt(listeners.size())));
+            boolean spoke=!listeners.isEmpty() && haunt(server,listeners.get(RANDOM.nextInt(listeners.size()))) == null;
             nextHaunt=time+(spoke ? RANDOM.nextLong(MIN_WAIT,MAX_WAIT) : TimeUnit.MINUTES.toNanos(1));
         }
     }
 
-    /** Speaks one authored line near the target with an offline participant's own words. */
-    private static boolean haunt(MinecraftServer server,ServerPlayer target) {
+    /** Speaks one authored line near the target with an offline participant's own words.
+     * Returns null when it played, otherwise why it did not. */
+    private static String haunt(MinecraftServer server,ServerPlayer target) {
         var api=WTYVoicePlugin.getServerApi();
-        if (api == null || !multiplayer(server) || !Files.isDirectory(root(server))) return false;
+        if (api == null) return "O Simple Voice Chat não está ativo no servidor.";
+        if (!multiplayer(server)) return "Funciona em LAN ou servidor. Sozinho, use /wty test falas.";
+        if (!LISTENING.contains(target.getUUID())) return "Entre primeiro com /wtycoop entrar.";
+        if (!Files.isDirectory(root(server))) return "Ninguém participa ainda.";
         var speakers=new ArrayList<UUID>();
         try (var stream=Files.list(root(server))) {
             for (Path dir : stream.toList()) {
@@ -215,7 +220,8 @@ final class CoopVoice {
                 catch (IllegalArgumentException other) { continue; }
                 if (server.getPlayerList().getPlayer(id) == null && new WordBank(dir).coopMember()) speakers.add(id);
             }
-        } catch (IOException e) { return false; }
+        } catch (IOException e) { return "Não foi possível ler as palavras salvas."; }
+        if (speakers.isEmpty()) return "Nenhum participante está offline. Seu amigo precisa entrar com /wtycoop, falar e sair.";
         Collections.shuffle(speakers,RANDOM);
         var lines=new ArrayList<>(VoiceRoles.IMPOSTOR_LINES);
         Collections.shuffle(lines,RANDOM);
@@ -225,11 +231,12 @@ final class CoopVoice {
                 var index=bank(server,speaker).indexFor(wanted);
                 for (String line : lines) {
                     var composed=index.composeFree(line,RANDOM.nextInt());
-                    if (composed != null) return play(server,target,VoiceEcho.preparePlayback(composed.pcm(),false));
+                    if (composed != null) return play(server,target,VoiceEcho.preparePlayback(composed.pcm(),false))
+                            ? null : "O Voice Chat não conseguiu tocar o áudio.";
                 }
             } catch (IOException e) { System.out.println("[WTY COOP] READ_FAILED"); }
         }
-        return false;
+        return "Quem está offline ainda não disse as palavras de nenhuma fala. Ex.: \"sou eu\", \"eu voltei\", \"vem aqui\".";
     }
 
     private static boolean play(MinecraftServer server,ServerPlayer target,short[] audio) {

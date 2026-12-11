@@ -37,10 +37,6 @@ public final class VoiceRuntime {
                     RamSpeechArchive.diagnostics(p);
                     return 1;
                 }))
-                .then(Commands.literal("dizer")
-                    .then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
-                        .executes(ctx -> VoiceEcho.sayWords(ctx.getSource().getPlayerOrException(),
-                            com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
                 .then(Commands.literal("palavras")
                     .executes(ctx -> VoiceEcho.wordStatus(ctx.getSource().getPlayerOrException()))
                     .then(Commands.literal("salvar").executes(ctx -> VoiceEcho.saveWords(ctx.getSource().getPlayerOrException())))
@@ -48,7 +44,11 @@ public final class VoiceRuntime {
                 .then(Commands.literal("test")
                     .executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND))
                     .then(Commands.literal("copy").executes(ctx -> fragmentExpression(ctx.getSource().getPlayerOrException(),NativeGrammar.Intent.UNDERSTAND)))
-                    .then(Commands.literal("confront")
+                    .then(Commands.literal("dizer")
+                        .then(Commands.argument("frase",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                            .executes(ctx -> VoiceEcho.sayWords(ctx.getSource().getPlayerOrException(),
+                                com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frase")))))
+                    .then(Commands.literal("falas")
                         .executes(ctx -> VoiceEcho.testConfrontation(ctx.getSource().getPlayerOrException(),0))
                         .then(Commands.argument("numero",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,VoiceRoles.CONFRONTATION_LINES.size()))
                             .executes(ctx -> VoiceEcho.testConfrontation(ctx.getSource().getPlayerOrException(),
@@ -132,7 +132,7 @@ public final class VoiceRuntime {
 
     private static int help(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/confront/echo/roles/signal/dialogue/preview/original/meaning/generate/compose] | /wty cancel"));
-        p.sendSystemMessage(Component.literal("[WTY] /wty dizer <frase> | /wty palavras [salvar/apagar] | /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty test dizer <frase> | /wty test falas [1-7] | /wty palavras [salvar/apagar] | /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
         return 1;
     }
 
