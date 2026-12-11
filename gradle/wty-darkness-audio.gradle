@@ -12,8 +12,8 @@ import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 
 abstract class WtyPrepareDarknessAudio extends DefaultTask {
-    static final String NAME = 'REBORN_Darkness_Adaptive_Audio_V3.zip'
-    static final String SHA = '806e08b488aa0e8d400dc172fe3f8868472468cbf161d5c6c7fea61f85be3c1b'
+    static final String NAME = 'REBORN_Darkness_Adaptive_Audio_V4.zip'
+    static final String SHA = '536de636ece4bc12d4bf46b68fb21961cafc74621137f3d9c11c5a5508cf6704'
     static final String SOURCE = 'assets/was-that-you/'
     static final String DEST = 'assets/wty_darkness_audio/'
     @Internal abstract DirectoryProperty getRunDir()
@@ -39,7 +39,7 @@ abstract class WtyPrepareDarknessAudio extends DefaultTask {
             candidates.add(new File(dir,NAME))
             File[] matches=dir.listFiles()
             if(matches!=null) for(File f:matches)
-                if(f.name.startsWith('REBORN_Darkness_Adaptive_Audio_V3') && f.name.endsWith('.zip')) candidates.add(f)
+                if(f.name.startsWith('REBORN_Darkness_Adaptive_Audio_V4') && f.name.endsWith('.zip')) candidates.add(f)
         }
         File source=null
         for(File f:candidates) {
@@ -80,7 +80,8 @@ abstract class WtyPrepareDarknessAudio extends DefaultTask {
             Files.createDirectories(mapping.parentFile.toPath())
             mapping.setText(JsonOutput.prettyPrint(JsonOutput.toJson(definition)),'UTF-8')
         } finally { zip.close() }
-        logger.lifecycle('[WTY DARKNESS] CUSTOM AUDIO READY: '+count+' embedded assets from '+source.absolutePath)
+        new File(output,DEST+'v4.marker').setText(SHA,'UTF-8')
+        logger.lifecycle('[WTY DARKNESS] V4 CUSTOM AUDIO READY: '+count+' embedded assets from '+source.absolutePath)
     }
 }
 def audioTask=tasks.register('prepareWtyDarknessAudio',WtyPrepareDarknessAudio){
@@ -94,3 +95,28 @@ def audioTask=tasks.register('prepareWtyDarknessAudio',WtyPrepareDarknessAudio){
 sourceSets.main.resources.srcDir(audioTask.flatMap { it.outputDir })
 tasks.named('processResources').configure { dependsOn(audioTask) }
 tasks.register('installWtyDarknessAudio'){dependsOn(audioTask)}
+
+abstract class WtyVerifyDarknessAudio extends DefaultTask {
+    @Internal abstract DirectoryProperty getResourcesDir()
+    @TaskAction void verifyAudio(){
+        File root=new File(resourcesDir.get().asFile,'assets/wty_darkness_audio')
+        File marker=new File(root,'v4.marker')
+        if(!marker.isFile() || marker.getText('UTF-8')!=WtyPrepareDarknessAudio.SHA)
+            throw new GradleException('WTY V4 audio not available in processed resources. Download REBORN_Darkness_Adaptive_Audio_V4.zip into Downloads or use -PwtyAudioPack=<absolute path>.')
+        List<String> required=['sounds.json','sounds/darkness/tension/strings.ogg','sounds/darkness/adaptive/repel_roar.ogg','sounds/darkness/adaptive/impact.ogg']
+        for(int i=1;i<=6;i++)required.add('sounds/darkness/adaptive/step_0'+i+'.ogg')
+        for(int i=1;i<=4;i++)required.add('sounds/darkness/adaptive/breath_0'+i+'.ogg')
+        for(int i=1;i<=3;i++)required.add('sounds/darkness/adaptive/growl_0'+i+'.ogg')
+        for(String path:required){
+            File asset=new File(root,path)
+            if(!asset.isFile() || asset.length()==0)
+                throw new GradleException('WTY V4 resource missing: '+path)
+        }
+        logger.lifecycle('[WTY DARKNESS] V4 VERIFIED IN PROCESSED MOD RESOURCES')
+    }
+}
+def verifyAudioTask=tasks.register('verifyWtyDarknessAudio',WtyVerifyDarknessAudio){
+    dependsOn(tasks.named('processResources'))
+    resourcesDir.set(layout.buildDirectory.dir('resources/main'))
+}
+tasks.matching { it.name=='runClient' }.configureEach { dependsOn(verifyAudioTask) }
