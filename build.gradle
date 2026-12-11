@@ -82,6 +82,13 @@ dependencies {
 	// Pursuer V5.1: pinned GeckoLib 4.9.2, Fabric 1.21.1
 	modImplementation "maven.modrinth:8BmcQJ2H:dnJdtm0u"
 
+	// Optional development runtime integrations, not embedded in the published mod.
+	// Disable with -PwtyAtmosphereMods=false when isolating an integration issue.
+	if (providers.gradleProperty("wtyAtmosphereMods").orElse("true").get().toBoolean()) {
+		modRuntimeOnly "maven.modrinth:qyVF9oeo:BYhL3BDk" // Sound Physics Remastered 1.5.2 (beta), Fabric 1.21.1
+		modLocalRuntime "maven.modrinth:yBW8D80W:f44TfMoS" // LambDynamicLights 4.1.5, Fabric 1.21.1
+	}
+
 	// Simple Voice Chat API
 	implementation "de.maxhenkel.voicechat:voicechat-api:2.6.0"
 
