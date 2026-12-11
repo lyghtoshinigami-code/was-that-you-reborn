@@ -38,6 +38,7 @@
       "config": "wty-darkness.client.mixins.json",
       "environment": "client"
     },
-    "wty-fragile-light.mixins.json"
+    "wty-fragile-light.mixins.json",
+    "wty-darkness.common.mixins.json"
   ]
 }

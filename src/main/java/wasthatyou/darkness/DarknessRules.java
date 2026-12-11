@@ -3,7 +3,7 @@ package wasthatyou.darkness;
 /** Pure deterministic rules, shared by server and client. No Minecraft state. */
 public final class DarknessRules {
     public static final int FATAL_TICKS = 40 * 20;
-    public static final int REPEL_START_TICKS = FATAL_TICKS - 10 * 20;
+    public static final int REPEL_START_TICKS = FATAL_TICKS - 5 * 20;
     private DarknessRules() {}
 
     public static double daylight(long dayTime) {

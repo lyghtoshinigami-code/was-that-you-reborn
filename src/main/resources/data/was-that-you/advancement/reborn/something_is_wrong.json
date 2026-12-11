@@ -10,9 +10,9 @@
     "description": {
       "translate": "advancement.was-that-you.reborn.something_is_wrong.description"
     },
-    "frame": "goal",
+    "frame": "challenge",
     "show_toast": true,
-    "announce_to_chat": false,
+    "announce_to_chat": true,
     "hidden": true
   },
   "criteria": {

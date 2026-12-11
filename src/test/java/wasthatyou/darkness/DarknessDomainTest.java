@@ -8,7 +8,10 @@ class DarknessDomainTest {
     private final DarknessDomain.Balance b=DarknessDomain.DEFAULT;
     private final Random random=new Random(17);
     private DarknessDomain.Transition step(DarknessDomain.State s,int light,int solar){
-        return DarknessDomain.step(s,true,light,solar,0,b,random);
+        return DarknessDomain.step(s,true,light,solar,0,b,random,false);
+    }
+    private DarknessDomain.Transition placed(DarknessDomain.State s,int light){
+        return DarknessDomain.step(s,true,light,0,0,b,random,true);
     }
     private DarknessDomain.State dark(int ticks){
         var s=DarknessDomain.State.initial(b);
@@ -35,17 +38,23 @@ class DarknessDomainTest {
         assertEquals(799,dark(799).exposure());
         assertTrue(step(dark(799),0,0).fatal());
     }
-    @Test void strongLightRepelsOnlyOnceUntilRecovery(){
-        var s=dark(650);
+    @Test void distinguishEscapeFromSelfPlacedRepulsion(){
+        var s=dark(750);
         var weak=step(s,3,0);
         assertFalse(weak.repel());
-        var bright=step(weak.state(),14,0);
-        assertTrue(bright.repel());assertEquals(610,bright.state().exposure());
-        var back=step(bright.state(),0,0);
-        assertFalse(step(back.state(),14,0).repel());
-        assertFalse(step(dark(599),14,0).repel());
-        assertFalse(step(dark(650),0,15).repel());
-        assertEquals(0,step(dark(650),0,15).state().exposure());
+        var escape=step(weak.state(),14,0);
+        assertTrue(escape.escape());assertFalse(escape.repel());
+        assertEquals(710,escape.state().exposure());
+        var repel=placed(s,14);
+        assertTrue(repel.repel());assertFalse(repel.escape());
+        assertFalse(placed(dark(699),14).repel());
+        assertTrue(placed(dark(700),14).repel());
+        assertFalse(placed(dark(750),3).repel());
+        var back=step(repel.state(),0,0);
+        assertFalse(placed(back.state(),14).repel());
+        assertFalse(step(dark(750),0,15).repel());
+        assertTrue(step(dark(750),0,15).escape());
+        assertEquals(0,step(dark(750),0,15).state().exposure());
     }
     @Test void partialEncountersNeverAccumulateAndHaveCooldown(){
         var s=DarknessDomain.State.initial(b);

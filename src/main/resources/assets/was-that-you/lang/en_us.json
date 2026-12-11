@@ -6,8 +6,8 @@
   "advancement.was-that-you.reborn.before_nightfall.description": "Do not wait for darkness.",
   "advancement.was-that-you.reborn.something_is_wrong": "Something Is Wrong",
   "advancement.was-that-you.reborn.something_is_wrong.description": "Can you hear it?",
-  "advancement.was-that-you.reborn.not_yet": "Not Yet",
-  "advancement.was-that-you.reborn.not_yet.description": "Keep the flame alive.",
+  "advancement.was-that-you.reborn.not_yet": "Let There Be Light",
+  "advancement.was-that-you.reborn.not_yet.description": "Light hurts more than just your eyes.",
   "advancement.was-that-you.reborn.too_late": "Too Late",
   "advancement.was-that-you.reborn.too_late.description": "You should have brought more.",
   "advancement.was-that-you.reborn.another_morning": "Another Morning",
@@ -26,5 +26,7 @@
   "block.was-that-you.damp_wall_torch_3": "Extinguished Torch",
   "key.was-that-you.voice_permissions": "THE VOICE permissions",
   "category.was-that-you": "Was That You? — Reborn",
-  "key.was-that-you.darkness_debug": "DARKNESS debug overlay"
+  "key.was-that-you.darkness_debug": "DARKNESS debug overlay",
+  "advancement.was-that-you.reborn.safe_for_now": "Safe for Now",
+  "advancement.was-that-you.reborn.safe_for_now.description": "Find refuge in the light."
 }
