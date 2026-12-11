@@ -4,6 +4,8 @@ import java.util.Random;
 import java.util.ArrayDeque;
 import java.util.List;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.LightLayer;
 import wasthatyou.darkness.ScatteredSounds;
 import wasthatyou.darkness.PursuitCadence;
 import net.minecraft.client.Minecraft;
@@ -48,6 +50,21 @@ final class TerrorFeedback {
     private static void clearMovement(){
         stopMovementSounds();gait.reset();positionKnown=false;
     }
+    // Client-side spatial guard: server exposure already requires zero light
+    // at the player; creature cues also require zero at their own origin.
+    private static boolean zeroLightAt(double x,double y,double z){
+        var level=Minecraft.getInstance().level;
+        if(level==null)return false;
+        BlockPos pos=BlockPos.containing(x,y,z);
+        return level.hasChunkAt(pos) && DarknessRules.isDark(
+            level.getBrightness(LightLayer.BLOCK,pos),
+            level.getBrightness(LightLayer.SKY,pos),level.getDayTime());
+    }
+    private static boolean playerInZeroLight(){
+        var p=Minecraft.getInstance().player;
+        return p!=null && zeroLightAt(p.getX(),p.getY(),p.getZ())
+            && zeroLightAt(p.getX(),p.getEyeY(),p.getZ());
+    }
     private static void tickMovement(int exposure){
         var client=Minecraft.getInstance();
         var p=client.player;
@@ -71,6 +88,7 @@ final class TerrorFeedback {
         double angle=walkingAngle+(RANDOM.nextBoolean()?0.16:-0.16);
         double distance=running?0.72:0.90;
         double sx=x+Math.cos(angle)*distance,sz=z+Math.sin(angle)*distance;
+        if(!zeroLightAt(sx,p.getY(),sz) || !zeroLightAt(sx,p.getEyeY(),sz))return;
         // Lower pitch adds weight without stacking additional impacts.
         float pitch=running?0.99f+RANDOM.nextFloat()*0.06f:0.73f+RANDOM.nextFloat()*0.07f;
         float base=running?0.67f:0.61f;
@@ -87,10 +105,11 @@ final class TerrorFeedback {
         var client=Minecraft.getInstance();
         if(client.player==null)return;
         var p=client.player;
-        if(cue.kind().foreground())foregroundTicks=22;
         double x=p.getX()+Math.cos(cue.angle())*cue.distance();
         double y=cue.kind()==ScatteredSounds.Kind.HEAVY_STEP?p.getY():p.getEyeY()+cue.height();
         double z=p.getZ()+Math.sin(cue.angle())*cue.distance();
+        if(!playerInZeroLight() || !zeroLightAt(x,y,z))return;
+        if(cue.kind().foreground())foregroundTicks=22;
         var group=new java.util.ArrayList<SimpleSoundInstance>();
         group.add(spatial(cue.kind().id,TerrorCues.foregroundGain(cue.volume(),exposure),cue.pitch(),x,y,z));
         if(ScatteredSounds.chainPair(cue))
@@ -208,6 +227,12 @@ final class TerrorFeedback {
     static void tick(int exposure,boolean enabled){
         if(!enabled || exposure<=0 || exposure>=DarknessRules.FATAL_TICKS)return;
         if(foregroundTicks>0)foregroundTicks--;
+        if(!playerInZeroLight()){
+            // Do not start new presence cues during the reset-packet delay.
+            // Preserve the violin for the existing repulsion fade-out.
+            clearMovement();clearScattered();stop(beat);beat=null;
+            return;
+        }
         tickMovement(exposure);
         if(TerrorCues.tensionGain(exposure)>0){
             if(tension==null){

@@ -10,6 +10,15 @@ class DarknessRulesTest {
         assertFalse(DarknessRules.isDark(0,15,6000));
         assertFalse(DarknessRules.isDark(1,0,18000));
     }
+    @Test void onlyEffectiveZeroLightAllowsPresence(){
+        for(int light=1;light<=15;light++){
+            assertFalse(DarknessRules.isDark(light,0,18000));
+            assertFalse(DarknessRules.isDark(0,light,6000));
+        }
+        assertEquals(0,DarknessRules.effectiveLight(0,15,18000));
+        assertEquals(1,DarknessRules.effectiveLight(1,15,18000));
+        assertFalse(DarknessRules.isDark(0,15,12500));
+    }
     @Test void exposureIsConsecutiveAndEndsAtExactly800Ticks() {
         assertEquals(800,DarknessRules.FATAL_TICKS);
         int ticks=0;
