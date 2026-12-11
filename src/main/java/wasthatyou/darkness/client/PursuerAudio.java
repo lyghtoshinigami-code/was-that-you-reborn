@@ -1,0 +1,60 @@
+package wasthatyou.darkness.client;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.phys.Vec3;
+import wasthatyou.darkness.events.ListeningEntity;
+import wasthatyou.darkness.events.PursuerPresentation;
+
+/** Physical footfalls: the same V4 asset bank, at the moving creature, not at the player. */
+final class PursuerAudio {
+    private record Step(Vec3 position,int movingTicks,boolean running){}
+    private static final Map<UUID,Step> steps=new HashMap<>();
+    private static ClientLevel world;
+    private PursuerAudio(){}
+    static void reset(){steps.clear();world=null;}
+    static void tick(Minecraft mc){
+        if(mc.level!=world){reset();world=mc.level;}
+        if(mc.level==null||mc.player==null||!DarknessClient.terrorSoundsEnabled()){steps.clear();return;}
+        var seen=new HashSet<UUID>();
+        for(var entity:mc.level.entitiesForRendering()){
+            if(!(entity instanceof ListeningEntity mob)||mob.repelling()||!mob.isAlive()||mob.distanceToSqr(mc.player)>32*32)continue;
+            UUID id=mob.getUUID();seen.add(id);
+            var old=steps.get(id);Vec3 pos=mob.position();
+            boolean running=mob.isSprinting();
+            double motion=old==null?0:pos.subtract(old.position()).horizontalDistance();
+            if(old==null||motion<0.008||motion>1.5||!mob.onGround()){
+                steps.put(id,new Step(pos,0,running));continue;
+            }
+            int ticks=old.movingTicks()+1;
+            if(old.running()!=running)ticks=Math.min(ticks,PursuerPresentation.stepInterval(running));
+            int interval=PursuerPresentation.stepInterval(running);
+            if(ticks>=interval){
+                play(mc,mob,running);
+                ticks=0;
+            }
+            steps.put(id,new Step(pos,ticks,running));
+        }
+        steps.keySet().retainAll(seen);
+    }
+    private static void play(Minecraft mc,ListeningEntity mob,boolean running){
+        String ns=mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","v4.marker")).isPresent()?"wty_darkness_audio":"was-that-you";
+        float pitch=(running?1.01f:0.76f)+mc.level.random.nextFloat()*0.05f;
+        float gain=running?0.69f:0.62f;
+        emit(mc,mob,ResourceLocation.fromNamespaceAndPath(ns,"darkness.scatter.heavy_step"),gain,pitch);
+        emit(mc,mob,ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.scatter.heavy_chain"),gain*0.16f,pitch*0.95f);
+    }
+    private static void emit(Minecraft mc,ListeningEntity mob,ResourceLocation id,float gain,float pitch){
+        mc.getSoundManager().play(new SimpleSoundInstance(id,SoundSource.MASTER,gain,pitch,RandomSource.create(),false,0,
+            SoundInstance.Attenuation.LINEAR,mob.getX(),mob.getY(),mob.getZ(),false));
+    }
+}

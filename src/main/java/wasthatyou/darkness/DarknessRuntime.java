@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import wasthatyou.darkness.events.BlackoutEvents;
+import wasthatyou.darkness.events.PursuerRepulsion;
 
 /** Server-authoritative exposure. No dependency on the speech runtime. */
 public final class DarknessRuntime {
@@ -34,6 +35,7 @@ public final class DarknessRuntime {
 
     public static void initialize() {
         BlackoutEvents.initialize();
+        PursuerRepulsion.initialize();
         PayloadTypeRegistry.playS2C().register(DarknessIntroPayload.TYPE,DarknessIntroPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DarknessPayload.TYPE, DarknessPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(LightRepelledPayload.TYPE, LightRepelledPayload.CODEC);
@@ -109,8 +111,7 @@ public final class DarknessRuntime {
                 ServerPlayNetworking.send(p,new DarknessIntroPayload(next.exposure()));
             if(transition.escape())DarknessMilestones.award(p,"safe_for_now");
             if(transition.repel()){
-                if(ServerPlayNetworking.canSend(p,LightRepelledPayload.TYPE))
-                    ServerPlayNetworking.send(p,new LightRepelledPayload(previous.exposure()));
+                PursuerRepulsion.present(p,previous.exposure());
                 DarknessMilestones.award(p,"not_yet");
             }
             if(transition.fatal()){
