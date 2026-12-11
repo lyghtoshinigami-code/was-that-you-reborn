@@ -201,9 +201,10 @@ final class TerrorFeedback {
         private final boolean upper;
         private int fadeRemaining,fadeDuration;
         private float fadeStart;
-        void fadeOut(int ticks){
+        void fadeOut(int ticks){fadeOut(ticks,1.0f);}
+        void fadeOut(int ticks,float gain){
             if(isStopped())return;
-            fadeStart=volume;
+            fadeStart=volume*gain;
             fadeRemaining=fadeDuration=Math.max(1,ticks);
         }
         TensionLoop(boolean upper){
@@ -217,7 +218,7 @@ final class TerrorFeedback {
         void update(int exposure,float residual){
             desired=(float)(upper?TerrorCues.overtoneGain(exposure):TerrorCues.tensionGain(exposure))*residual;
             if(foregroundTicks>0 && !upper)desired*=0.40f;
-            if(introTicks>0)desired*=0.20f;
+            if(introTicks>0)desired*=0.08f;
             desiredPitch=upper?1.0f:0.55f+0.12f*(float)TerrorCues.tremor(exposure);
         }
         @Override public void tick(){
@@ -343,7 +344,7 @@ final class TerrorFeedback {
         stopIntro();
         repelFading=true;repelDelay=TerrorCues.REPEL_FADE_TICKS;
         clearScattered();clearMovement();stop(beat);beat=null;stopLowTension();
-        if(overtone!=null)overtone.fadeOut(TerrorCues.REPEL_FADE_TICKS);
+        if(overtone!=null)overtone.fadeOut(TerrorCues.REPEL_FADE_TICKS,0.28f);
         stop(repelled);
         // V4 recoil contains the impact; foreground the single mixed asset.
         String ns=customNamespace();
@@ -351,7 +352,7 @@ final class TerrorFeedback {
             System.err.println("[WTY DARKNESS] V4 repulsion missing; no vanilla substitute");
             return;
         }
-        repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns,"darkness.repel")),1.0f,0.96f);
+        repelled=play(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ns,"darkness.repel")),1.0f,0.98f);
     }
     static void introduce(){
         stopIntro();clearScattered();clearMovement();stop(beat);beat=null;
@@ -359,19 +360,21 @@ final class TerrorFeedback {
         if(ns==null)return;
         introEvent=SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.introduction"));
         introTicks=68;
-        intro=play(introEvent,0.69f,0.70f);
+        intro=play(introEvent,0.69f,0.88f);
     }
     private static void tickIntro(){
         if(introTicks<=0)return;
         introTicks--;
-        if(introTicks==60)introEchoA=play(introEvent,0.66f,0.12f);
-        if(introTicks==52)introEchoB=play(introEvent,0.63f,0.055f);
+        if(introTicks==60)introEchoA=play(introEvent,0.66f,0.065f);
+        if(introTicks==52)introEchoB=play(introEvent,0.63f,0.025f);
         if(introTicks==0)stopIntro();
     }
     private static void stopIntro(){
         stop(intro);stop(introEchoA);stop(introEchoB);
         intro=introEchoA=introEchoB=null;introEvent=null;introTicks=0;
     }
+    static float roarBackgroundGain(){return introTicks>0||repelDelay>0?0.25f:1.0f;}
+    static float challengeGain(){return repelDelay>0?0.15f:1.0f;}
     static void disconnect(){
         accept(0,false,DarknessDomain.SAFE,3,12,false);
     }
