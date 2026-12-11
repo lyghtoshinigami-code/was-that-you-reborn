@@ -43,11 +43,12 @@ public final class DarknessClient implements ClientModInitializer {
             active = payload.active();
             exposure = Math.max(0, Math.min(DarknessRules.FATAL_TICKS, payload.exposure()));
             if (!active) shownExposure = 0;
-            TerrorFeedback.accept(active ? exposure : 0,active && terrorSounds,
+            int audioExposure=payload.awaitingBody()?Math.min(exposure,TerrorCues.HUSH_TICK-1):exposure;
+            TerrorFeedback.accept(active ? audioExposure : 0,active && terrorSounds&&!payload.physical(),
                     payload.band(),payload.tolerance(),payload.safeMin(),payload.partialPresence());
         });
         ClientPlayNetworking.registerGlobalReceiver(DarknessIntroPayload.TYPE,(payload,context)->{
-            if(terrorSounds&&inActiveWorld()&&exposure>0)TerrorFeedback.introduce();
+            if(terrorSounds&&inActiveWorld()&&exposure>0&&(latest==null||!latest.physical()))TerrorFeedback.introduce();
         });
         ClientPlayNetworking.registerGlobalReceiver(LightRepelledPayload.TYPE, (payload, context) -> {
             if (terrorSounds && inActiveWorld()
@@ -63,7 +64,8 @@ public final class DarknessClient implements ClientModInitializer {
             while(debugKey.consumeClick()){if(client.player!=null&&client.screen==null)debugVisible=!debugVisible;}
             if (!inActiveWorld()) { shownExposure = 0; PresenceVisuals.reset(); TerrorFeedback.disconnect(); return; }
             shownExposure += (exposure - shownExposure) * 0.25;
-            TerrorFeedback.tick(exposure,terrorSounds);
+            int audioExposure=latest!=null&&latest.awaitingBody()?Math.min(exposure,TerrorCues.HUSH_TICK-1):exposure;
+            TerrorFeedback.tick(audioExposure,terrorSounds&&(latest==null||!latest.physical()));
             PresenceVisuals.tick(latest,shownExposure,terrorSounds);
         });
         HudRenderCallback.EVENT.register((graphics, deltaTracker) -> {renderWarning(graphics);renderDebug(graphics);});
@@ -82,6 +84,7 @@ public final class DarknessClient implements ClientModInitializer {
         String[] lines={"WTY | REFINEMENT-1",
             "Luz: "+latest.light()+" | "+domain,
             "Exposicao: "+latest.exposure()+"/"+DarknessRules.FATAL_TICKS+" ticks",
+            "Fisico: "+latest.physical()+" | Aguardando: "+latest.awaitingBody(),
             "Tolerancia: "+latest.tolerance()+" | Presenca: "+(latest.partialPresence()?"ON":"OFF"),
             "VISUALS-2 | Vinheta: "+Math.round(PresenceVisuals.current()*100)+"% | Fumaca: "+PresenceVisuals.lastBurst()};
         int w=0;for(String line:lines)w=Math.max(w,mc.font.width(line));

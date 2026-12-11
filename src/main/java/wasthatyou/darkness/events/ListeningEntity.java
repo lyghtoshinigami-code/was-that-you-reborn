@@ -64,6 +64,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private Vec3 heard;
     private int attackDelay,repath;
     private BlackoutRegion bounds;
+    private boolean temporary;
+    void markTemporary(){temporary=true;}
     public ListeningEntity(EntityType<? extends ListeningEntity> type,Level level){super(type,level);}
     public static AttributeSupplier.Builder attributes(){
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
@@ -105,7 +107,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         setNoAi(true);setInvulnerable(true);setNoGravity(true);setDeltaMovement(Vec3.ZERO);
         if(localSound)triggerAnim("presence","light_repel");
     }
-    @Override public boolean shouldBeSaved(){return !transforming()&&super.shouldBeSaved();}
+    @Override public boolean shouldBeSaved(){return !temporary&&!transforming()&&super.shouldBeSaved();}
     @Override public boolean isPushable(){return !transforming()&&!repelling()&&!targeting()&&super.isPushable();}
     // Custom physical footfalls are played once by the client from this entity's actual position.
     @Override protected void playStepSound(BlockPos pos,BlockState state){}

@@ -30,7 +30,9 @@ public final class PursuerRepulsion {
     }
     public static boolean present(ServerPlayer p,int previousExposure){
         var level=p.serverLevel();
+        if(PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p))return false;
         ListeningEntity entity=spawnInFront(p);
+        if(entity!=null)PursuerManifestations.track(p,entity);
         if(ServerPlayNetworking.canSend(p,LightRepelledPayload.TYPE))
             ServerPlayNetworking.send(p,new LightRepelledPayload(previousExposure,entity==null?null:entity.position().add(0,1.6,0)));
         return entity!=null;

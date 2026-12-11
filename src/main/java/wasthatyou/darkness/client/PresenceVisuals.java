@@ -36,6 +36,10 @@ final class PresenceVisuals {
             nearby=AtmosphereRules.proximity(p.position().distanceTo(origin),
                     Math.min(1.0,remaining/20.0));
         }
+        if(state!=null&&state.physical()){
+            remaining=0;origin=null;burstRemaining=burstTicks=0;burstOrigin=null;
+            shown*=0.84;return;
+        }
         if(state!=null&&state.active()){
             if(state.band()==DarknessDomain.SAFE)nearby=0;
             else if(!soundsEnabled){
@@ -57,7 +61,7 @@ final class PresenceVisuals {
     }
 
     static void onLightChange(DarknessPayload old,DarknessPayload next,boolean reduced){
-        if(old==null||!old.active()||!next.active()||cooldown>0||
+        if(old==null||old.physical()||next.physical()||!old.active()||!next.active()||cooldown>0||
                 !AtmosphereRules.dissipates(old.light(),next.light(),next.safeMin(),old.exposure(),old.partialPresence()))return;
         var mc=Minecraft.getInstance();var p=mc.player;var level=mc.level;
         if(p==null||level==null||!p.isAlive()||p.isCreative()||p.isSpectator()||p.isSleeping())return;

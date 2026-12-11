@@ -37,6 +37,8 @@ public final class TorchWeather {
                     positions.put(new BlockPos(ox+x,oy+y,oz+z),new Exposure(false,0));
         }
         worlds.computeIfAbsent(level,k->new IdentityHashMap<>()).put(chunk,positions);
+        // Queue recalculation of existing torch emitters in loaded chunks.
+        for(var pos:positions.keySet())level.getChunkSource().getLightEngine().checkBlock(pos);
     }
     public static void changed(LevelChunk chunk,BlockPos pos,BlockState old,BlockState now){
         if(!(chunk.getLevel() instanceof ServerLevel level)||old==null)return;

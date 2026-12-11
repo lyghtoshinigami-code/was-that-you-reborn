@@ -65,6 +65,10 @@ public final class BlackoutEvents {
         var e=active;
         return e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&e.level()==level&&e.region().contains(pos.getX(),pos.getY(),pos.getZ());
     }
+    public static boolean physicalFor(ServerPlayer p){
+        var e=active;
+        return e!=null&&e.entity()!=null&&e.entity().isAlive()&&inside(e,p);
+    }
     public static boolean silence(ServerPlayer p){var e=active;return e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&inside(e,p);}
     public static boolean suppresses(ServerPlayer p){var e=active;return e!=null&&inside(e,p);}
     public static void hear(ServerLevel level,Vec3 source,double radius,ServerPlayer player){
@@ -88,7 +92,7 @@ public final class BlackoutEvents {
                 if(mob==null)return null;
                 mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,0,0);
                 if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
-                mob.bind(region);mob.acousticOnly(true);
+                mob.bind(region);mob.acousticOnly(true);mob.markTemporary();
                 if(l.addFreshEntity(mob))return mob;
                 mob.discard();
             }

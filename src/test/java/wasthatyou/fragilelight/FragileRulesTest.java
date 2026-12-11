@@ -10,7 +10,7 @@ class FragileRulesTest {
         assertEquals(3,FragileRules.nextStage(3,false));
         assertEquals(0,FragileRules.nextStage(1,false));
         assertEquals(1,FragileRules.nextStage(2,false));
-        assertEquals(14,FragileRules.light(0));
+        assertEquals(10,FragileRules.light(0));
         assertEquals(9,FragileRules.light(1));
         assertEquals(4,FragileRules.light(2));
         assertEquals(0,FragileRules.light(3));

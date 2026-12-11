@@ -1,0 +1,90 @@
+package wasthatyou.darkness.events;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.Set;
+import java.util.HashSet;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.phys.Vec3;
+import wasthatyou.darkness.DarknessRules;
+
+/** Owns the physical handoff, not the abstract exposure timer. Server-thread only. */
+public final class PursuerManifestations {
+    private record Encounter(ServerPlayer owner,ListeningEntity entity){}
+    private static final Map<UUID,Encounter> active=new HashMap<>();
+    private PursuerManifestations(){}
+    public static void clear(){
+        for(var e:active.values())e.entity().discard();
+        active.clear();
+    }
+    public static void retain(MinecraftServer server){
+        Set<UUID> online=new HashSet<>();
+        for(var p:server.getPlayerList().getPlayers())online.add(p.getUUID());
+        active.entrySet().removeIf(entry->{
+            var e=entry.getValue();var p=e.owner();
+            boolean end=!online.contains(entry.getKey())||!p.isAlive()||p.isCreative()||p.isSpectator()
+                    ||p.isSleeping()||p.hasDisconnected()||p.level()!=e.entity().level()
+                    ||p.distanceToSqr(e.entity())>32*32||!e.entity().isAlive();
+            if(end)e.entity().discard();
+            return end;
+        });
+    }
+    public static boolean active(ServerPlayer p){
+        var e=active.get(p.getUUID());
+        return e!=null&&e.owner()==p&&e.entity().isAlive()&&e.entity().level()==p.level();
+    }
+    static void track(ServerPlayer p,ListeningEntity entity){
+        if(active(p))return;
+        entity.markTemporary();active.put(p.getUUID(),new Encounter(p,entity));
+    }
+    public static boolean spawn(ServerPlayer p,boolean cave){
+        if(active(p))return true;
+        var level=p.serverLevel();
+        if(!level.dimension().equals(Level.OVERWORLD))return false;
+        Vec3 eye=p.getEyePosition(),look=p.getLookAngle();
+        double start=level.random.nextDouble()*Math.PI*2;
+        // Search a bounded annulus, without loading chunks or teleporting a failed body.
+        for(int radius:new int[]{5,7,9})for(int i=0;i<12;i++){
+            double a=start+i*Math.PI/6;
+            var base=p.blockPosition().offset((int)Math.round(Math.cos(a)*radius),0,(int)Math.round(Math.sin(a)*radius));
+            for(int dy:new int[]{0,1,-1,2,-2}){
+                BlockPos q=base.above(dy);
+                if(!level.hasChunkAt(q)||!level.hasChunkAt(q.below())||
+                    !level.getBlockState(q.below()).isSolidRender(level,q.below()))continue;
+                Vec3 pos=Vec3.atBottomCenterOf(q);
+                Vec3 direction=pos.add(0,1.4,0).subtract(eye);
+                if(direction.lengthSqr()<16||direction.normalize().dot(look)>0.25)continue;
+                int block=level.getBrightness(LightLayer.BLOCK,q);
+                int sky=level.getBrightness(LightLayer.SKY,q);
+                if(DarknessRules.effectiveLight(block,sky,level.getDayTime())>0)continue;
+                // Cavern candidate must fit a generous open pocket, not a narrow shaft.
+                if(cave&&!chamber(level,q))continue;
+                var mob=EncounterEntities.LISTENER.create(level);
+                if(mob==null)return false;
+                mob.moveTo(pos.x,pos.y,pos.z,(float)Math.toDegrees(Math.atan2(-(p.getX()-pos.x),p.getZ()-pos.z)),0);
+                if(!level.noCollision(mob)||level.containsAnyLiquid(mob.getBoundingBox())||
+                    mob.getBoundingBox().intersects(p.getBoundingBox())){mob.discard();continue;}
+                var path=mob.getNavigation().createPath(p.blockPosition(),0);
+                if(path==null||!path.canReach()){mob.discard();continue;}
+                // Route validation is not a sensory sample: do not give the AI the live target position.
+                mob.bind(new BlackoutRegion(p.blockPosition().getX(),p.blockPosition().getY(),p.blockPosition().getZ(),24,10));
+                mob.markTemporary();
+                if(level.addFreshEntity(mob)){track(p,mob);return true;}
+                mob.discard();
+            }
+        }
+        return false;
+    }
+    private static boolean chamber(net.minecraft.server.level.ServerLevel level,BlockPos center){
+        for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)for(int y=0;y<3;y++){
+            var q=center.offset(x,y,z);
+            if(!level.hasChunkAt(q)||!level.getBlockState(q).getCollisionShape(level,q).isEmpty())return false;
+        }
+        return true;
+    }
+}
