@@ -11,8 +11,8 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.block.state.BlockState;
 
 public final class TorchWeather {
-    private record Exposure(boolean raining,int seconds){}
-    private record Change(BlockPos pos,BlockState old,int next){}
+    private record Exposure(int moisture){}
+    private record Change(LevelChunk chunk,BlockPos pos,BlockState old,int next,int moisture){}
     private static final Map<ServerLevel,Map<LevelChunk,Map<BlockPos,Exposure>>> worlds=new IdentityHashMap<>();
     private TorchWeather(){}
     static void initialize(){
@@ -34,7 +34,7 @@ public final class TorchWeather {
             int oy=level.getMinBuildHeight()+i*16;
             for(int x=0;x<16;x++)for(int y=0;y<16;y++)for(int z=0;z<16;z++)
                 if(FragileBlocks.tracked(section.getBlockState(x,y,z)))
-                    positions.put(new BlockPos(ox+x,oy+y,oz+z),new Exposure(false,0));
+                    positions.put(new BlockPos(ox+x,oy+y,oz+z),new Exposure(FragileRules.stageMoisture(FragileBlocks.stage(section.getBlockState(x,y,z)))));
         }
         worlds.computeIfAbsent(level,k->new IdentityHashMap<>()).put(chunk,positions);
         // Queue recalculation of existing torch emitters in loaded chunks.
@@ -46,7 +46,7 @@ public final class TorchWeather {
         if(!level.dimension().equals(Level.OVERWORLD))return;
         var map=worlds.computeIfAbsent(level,k->new IdentityHashMap<>());
         var positions=map.computeIfAbsent(chunk,k->new HashMap<>());
-        if(FragileBlocks.tracked(now))positions.put(pos.immutable(),new Exposure(false,0));
+        if(FragileBlocks.tracked(now))positions.put(pos.immutable(),new Exposure(FragileRules.stageMoisture(FragileBlocks.stage(now))));
         else positions.remove(pos);
     }
     private static void tick(ServerLevel level){
@@ -62,18 +62,20 @@ public final class TorchWeather {
                 int stage=FragileBlocks.stage(s);
                 if(stage<0){iter.remove();continue;}
                 boolean rain=level.isRainingAt(pos)||level.isRainingAt(pos.above())&&level.canSeeSky(pos);
-                int next=FragileRules.nextStage(stage,rain);
-                if(next==stage){e.setValue(new Exposure(rain,0));continue;}
-                int seconds=e.getValue().raining()==rain?e.getValue().seconds()+1:1;
-                if(seconds>=FragileRules.STAGE_SECONDS){
-                    changes.add(new Change(pos,s,next));e.setValue(new Exposure(rain,0));
-                }else e.setValue(new Exposure(rain,seconds));
+                int old=e.getValue().moisture();
+                boolean heat=!rain&&old>0&&CoalMoisture.nearHeat(level,pos);
+                int moisture=FragileRules.moistureProgress(old,rain,heat);
+                int next=FragileRules.torchStage(stage,moisture);
+                e.setValue(new Exposure(moisture));
+                if(next!=stage)changes.add(new Change(chunkEntry.getKey(),pos,s,next,moisture));
             }
         }
         // Apply after iteration because the chunk hook also updates this index.
         for(var change:changes){
             if(!level.hasChunkAt(change.pos())||!level.getBlockState(change.pos()).equals(change.old()))continue;
             if(level.setBlock(change.pos(),FragileBlocks.withStage(change.old(),change.next()),3)){
+                var positions=chunks.get(change.chunk());
+                if(positions!=null)positions.put(change.pos().immutable(),new Exposure(change.moisture()));
                 level.getChunkSource().getLightEngine().checkBlock(change.pos());
                 if(change.next()==3)RebornAdvancements.witness(level,change.pos(),"under_the_weather");
             }

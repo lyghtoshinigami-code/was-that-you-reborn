@@ -17,7 +17,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 public final class CoalMoisture {
-    private static final String KEY="wty_drying";
+    private static final String LEGACY="wty_drying",KEY="wty_drying_v2";
     private static Item wetCoal,wetCharcoal;
     private CoalMoisture(){}
     static void initialize(){
@@ -33,7 +33,7 @@ public final class CoalMoisture {
                     ItemStack stack=inventory.getItem(i);
                     boolean torch=TorchMoisture.torch(stack);
                     if(!coal(stack)&&!torch)continue;
-                    if(!wet&&(isWet(stack)||torch)&&heat==null)heat=nearHeat(p.serverLevel(),p.blockPosition());
+                    if(!wet&&(isWet(stack)||(torch&&TorchMoisture.damp(stack)))&&heat==null)heat=nearHeat(p.serverLevel(),p.blockPosition());
                     ItemStack next=torch?TorchMoisture.update(stack,wet,Boolean.TRUE.equals(heat)):update(stack,wet,Boolean.TRUE.equals(heat));
                     if(next!=stack){
                         inventory.setItem(i,next);
@@ -52,11 +52,12 @@ public final class CoalMoisture {
             return s.transmuteCopy(s.is(Items.COAL)?wetCoal:wetCharcoal,s.getCount());
         }
         CompoundTag tag=s.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag();
-        int old=tag.getInt(KEY),next=FragileRules.dryProgress(old,wet,heat);
+        int old=tag.contains(KEY)?tag.getInt(KEY):Math.min(600,Math.max(0,tag.getInt(LEGACY)*10)),next=FragileRules.dryProgress(old,wet,heat);
         if(old==next)return s;
-        ItemStack result=next>=FragileRules.DRY_SECONDS
+        ItemStack result=next>=FragileRules.MAX_MOISTURE
                 ?s.transmuteCopy(s.is(wetCoal)?Items.COAL:Items.CHARCOAL,s.getCount()):s.copy();
-        if(next==0||next>=FragileRules.DRY_SECONDS)tag.remove(KEY);else tag.putInt(KEY,next);
+        tag.remove(LEGACY);
+        if(next==0||next>=FragileRules.MAX_MOISTURE)tag.remove(KEY);else tag.putInt(KEY,next);
         if(tag.isEmpty())result.remove(DataComponents.CUSTOM_DATA);else result.set(DataComponents.CUSTOM_DATA,CustomData.of(tag));
         return result;
     }
@@ -64,7 +65,7 @@ public final class CoalMoisture {
         if(!(entity.level() instanceof ServerLevel level)||!entity.isAlive()||entity.tickCount%20!=0)return;
         ItemStack old=entity.getItem();boolean torch=TorchMoisture.torch(old);if(!coal(old)&&!torch)return;
         boolean wet=entity.isInWater()||level.isRainingAt(entity.blockPosition());
-        boolean heat=!wet&&(isWet(old)||torch)&&nearHeat(level,entity.blockPosition());
+        boolean heat=!wet&&(isWet(old)||(torch&&TorchMoisture.damp(old)))&&nearHeat(level,entity.blockPosition());
         ItemStack next=torch?TorchMoisture.update(old,wet,heat):update(old,wet,heat);
         if(next!=old){
             entity.setItem(next);
@@ -75,13 +76,11 @@ public final class CoalMoisture {
             }
         }
     }
-    private static boolean nearHeat(ServerLevel l,BlockPos center){
+    static boolean nearHeat(ServerLevel l,BlockPos center){
         for(BlockPos pos:BlockPos.betweenClosed(center.offset(-2,-2,-2),center.offset(2,2,2))){
             if(!l.hasChunkAt(pos))continue;
             var s=l.getBlockState(pos);
-            if(s.is(Blocks.FIRE)||s.is(Blocks.SOUL_FIRE)||s.is(Blocks.LAVA))return true;
-            if((s.is(Blocks.CAMPFIRE)||s.is(Blocks.SOUL_CAMPFIRE)||s.is(Blocks.FURNACE)
-                    ||s.is(Blocks.BLAST_FURNACE)||s.is(Blocks.SMOKER))
+            if((s.is(Blocks.CAMPFIRE)||s.is(Blocks.SOUL_CAMPFIRE))
                     &&s.hasProperty(BlockStateProperties.LIT)&&s.getValue(BlockStateProperties.LIT))return true;
         }
         return false;

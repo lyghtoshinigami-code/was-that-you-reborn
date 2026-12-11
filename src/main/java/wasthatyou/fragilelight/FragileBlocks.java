@@ -44,14 +44,14 @@ final class FragileBlocks {
         Floor(BlockBehaviour.Properties p){super(ParticleTypes.FLAME,p);}
         @Override public void animateTick(BlockState s,Level l,BlockPos pos,RandomSource r){
             int stage=stage(s);
-            if(stage==1 || (stage==2&&r.nextBoolean()) || (stage==3&&r.nextInt(8)==0))super.animateTick(s,l,pos,r);
+            if(stage<3&&(stage==1||r.nextBoolean()))super.animateTick(s,l,pos,r);
         }
     }
     private static class Wall extends WallTorchBlock {
         Wall(BlockBehaviour.Properties p){super(ParticleTypes.FLAME,p);}
         @Override public void animateTick(BlockState s,Level l,BlockPos pos,RandomSource r){
             int stage=stage(s);
-            if(stage==1 || (stage==2&&r.nextBoolean()) || (stage==3&&r.nextInt(8)==0))super.animateTick(s,l,pos,r);
+            if(stage<3&&(stage==1||r.nextBoolean()))super.animateTick(s,l,pos,r);
         }
     }
 }
