@@ -42,6 +42,9 @@ public final class PursuerManifestations {
         if(active(p))return;
         entity.markTemporary();active.put(p.getUUID(),new Encounter(p,entity));
     }
+    public static boolean near(ServerPlayer p,double radius){
+        return active.values().stream().anyMatch(e->e.entity().isAlive()&&e.entity().level()==p.level()&&e.entity().distanceToSqr(p)<=radius*radius);
+    }
     public static boolean spawn(ServerPlayer p,boolean cave){
         if(active(p))return true;
         var level=p.serverLevel();
@@ -73,7 +76,7 @@ public final class PursuerManifestations {
                 if(path==null||!path.canReach()){mob.discard();continue;}
                 // Route validation is not a sensory sample: do not give the AI the live target position.
                 mob.bind(new BlackoutRegion(p.blockPosition().getX(),p.blockPosition().getY(),p.blockPosition().getZ(),24,10));
-                mob.markTemporary();
+                mob.markTemporary();mob.markNatural();
                 if(level.addFreshEntity(mob)){track(p,mob);return true;}
                 mob.discard();
             }

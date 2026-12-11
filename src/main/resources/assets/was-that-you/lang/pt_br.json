@@ -41,5 +41,7 @@
   "screen.was-that-you.hearing.pending": "Consultando servidor…",
   "screen.was-that-you.hearing.enabled": "Autorizado nesta sessão",
   "screen.was-that-you.hearing.disabled": "Desativado",
-  "item.was-that-you.listener_spawn_egg": "Ovo gerador de He Wanted to Be"
+  "item.was-that-you.listener_spawn_egg": "Ovo gerador de He Wanted to Be",
+  "advancement.was-that-you.reborn.adaptation": "Adaptation",
+  "advancement.was-that-you.reborn.adaptation.description": "Aquilo que funcionava ontem já não funciona hoje."
 }

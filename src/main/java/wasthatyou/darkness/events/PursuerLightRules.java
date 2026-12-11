@@ -1,0 +1,15 @@
+package wasthatyou.darkness.events;
+
+/** Actual propagated light only; unrelated to the visual lightmap and exposure recovery. */
+public final class PursuerLightRules {
+    public static final int REPEL_DEFAULT=12, BOUNDARY_DEFAULT=400;
+    private PursuerLightRules(){}
+    public static int tolerance(long day){
+        return day<=1?7:day==2?8:day<=4?9:10;
+    }
+    public static boolean passable(int light,int tolerance){return light<=tolerance;}
+    public static boolean directlyRepelled(int bodyLight,int threshold){return bodyLight>=threshold;}
+    public static boolean adaptedTorchCrossing(int previous,int current,int tolerance,boolean moved,boolean torchLight){
+        return tolerance>=10&&moved&&previous<=7&&current>7&&current<=10&&torchLight;
+    }
+}

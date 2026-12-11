@@ -64,7 +64,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private Vec3 heard;
     private int attackDelay,repath;
     private BlackoutRegion bounds;
-    private boolean temporary;
+    private boolean temporary,natural;
+    private int boundaryAge,boundaryWait,ignoreUntil,uninterested,previousBodyLight=-1;
+    private Vec3 previousLightPosition;
+    private final java.util.Set<BlockPos> boundaryVisited=new java.util.HashSet<>();
+    void markNatural(){natural=true;}
+    private int tolerance(){return PursuerAdaptation.tolerance((ServerLevel)level());}
     void markTemporary(){temporary=true;}
     public ListeningEntity(EntityType<? extends ListeningEntity> type,Level level){super(type,level);}
     public static AttributeSupplier.Builder attributes(){
@@ -143,7 +148,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(TARGET_YAW,Mth.wrapDegrees(yaw-lockedBodyYaw));
     }
     void hear(Vec3 source,ServerPlayer player){
-        if(transforming()||repelling()||!isAlive())return;
+        if(transforming()||repelling()||!isAlive()||tickCount<ignoreUntil)return;
         ensureBounds();
         if(!inside(source))return;
         if(focusedPlayer!=null&&visiblePlayer(resolve(focusedPlayer)))return;
@@ -179,7 +184,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private boolean darkPath(Path path){
         if(path==null||!path.canReach())return false;
-        int safe=DarknessRuntime.safeLightThreshold();
+        int safe=tolerance();
         for(int i=path.getNextNodeIndex();i<path.getNodeCount();i++){
             var n=path.getNode(i);
             Vec3 point=new Vec3(n.x+0.5,n.y,n.z+0.5);
@@ -197,15 +202,76 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(patrolWait>0){patrolWait--;return;}
         for(int i=0;i<8;i++){
             Vec3 destination=DefaultRandomPos.getPos(this,6,2);
-            if(destination==null||!inside(destination)||PursuerHuntRules.avoidPatrol(lightAt(destination),DarknessRuntime.safeLightThreshold()))continue;
+            if(destination==null||!inside(destination)||PursuerHuntRules.avoidPatrol(lightAt(destination),tolerance()))continue;
             var path=getNavigation().createPath(BlockPos.containing(destination.x,destination.y,destination.z),0);
             if(darkPath(path)&&getNavigation().moveTo(path,PursuerHuntRules.PATROL_SPEED)){patrolWait=20+random.nextInt(51);return;}
         }
         patrolWait=20+random.nextInt(21);
     }
+    private void clearBoundary(){boundaryAge=boundaryWait=0;boundaryVisited.clear();}
+    private void abandon(){
+        clearBoundary();heard=null;heardPlayer=focusedPlayer=null;
+        entityData.set(VISUAL_CONFIRMED,false);entityData.set(INVESTIGATING,false);
+        getNavigation().stop();setSprinting(false);ignoreUntil=tickCount+200;patrolWait=40;
+        if(natural)discard();
+    }
+    private Path route(Vec3 target){
+        if(!inside(target)||lightAt(target)>tolerance())return null;
+        var path=getNavigation().createPath(BlockPos.containing(target.x,target.y,target.z),0);
+        return darkPath(path)?path:null;
+    }
+    /** Sample local paths, never enumerate entrances or use a hidden player's coordinates. */
+    private void boundary(Vec3 anchor){
+        setSprinting(false);entityData.set(INVESTIGATING,true);
+        if(++boundaryAge>=PursuerAdaptation.boundaryTicks()){abandon();return;}
+        if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath()))getNavigation().stop();
+        if(boundaryWait>0){boundaryWait--;return;}
+        if(!getNavigation().isDone())return;
+        Vec3 best=null;Path bestPath=null;double score=-Double.MAX_VALUE;
+        boolean retreat=lightAt(position())>tolerance()||boundaryAge%100>=75;
+        for(int i=0;i<12;i++){
+            var point=DefaultRandomPos.getPos(this,4,2);
+            if(point==null||!inside(point)||lightAt(point)>tolerance())continue;
+            var q=BlockPos.containing(point.x,point.y,point.z);
+            if(boundaryVisited.contains(q))continue;
+            var path=route(point);if(path==null)continue;
+            double toward=position().distanceTo(anchor)-point.distanceTo(anchor);
+            double value=retreat? -toward-lightAt(point)*0.6:toward+lightAt(point)*0.25;
+            if(value>score){score=value;best=point;bestPath=path;}
+        }
+        if(bestPath!=null){boundaryVisited.add(BlockPos.containing(best.x,best.y,best.z));getNavigation().moveTo(bestPath,0.55);}
+        boundaryWait=12+random.nextInt(19);
+    }
+    private boolean navigate(Vec3 destination,double speed){
+        if(--repath>0&&!getNavigation().isDone()&&darkPath(getNavigation().getPath()))return true;
+        repath=PursuerHuntRules.REPATH_TICKS;
+        var path=route(destination);
+        if(path==null){getNavigation().stop();return false;}
+        if(!getNavigation().moveTo(path,speed))return false;
+        clearBoundary();return true;
+    }
+    private void checkAdaptation(int light){
+        boolean moved=previousLightPosition!=null&&previousLightPosition.distanceToSqr(position())>0.0025;
+        if(previousBodyLight>=0&&PursuerLightRules.adaptedTorchCrossing(previousBodyLight,light,tolerance(),moved,true)){
+            var server=(ServerLevel)level();
+            var feet=blockPosition();var chest=BlockPos.containing(getX(),getY()+1,getZ());
+            if(wasthatyou.darkness.LightPlacement.torchReaches(server,feet,chest,light)){
+                for(ServerPlayer witness:server.players()){
+                    if(!eligibleTarget(witness)||witness.distanceToSqr(this)>24*24||!witness.hasLineOfSight(this))continue;
+                    Vec3 dir=position().add(0,1.2,0).subtract(witness.getEyePosition());
+                    if(dir.normalize().dot(witness.getLookAngle())>=0.65)
+                        wasthatyou.darkness.DarknessMilestones.award(witness,"adaptation");
+                }
+            }
+        }
+        previousBodyLight=light;previousLightPosition=position();
+    }
     @Override public void tick(){
         boolean server=!level().isClientSide;
-        if(server&&targeting())lockBody();
+        if(server&&!transforming()&&!repelling()){
+            if(targeting())lockBody();
+            else if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath()))getNavigation().stop();
+        }
         super.tick();
         if(!server)return;
         if(transforming()){
@@ -217,22 +283,34 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(repelling()){tickRepulsion((ServerLevel)level());return;}
         ensureBounds();
         if(!inside(position())){discard();return;}
-        int safe=DarknessRuntime.safeLightThreshold();
-        // Light is a decisive exit, never an invitation to circle a torch.
-        if(PursuerHuntRules.repel(lightAt(position()),0,Double.POSITIVE_INFINITY,safe)){
+        int safe=tolerance();
+        int ownLight=lightAt(position());
+        if(PursuerLightRules.directlyRepelled(ownLight,PursuerAdaptation.repelThreshold())){
+            wasthatyou.darkness.LightPlacement.awardPhysicalRepel((ServerLevel)level(),blockPosition(),BlockPos.containing(getX(),getY()+1,getZ()),PursuerAdaptation.repelThreshold());
             beginRepulsion(null,true);return;
         }
+        checkAdaptation(ownLight);
         if(attackDelay>0)attackDelay--;
         boolean wasTargeting=targeting();
         // Only a previously heard player can be visually confirmed; never scan through walls.
         if(BlackoutEvents.acousticAt((ServerLevel)level(),blockPosition())&&!acousticOnly())acousticOnly(true);
         ServerPlayer candidate=resolve(focusedPlayer);
         if(!visiblePlayer(candidate))candidate=resolve(heardPlayer);
-        boolean confirmed=heard!=null&&visiblePlayer(candidate);
+        // An ordinary Pursuer can independently notice a player in its actual field of view.
+        if(!acousticOnly()&&!visiblePlayer(candidate)&&tickCount>=ignoreUntil&&tickCount%5==0){
+            double nearest=Double.POSITIVE_INFINITY;
+            for(ServerPlayer p:((ServerLevel)level()).players()){
+                if(!eligibleTarget(p)||distanceToSqr(p)>=nearest||!visiblePlayer(p))continue;
+                Vec3 dir=p.getEyePosition().subtract(getEyePosition());
+                if(dir.normalize().dot(getLookAngle())<0.45)continue;
+                candidate=p;nearest=distanceToSqr(p);
+            }
+        }
+        boolean confirmed=tickCount>=ignoreUntil&&visiblePlayer(candidate);
         boolean newlyConfirmed=confirmed&&!visualConfirmed();
         entityData.set(VISUAL_CONFIRMED,confirmed);
         if(confirmed){
-            focusedPlayer=candidate.getUUID();heard=candidate.position();
+            focusedPlayer=heardPlayer=candidate.getUUID();heard=candidate.position();uninterested=0;
             if(newlyConfirmed){
                 attention.confirmVisual();lockedBodyYaw=yBodyRot;
                 lockBody();setNoAi(true);entityData.set(TARGET_AGE,0);
@@ -245,10 +323,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             lockBody();entityData.set(TARGET_AGE,attention.targetAge());updateHeadDirection();return;
         }
         if(wasTargeting){entityData.set(TARGET_AGE,-1);setNoAi(false);repath=0;}
+        if(ownLight>safe){boundary(heard==null?position():heard);return;}
         if(heard==null||attention.phase()==PursuerAttention.Phase.PATROL){
             if(heard!=null){heard=null;getNavigation().stop();patrolWait=15;}
             heardPlayer=focusedPlayer=null;
-            entityData.set(INVESTIGATING,false);patrol();return;
+            clearBoundary();entityData.set(INVESTIGATING,false);
+            if(natural&&++uninterested>=400){discard();return;}
+            patrol();return;
         }
 
         ServerPlayer target=resolve(focusedPlayer);
@@ -259,43 +340,39 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             attention.hear(PursuerAttention.MIN_REACTION);
             double distance=distanceTo(target);
             int targetLight=Math.max(lightAt(target.position()),lightAt(target.getEyePosition()));
-            if(PursuerHuntRules.repel(lightAt(position()),targetLight,distance,safe)){
-                beginRepulsion(null,true);return;
-            }
+            if(targetLight>safe){boundary(heard);return;}
             getLookControl().setLookAt(target,30,30);
             double horizontal=target.position().subtract(position()).horizontalDistance();
             boolean inReach=PursuerHuntRules.attack(horizontal,target.getY()-getY(),true);
             if(inReach){
-                getNavigation().stop();setSprinting(false);
-                if(attackDelay==0&&targetLight<safe){
+                clearBoundary();getNavigation().stop();setSprinting(false);
+                if(attackDelay==0&&targetLight<=safe){
                     target.hurt(damageSources().mobAttack(this),4.0f);
                     triggerAnim("presence","contact");attackDelay=PursuerHuntRules.ATTACK_COOLDOWN;
                 }
             }else{
                 setSprinting(true);
-                if(--repath<=0){getNavigation().moveTo(target,PursuerHuntRules.RUN_SPEED);repath=PursuerHuntRules.REPATH_TICKS;}
+                if(!navigate(heard,PursuerHuntRules.RUN_SPEED))boundary(heard);
             }
             return;
         }
         // Lost visual contact: investigate the last actual sample, not the live position through a wall.
         double distance=position().distanceTo(heard);
         getLookControl().setLookAt(heard.x,heard.y,heard.z,25,25);
-        if(PursuerHuntRules.repel(lightAt(position()),lightAt(heard),distance,safe)){
-            beginRepulsion(null,true);return;
-        }
+        if(lightAt(heard)>safe){boundary(heard);return;}
         // In acoustic mode a contact at the remembered sound location is physical, not visual.
         // It must not refresh the location or enable live-player navigation.
         if(acousticOnly()&&distance<=1.1&&attackDelay==0){
             ServerPlayer source=resolve(heardPlayer);
             if(eligibleTarget(source)&&getBoundingBox().inflate(0.15).intersects(source.getBoundingBox())
-                    &&lightAt(source.position())<safe){
+                    &&lightAt(source.position())<=safe){
                 source.hurt(damageSources().mobAttack(this),4.0f);
                 triggerAnim("presence","contact");attackDelay=PursuerHuntRules.ATTACK_COOLDOWN;
             }
         }
         if(distance>1.1){
             setSprinting(true);
-            if(--repath<=0){getNavigation().moveTo(heard.x,heard.y,heard.z,PursuerHuntRules.RUN_SPEED);repath=PursuerHuntRules.REPATH_TICKS;}
-        }else{getNavigation().stop();setSprinting(false);}
+            if(!navigate(heard,PursuerHuntRules.RUN_SPEED))boundary(heard);
+        }else{clearBoundary();getNavigation().stop();setSprinting(false);}
     }
 }

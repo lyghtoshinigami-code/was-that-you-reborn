@@ -41,5 +41,7 @@
   "screen.was-that-you.hearing.pending": "Checking server…",
   "screen.was-that-you.hearing.enabled": "Allowed this session",
   "screen.was-that-you.hearing.disabled": "Disabled",
-  "item.was-that-you.listener_spawn_egg": "He Wanted to Be Spawn Egg"
+  "item.was-that-you.listener_spawn_egg": "He Wanted to Be Spawn Egg",
+  "advancement.was-that-you.reborn.adaptation": "Adaptation",
+  "advancement.was-that-you.reborn.adaptation.description": "What worked yesterday no longer works today."
 }

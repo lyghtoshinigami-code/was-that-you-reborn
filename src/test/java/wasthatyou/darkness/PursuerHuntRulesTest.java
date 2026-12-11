@@ -11,11 +11,11 @@ class PursuerHuntRulesTest {
  }
  @Test void lightAndAttack(){
     assertTrue(PursuerHuntRules.repel(12,0,10,12));
-    assertTrue(PursuerHuntRules.repel(3,12,3.2,12));
+    assertFalse(PursuerHuntRules.repel(3,12,3.2,12));
     assertFalse(PursuerHuntRules.repel(3,12,3.21,12));
     assertFalse(PursuerHuntRules.repel(11,11,1,12));
-    assertTrue(PursuerHuntRules.avoidPatrol(9,12));
-    assertFalse(PursuerHuntRules.avoidPatrol(8,12));
+    assertTrue(PursuerHuntRules.avoidPatrol(10,9));
+    assertFalse(PursuerHuntRules.avoidPatrol(9,9));
     assertTrue(PursuerHuntRules.attack(2,0,true));
     assertFalse(PursuerHuntRules.attack(2,0,false));
     assertFalse(PursuerHuntRules.attack(2,2,true));

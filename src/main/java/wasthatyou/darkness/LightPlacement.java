@@ -15,6 +15,7 @@ public final class LightPlacement {
     private record Attempt(ServerLevel level,BlockPos source,BlockPos feet,BlockPos eyes,
                            int before,int oldEmission,long tick){}
     private static final Map<ServerPlayer,Attempt> inFlight=new IdentityHashMap<>(),pending=new IdentityHashMap<>();
+    private static final Map<ServerPlayer,Attempt> physicalSources=new IdentityHashMap<>();
     private LightPlacement(){}
     private static int blockLight(ServerLevel l,BlockPos a,BlockPos b){
         return Math.max(l.getBrightness(LightLayer.BLOCK,a),l.getBrightness(LightLayer.BLOCK,b));
@@ -26,7 +27,7 @@ public final class LightPlacement {
         var l=p.serverLevel();var feet=p.blockPosition().immutable();var eyes=BlockPos.containing(p.getEyePosition());
         if(!l.hasChunkAt(pos)||!l.hasChunkAt(feet)||!l.hasChunkAt(eyes))return;
         int before=blockLight(l,feet,eyes);
-        if(before>=threshold)return;
+
         inFlight.put(p,new Attempt(l,pos.immutable(),feet,eyes,before,l.getBlockState(pos).getLightEmission(),l.getGameTime()));
     }
     public static void finish(ServerPlayer p,boolean success){
@@ -36,6 +37,7 @@ public final class LightPlacement {
         if(threshold<=0||a.level()!=p.serverLevel())return;
         int emitted=a.level().getBlockState(a.source()).getLightEmission();
         if(emitted<=a.oldEmission()||emitted<threshold)return;
+        physicalSources.put(p,a);
         if(emitted-Math.min(a.source().distManhattan(a.feet()),a.source().distManhattan(a.eyes()))<threshold)return;
         pending.put(p,a);
     }
@@ -52,6 +54,35 @@ public final class LightPlacement {
         if(solar>=threshold||block<=a.before())return false;
         int emitted=l.getBlockState(a.source()).getLightEmission();
         return emitted>a.oldEmission()&&reaches(l,a.source(),a.feet(),a.eyes(),emitted,threshold);
+    }
+    /** A recent real placement must have a propagation path to the creature, not merely to the player. */
+    public static void awardPhysicalRepel(ServerLevel level,BlockPos feet,BlockPos chest,int threshold){
+        var it=physicalSources.entrySet().iterator();
+        while(it.hasNext()){
+            var entry=it.next();var p=entry.getKey();var a=entry.getValue();
+            if(a.level()!=level||p.serverLevel()!=level)continue;
+            if(level.getGameTime()-a.tick()>40){it.remove();continue;}
+            if(!p.isAlive()||p.isCreative()||p.isSpectator()||!level.hasChunkAt(a.source()))continue;
+            int emitted=level.getBlockState(a.source()).getLightEmission();
+            if(emitted>a.oldEmission()&&reaches(level,a.source(),feet,chest,emitted,threshold)){
+                DarknessMilestones.award(p,"not_yet");it.remove();
+            }
+        }
+    }
+    public static boolean torchReaches(ServerLevel level,BlockPos feet,BlockPos chest,int threshold){
+        // A level 10 torch can contribute at most three blocks away to light 8+.
+        for(BlockPos sample:new BlockPos[]{feet,chest}){
+            for(int x=-3;x<=3;x++)for(int y=-3;y<=3;y++)for(int z=-3;z<=3;z++){
+                var q=sample.offset(x,y,z);
+                if(!level.hasChunkAt(q))continue;
+                var s=level.getBlockState(q);
+                var id=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock());
+                boolean torch=s.is(net.minecraft.world.level.block.Blocks.TORCH)||s.is(net.minecraft.world.level.block.Blocks.WALL_TORCH)
+                    ||(id.getNamespace().equals("was-that-you")&&(id.getPath().startsWith("damp_torch_")||id.getPath().startsWith("damp_wall_torch_")));
+                if(torch&&reaches(level,q,feet,chest,s.getLightEmission(),threshold))return true;
+            }
+        }
+        return false;
     }
     private record Ray(BlockPos pos,int light){}
     // Bounded light-path check through loaded blocks. Require measured server light
@@ -75,7 +106,7 @@ public final class LightPlacement {
         }
         return false;
     }
-    static void retain(java.util.List<ServerPlayer> players){pending.keySet().retainAll(players);inFlight.keySet().retainAll(players);}
+    static void retain(java.util.List<ServerPlayer> players){pending.keySet().retainAll(players);inFlight.keySet().retainAll(players);physicalSources.entrySet().removeIf(e->!players.contains(e.getKey())||e.getKey().serverLevel()!=e.getValue().level()||e.getValue().level().getGameTime()-e.getValue().tick()>40);}
     static void clear(ServerPlayer p){pending.remove(p);inFlight.remove(p);}
-    static void clear(){pending.clear();inFlight.clear();}
+    static void clear(){pending.clear();inFlight.clear();physicalSources.clear();}
 }

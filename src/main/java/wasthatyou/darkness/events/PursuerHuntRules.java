@@ -11,9 +11,9 @@ public final class PursuerHuntRules {
         t=t*t*(3-2*t);
         return (-relativeYaw*t+3)*(float)(Math.PI/180.0);
     }
-    public static boolean avoidPatrol(int light,int safe){return light>=Math.max(1,safe-3);}
+    public static boolean avoidPatrol(int light,int safe){return !PursuerLightRules.passable(light,safe);}
     public static boolean repel(int ownLight,int targetLight,double distance,int safe){
-        return ownLight>=safe||(targetLight>=safe&&distance<=REPEL_RANGE);
+        return PursuerLightRules.directlyRepelled(ownLight,safe);
     }
     public static boolean attack(double horizontalDistance,double verticalDistance,boolean visible){
         return visible&&horizontalDistance<=ATTACK_RANGE&&Math.abs(verticalDistance)<=1.65;

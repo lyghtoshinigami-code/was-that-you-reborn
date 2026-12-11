@@ -16,6 +16,7 @@ import net.minecraft.world.level.LightLayer;
 import wasthatyou.darkness.events.BlackoutEvents;
 import wasthatyou.darkness.events.PursuerRepulsion;
 import wasthatyou.darkness.events.PursuerManifestations;
+import wasthatyou.darkness.events.PursuerAdaptation;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /** Server-authoritative exposure. No dependency on the speech runtime. */
@@ -32,10 +33,7 @@ public final class DarknessRuntime {
     private DarknessRuntime() {}
     public static int safeLightThreshold(){return balance.safeMin();}
     static int placementThreshold(ServerPlayer p){
-        var state=states.get(p);
-        return !PursuerManifestations.active(p)&&!BlackoutEvents.physicalFor(p)&&!BlackoutEvents.suppresses(p)&&state!=null&&state.active()&&p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&
-            state.domain().band()!=DarknessDomain.SAFE&&!state.domain().resolved()&&
-            DarknessRules.lateExposure(state.domain().exposure())?balance.safeMin():0;
+        return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!BlackoutEvents.suppresses(p)?PursuerAdaptation.repelThreshold():0;
     }
 
     public static void initialize() {
@@ -45,7 +43,7 @@ public final class DarknessRuntime {
         PayloadTypeRegistry.playS2C().register(DarknessPayload.TYPE, DarknessPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(LightRepelledPayload.TYPE, LightRepelledPayload.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(DarknessRuntime::update);
-        ServerLifecycleEvents.SERVER_STARTED.register(server-> { balance=DarknessBalanceConfig.load(); states.clear();physicalLast.clear();retryAt.clear();PursuerManifestations.clear();LightPlacement.clear();tick=0;
+        ServerLifecycleEvents.SERVER_STARTED.register(server-> { balance=DarknessBalanceConfig.load(); PursuerAdaptation.loadOptions(); states.clear();physicalLast.clear();retryAt.clear();PursuerManifestations.clear();LightPlacement.clear();tick=0;
             System.out.println("[WTY DARKNESS] "+VERSION+" loaded: "+balance); });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> { states.clear();physicalLast.clear();retryAt.clear();PursuerManifestations.clear();LightPlacement.clear(); tick = 0; });
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) ->
@@ -97,7 +95,7 @@ public final class DarknessRuntime {
             if(physical){
                 boolean first=physicalLast.add(p);retryAt.remove(p);LightPlacement.clear(p);
                 states.put(p,initial());
-                if(first||tick%5==0)sendPhysical(p,active,Math.max(block,solar),balance.tolerance(server.overworld().getGameTime()));
+                if(first||tick%5==0)sendPhysical(p,active,Math.max(block,solar),PursuerAdaptation.tolerance(level));
                 continue;
             }
             if(physicalLast.remove(p)){
@@ -105,9 +103,9 @@ public final class DarknessRuntime {
                 old=initial();previous=old.domain();states.put(p,old);retryAt.remove(p);
             }
             if(!eligible)LightPlacement.clear(p);
-            boolean ownPlacement=eligible&&!BlackoutEvents.suppresses(p)&&LightPlacement.qualifies(p,balance.safeMin(),block,solar);
+            // Recover exposure normally; a refuge is not a physical repulsion.
             var transition=DarknessDomain.step(previous,eligible,block,solar,
-                    server.overworld().getGameTime(),balance,RANDOM,ownPlacement);
+                    (PursuerAdaptation.day(level)-1)*24000L,balance,RANDOM,false);
             var next=transition.state();
             boolean waiting=false;
             if(transition.fatal()){
@@ -141,10 +139,7 @@ public final class DarknessRuntime {
                     ServerPlayNetworking.canSend(p,DarknessIntroPayload.TYPE))
                 ServerPlayNetworking.send(p,new DarknessIntroPayload(next.exposure()));
             if(transition.escape())DarknessMilestones.award(p,"safe_for_now");
-            if(transition.repel()){
-                PursuerRepulsion.present(p,previous.exposure());
-                DarknessMilestones.award(p,"not_yet");
-            }
+
             if(transition.fatal()&&!waiting){
                 states.put(p,initial());LightPlacement.clear(p);
                 System.out.println("[WTY DARKNESS] Fatal exposure for "+p.getUUID());

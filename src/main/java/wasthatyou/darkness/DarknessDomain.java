@@ -27,8 +27,7 @@ public final class DarknessDomain {
             return SAFE;
         }
         public int tolerance(long worldTicks){
-            long days=Math.max(0,worldTicks)/24000L;
-            return days>=adaptDayTwo?distantMax:days>=adaptDayOne?peripheralMax:closeMax;
+            return wasthatyou.darkness.events.PursuerLightRules.tolerance(1+Math.max(0,worldTicks)/24000L);
         }
     }
     public static final Balance DEFAULT=new Balance(3,7,11,1,4,40,12,3,7,300,600);

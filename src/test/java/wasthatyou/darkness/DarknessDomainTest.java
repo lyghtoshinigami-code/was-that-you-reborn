@@ -72,9 +72,10 @@ class DarknessDomainTest {
         for(int i=0;i<100;i++){s=step(s,15,0).state();assertFalse(s.partialPresence());}
     }
     @Test void toleranceFollowsElapsedWorldDays(){
-        assertEquals(3,b.tolerance(0));
-        assertEquals(7,b.tolerance(3*24000L));
-        assertEquals(11,b.tolerance(7*24000L));
+        assertEquals(7,b.tolerance(0));
+        assertEquals(8,b.tolerance(24000L));
+        assertEquals(9,b.tolerance(3*24000L));
+        assertEquals(10,b.tolerance(4*24000L));
     }
     @Test void invalidConfigIsRejected(){
         assertThrows(IllegalArgumentException.class,()->new DarknessDomain.Balance(7,3,11,1,4,40,12,3,7,300,600));

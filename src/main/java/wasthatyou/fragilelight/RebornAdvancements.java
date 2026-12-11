@@ -28,7 +28,7 @@ public final class RebornAdvancements {
         ServerLifecycleEvents.SERVER_STOPPED.register(s->nights.clear());
     }
     private static void checkRegistry(MinecraftServer server){
-        String[] ids={"root","before_nightfall","something_is_wrong","not_yet","safe_for_now","too_late","another_morning","under_the_weather","a_little_warmer","powerless","not_a_sound"};
+        String[] ids={"root","before_nightfall","something_is_wrong","not_yet","safe_for_now","too_late","another_morning","under_the_weather","a_little_warmer","powerless","not_a_sound","adaptation"};
         int loaded=0;
         for(String id:ids){
             if(server.getAdvancements().get(FragileBlocks.id("reborn/"+id))!=null)loaded++;
