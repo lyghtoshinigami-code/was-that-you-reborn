@@ -32,6 +32,7 @@ public final class DarknessClient implements ClientModInitializer {
 
     @Override public void onInitializeClient() {
         loadOptions();
+        System.out.println("[WTY DARKNESS] VISUALS-2 enabled | visualMode="+visualMode);
         debugKey=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.was-that-you.darkness_debug",GLFW.GLFW_KEY_F8,"category.was-that-you"));
         ClientPlayNetworking.registerGlobalReceiver(DarknessPayload.TYPE, (payload, context) -> {
             if(!visualMode.equals("off"))PresenceVisuals.onLightChange(latest,payload,visualMode.equals("reduced"));
@@ -75,7 +76,8 @@ public final class DarknessClient implements ClientModInitializer {
         String[] lines={"WTY | EXPANSION-1",
             "Luz: "+latest.light()+" | "+domain,
             "Exposicao: "+latest.exposure()+"/"+DarknessRules.FATAL_TICKS+" ticks",
-            "Tolerancia: "+latest.tolerance()+" | Presenca: "+(latest.partialPresence()?"ON":"OFF")};
+            "Tolerancia: "+latest.tolerance()+" | Presenca: "+(latest.partialPresence()?"ON":"OFF"),
+            "VISUALS-2 | Vinheta: "+Math.round(PresenceVisuals.current()*100)+"% | Fumaca: "+PresenceVisuals.lastBurst()};
         int w=0;for(String line:lines)w=Math.max(w,mc.font.width(line));
         g.fill(5,5,15+w,15+lines.length*11,0xB0101115);
         for(int i=0;i<lines.length;i++)g.drawString(mc.font,lines[i],10,10+i*11,0xFFE8E8E8,false);
@@ -124,14 +126,14 @@ public final class DarknessClient implements ClientModInitializer {
         double severity = PresenceVisuals.current()*(visualMode.equals("reduced")?0.40:1.0);
         if(severity<0.003)return;
         int w = g.guiWidth(), h = g.guiHeight();
-        int depth = (int)(Math.min(w,h)*(0.12+0.19*severity));
+        int depth = (int)(Math.min(w,h)*(0.20+0.22*severity));
         if (depth < 1) return;
         // Non-flashing edge shading; the central world and HUD remain readable.
         for (int i = 0; i < 24; i++) {
             int outer = depth * i / 24, inner = depth * (i + 1) / 24;
             if (inner <= outer) continue;
             double falloff = 1.0 - i / 24.0;
-            int alpha = (int)(235 * severity * falloff * falloff);
+            int alpha = (int)(250 * severity * Math.pow(falloff,1.25));
             int color = alpha << 24;
             g.fill(outer, outer, w - outer, inner, color);
             g.fill(outer, h - inner, w - outer, h - outer, color);
