@@ -12,7 +12,7 @@ class PursuitCadenceTest {
         assertTrue(g.running());
         for(int i=0;i<210;i++)if(g.tick(0,false,0))rest++;
         assertFalse(g.running());
-        assertTrue(run>=walk*1.8);
+        assertTrue(run>=walk*2.3);
         assertTrue(Math.abs(rest-walk)<=2);
         g.reset();assertFalse(g.running());
     }
@@ -21,6 +21,8 @@ class PursuitCadenceTest {
         assertFalse(PursuitCadence.fast(0,true));
         assertFalse(PursuitCadence.fast(Double.NaN,true));
         assertTrue(PursuitCadence.fast(0.18,true));
+        assertTrue(PursuitCadence.fast(0.04,true));
+        assertFalse(PursuitCadence.fast(0.04,false));
         assertFalse(PursuitCadence.fast(0.18,false));
     }
 }

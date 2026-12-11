@@ -30,6 +30,16 @@ class TerrorCuesTest {
         assertEquals(9,TerrorCues.heartbeatInterval(790));
         for(int t=101;t<=790;t++)assertTrue(TerrorCues.heartbeatInterval(t)<=TerrorCues.heartbeatInterval(t-1));
     }
+    @Test void delayedPresence(){
+        for(long seed=0;seed<1000;seed++){
+            int start=TerrorCues.manifestationTick(seed);
+            assertTrue(start>=80 && start<=130);
+            assertFalse(TerrorCues.presenceAllowed(start-1,start));
+            assertTrue(TerrorCues.presenceAllowed(start,start));
+            assertFalse(TerrorCues.presenceAllowed(TerrorCues.HUSH_TICK,start));
+        }
+        assertTrue(TerrorCues.overtoneGain(1)>=0.34);
+    }
     @Test void allRandomCuesPrecedeFinalHush(){
         for(int seed=0;seed<200;seed++){
             var s=TerrorCues.schedule(seed);

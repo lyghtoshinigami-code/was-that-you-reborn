@@ -8,6 +8,8 @@ public final class TerrorCues {
     public static final int HEART_START = 100;
     public static final int TENSION_START = 130;
     public static final int OVERTONE_START = 1;
+    public static int manifestationTick(long seed){return 80+new Random(seed).nextInt(51);}
+    public static boolean presenceAllowed(int exposure,int start){return exposure>=start && exposure<HUSH_TICK;}
     public record Schedule(int first,int second,int third) {
         public int at(int i) { return switch(i){case 0->first;case 1->second;case 2->third;default->Integer.MAX_VALUE;}; }
     }
@@ -30,11 +32,11 @@ public final class TerrorCues {
     public static boolean heartbeat(int exposure){return exposure>=HEART_START && exposure<HUSH_TICK;}
     public static double tensionGain(double exposure){
         if(exposure<TENSION_START || exposure>=HUSH_TICK)return 0;
-        return 0.035+0.23*smooth((exposure-TENSION_START)/(HUSH_TICK-(double)TENSION_START));
+        return 0.035+0.10*smooth((exposure-TENSION_START)/(HUSH_TICK-(double)TENSION_START));
     }
     public static double overtoneGain(double exposure){
         if(exposure<OVERTONE_START || exposure>=HUSH_TICK)return 0;
-        return 0.095+0.18*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));
+        return 0.34+0.18*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));
     }
     public static double overtonePitch(double exposure){
         return 0.60+0.13*smooth((exposure-OVERTONE_START)/(HUSH_TICK-(double)OVERTONE_START));
