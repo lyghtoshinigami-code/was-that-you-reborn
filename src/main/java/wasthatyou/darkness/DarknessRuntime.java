@@ -100,9 +100,9 @@ public final class DarknessRuntime {
                 ServerPlayNetworking.send(p,new DarknessIntroPayload(next.exposure()));
             if(transition.escape())DarknessMilestones.award(p,"safe_for_now");
             if(transition.repel()){
-                DarknessMilestones.award(p,"not_yet");
                 if(ServerPlayNetworking.canSend(p,LightRepelledPayload.TYPE))
                     ServerPlayNetworking.send(p,new LightRepelledPayload(previous.exposure()));
+                DarknessMilestones.award(p,"not_yet");
             }
             if(transition.fatal()){
                 states.put(p,initial());LightPlacement.clear(p);
