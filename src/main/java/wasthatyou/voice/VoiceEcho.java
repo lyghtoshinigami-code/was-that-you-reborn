@@ -440,6 +440,10 @@ public final class VoiceEcho {
         repertoire.tag(pcm, purpose);
         repertoire.tagExpression(pcm, expression);
         int indexed = repertoire.tagFragments(pcm, spans);
+        if (VoiceConsent.fragmentsAllowed(currentPlayer)) {
+            try { wordBank(currentPlayer).remember(pcm, spans); }
+            catch (java.io.IOException e) { System.out.println("[WTY WORDS] SAVE_FAILED"); }
+        }
         var player=ownerWorld==null?null:ownerWorld.getPlayerList().getPlayer(id);
         if(player!=null && allowed(player) && VoiceConsent.importantAllowed(player)
                 && LanguageAcquisition.learningEnabled(player))
@@ -682,6 +686,109 @@ public final class VoiceEcho {
         System.out.println("[WTY ECHO] COMPOSITION_TEST_STARTED | words="+GameVoiceWords.phrase(candidate.phrase()).size());
         return 1;
     }
+    static WordBank wordBank(ServerPlayer p) {
+        return new WordBank(p.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .resolve("wty-voices").resolve(p.getUUID().toString()));
+    }
+    static synchronized int saveWords(ServerPlayer p) {
+        if (!VoiceConsent.privateOwner(p) || !VoiceConsent.fragmentsAllowed(p)
+                || !LanguageAcquisition.learningEnabled(p)) {
+            tell(p,"[WTY PALAVRAS] Autorize a montagem e o aprendizado primeiro (/wty consent).");
+            return 0;
+        }
+        try { wordBank(p).enable(); }
+        catch (java.io.IOException e) { tell(p,"[WTY PALAVRAS] Não foi possível criar o arquivo."); return 0; }
+        tell(p,"[WTY PALAVRAS] A partir de agora suas palavras ficam salvas neste mundo. /wty palavras apagar remove tudo.");
+        return 1;
+    }
+    /** Always available to the player: it only reads or deletes their own recordings. */
+    static synchronized int wordStatus(ServerPlayer p) {
+        try {
+            var bank=wordBank(p);
+            tell(p,bank.enabled() ? "[WTY PALAVRAS] Salvas: "+bank.words().size() : "[WTY PALAVRAS] Salvamento desligado.");
+            return 1;
+        } catch (java.io.IOException e) { tell(p,"[WTY PALAVRAS] Não foi possível ler."); return 0; }
+    }
+    static synchronized int eraseWords(ServerPlayer p) {
+        try {
+            wordBank(p).erase();
+            VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.COMPOSITION);
+            tell(p,"[WTY PALAVRAS] Suas palavras salvas foram apagadas.");
+            return 1;
+        } catch (java.io.IOException e) { tell(p,"[WTY PALAVRAS] Falha ao apagar."); return 0; }
+    }
+    /** Owner-only: any sentence built from words the owner has already said. */
+    static synchronized int sayWords(ServerPlayer p,String sentence) {
+        if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.fragmentsAllowed(p)
+                || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {
+            tell(p,"[WTY COPY] Requer mundo solo privado, Voice Chat conectado e montagem autorizada (/wty consent).");
+            return 0;
+        }
+        if (FirstWords.busy() || VoicePlayback.isPlaying(p.getUUID())) {
+            tell(p,"[WTY COPY] Reprodução ocupada."); return 0;
+        }
+        var words=GameVoiceWords.freeWords(sentence);
+        if (words.isEmpty()) { tell(p,"[WTY COPY] Use de 2 a 12 palavras, sem números."); return 0; }
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        var index=repertoire.fragments;
+        try {
+            var bank=wordBank(p);
+            if (bank.enabled()) index=bank.indexFor(words);
+        } catch (java.io.IOException e) { tell(p,"[WTY COPY] Não foi possível ler as palavras salvas."); }
+        var candidate=index.composeFree(sentence,p.getRandom().nextInt());
+        if (candidate==null) {
+            var available=index;
+            var missing=words.stream().distinct().filter(w -> !available.has(w)).toList();
+            tell(p,"[WTY COPY] "+(missing.isEmpty()
+                    ? "Falta uma segunda gravação diferente ou a frase ficou longa."
+                    : "Faltam: "+String.join(", ",missing)));
+            return 0;
+        }
+        if (!playComposition(p,p.getEyePosition(),sentence,candidate.pcm(),candidate.sources(),true)) {
+            tell(p,"[WTY COPY] Reprodução indisponível."); return 0;
+        }
+        tell(p,"[EFEITO ARTIFICIAL — TESTE PRIVADO] "+sentence);
+        return 1;
+    }
+    /** Owner-only test of one fixed confrontation line. number 0 picks any line that can be assembled. */
+    static synchronized int testConfrontation(ServerPlayer p,int number) {
+        if (!allowed(p) || !ownerMatches(p) || suspended || !VoiceConsent.fragmentsAllowed(p)
+                || !LanguageAcquisition.learningEnabled(p) || !FirstWords.enabled()) {
+            tell(p,"[WTY COPY] Requer mundo solo privado, Voice Chat conectado e montagem autorizada (/wty consent).");
+            return 0;
+        }
+        if (FirstWords.busy() || VoicePlayback.isPlaying(p.getUUID())) {
+            tell(p,"[WTY COPY] Reprodução ocupada."); return 0;
+        }
+        repertoire.advance(p.getServer().overworld().getGameTime());
+        var lines=VoiceRoles.CONFRONTATION_LINES;
+        var index=repertoire.fragments;
+        try {
+            var bank=wordBank(p);
+            if (bank.enabled()) index=bank.indexFor(lines.stream().flatMap(l->GameVoiceWords.phrase(l).stream()).toList());
+        } catch (java.io.IOException e) { tell(p,"[WTY COPY] Não foi possível ler as palavras salvas."); }
+        int variation=p.getRandom().nextInt();
+        int count=number==0 ? lines.size() : 1;
+        int first=number==0 ? Math.floorMod(variation,lines.size()) : number-1;
+        for (int i=0;i<count;i++) {
+            String line=lines.get((first+i)%lines.size());
+            var candidate=index.composeDetailed(line,variation);
+            if (candidate==null) continue;
+            if (!playComposition(p,p.getEyePosition(),line,candidate.pcm(),candidate.sources(),true)) {
+                tell(p,"[WTY COPY] Reprodução indisponível."); return 0;
+            }
+            tell(p,"[EFEITO ARTIFICIAL — TESTE PRIVADO] "+line);
+            return 1;
+        }
+        for (int i=0;i<count;i++) {
+            int at=(first+i)%lines.size();
+            var missing=index.missingWords(lines.get(at));
+            tell(p,(at+1)+". "+lines.get(at)+" | "+(missing.isEmpty()
+                    ? "palavras ok, falta uma segunda gravação diferente ou a frase ficou longa"
+                    : "faltam: "+String.join(", ",missing)));
+        }
+        return 0;
+    }
     static short[] effect(short[] input) {
         int end = Math.min(input.length, MAX_SAMPLES);
         short[] result = new short[((end + 959) / 960) * 960];
@@ -696,7 +803,7 @@ public final class VoiceEcho {
     static short[] preparePlayback(short[] stored) {
         return preparePlayback(stored,true);
     }
-    private static short[] preparePlayback(short[] stored,boolean addEcho) {
+    static short[] preparePlayback(short[] stored,boolean addEcho) {
         short[] expanded=expand(stored);
         short[] pcm=addEcho ? effect(expanded)
                 : Arrays.copyOf(expanded,((expanded.length+959)/960)*960);

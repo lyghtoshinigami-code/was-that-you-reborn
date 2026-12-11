@@ -311,7 +311,22 @@ final class VoiceConsent extends SavedData {
         if(d.ramArchive)flags|=ConsentPackets.RAM_ON;
         if(d.fragmentsDecided)flags|=ConsentPackets.FRAGMENTS_DECIDED;
         if(d.importantDecided)flags|=ConsentPackets.IMPORTANT_DECIDED;
+        if(VoiceEcho.wordBank(p).enabled())flags|=ConsentPackets.WORDS_ON;
         return flags;
+    }
+    /** Saved words survive sessions; turning this off deletes them. */
+    private static int chooseWords(ServerPlayer p,boolean allow){
+        try {
+            if(!allow){VoiceEcho.wordBank(p).erase();return 1;}
+            if(!fragmentsAllowed(p)){feedback(p,Component.literal("Ligue primeiro a montagem de frases."));return 0;}
+            VoiceEcho.wordBank(p).enable();return 1;
+        } catch(java.io.IOException e){feedback(p,Component.literal("Não foi possível atualizar as palavras salvas."));return 0;}
+    }
+    private static int chooseAll(ServerPlayer p,boolean allow){
+        if(!allow){chooseWords(p,false);return choose(p,false);}
+        if(choose(p,true)!=1)return 0;
+        chooseFragments(p,true);chooseImportant(p,true);chooseLocalArchive(p,true);chooseRamArchive(p,true);
+        return chooseWords(p,true);
     }
     static String applyUi(ServerPlayer p,int feature,boolean allow){
         if(!privateOwner(p)||get(p).readOnly)return "Preferências indisponíveis neste mundo.";
@@ -323,6 +338,8 @@ final class VoiceConsent extends SavedData {
                 case ConsentPackets.IMPORTANT -> chooseImportant(p,allow);
                 case ConsentPackets.LOCAL -> chooseLocalArchive(p,allow);
                 case ConsentPackets.RAM -> chooseRamArchive(p,allow);
+                case ConsentPackets.WORDS -> chooseWords(p,allow);
+                case ConsentPackets.ALL -> chooseAll(p,allow);
                 default -> 0;
             };
             String message=uiMessages.toString();

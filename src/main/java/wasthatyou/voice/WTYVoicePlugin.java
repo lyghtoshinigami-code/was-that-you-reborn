@@ -24,6 +24,7 @@ public final class WTYVoicePlugin implements VoicechatPlugin {
         VoiceEcho.initialize();
         LanguageAcquisition.initialize();
         VoiceConsent.initialize();
+        CoopVoice.initialize();
     }
 
     @Override
@@ -40,6 +41,7 @@ public final class WTYVoicePlugin implements VoicechatPlugin {
         );
 
         VoiceEcho.registerEvents(registration);
+        CoopVoice.registerEvents(registration);
 
         log("Voice events registered.");
     }

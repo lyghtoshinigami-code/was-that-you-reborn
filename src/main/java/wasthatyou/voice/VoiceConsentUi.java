@@ -15,22 +15,31 @@ public final class VoiceConsentUi {
             context.server().execute(()->{
                 if(p.hasDisconnected())return;
                 if(payload.feature()==ConsentPackets.OPEN){open(p);return;}
+                if(CoopVoice.multiplayer(p.getServer())){
+                    if(payload.feature()==ConsentPackets.ALL || payload.feature()==ConsentPackets.COOP){
+                        CoopVoice.apply(p,payload.allow());
+                        send(p,false,payload.allow()?"Você está participando.":"Suas palavras foram apagadas.");
+                    }
+                    return;
+                }
                 if(!VoiceConsent.privateOwner(p)){
                     send(p,false,"Disponível somente no seu mundo solo privado.");
                     return;
                 }
-                if(payload.feature()<ConsentPackets.BASE || payload.feature()>ConsentPackets.RAM)return;
+                if(payload.feature()<ConsentPackets.BASE || payload.feature()>ConsentPackets.WORDS)return;
                 String result=VoiceConsent.applyUi(p,payload.feature(),payload.allow());
                 send(p,false,result);
             });
         });
     }
     static boolean open(ServerPlayer p){
+        if(CoopVoice.multiplayer(p.getServer()))return send(p,true,"");
         return send(p,true,VoiceConsent.privateOwner(p)?"":"Disponível somente no seu mundo solo privado.");
     }
     static boolean send(ServerPlayer p,boolean open,String message){
         if(!ServerPlayNetworking.canSend(p,ConsentPackets.State.TYPE))return false;
-        ServerPlayNetworking.send(p,new ConsentPackets.State(VoiceConsent.uiFlags(p),open,message));
+        ServerPlayNetworking.send(p,new ConsentPackets.State(
+                CoopVoice.multiplayer(p.getServer())?CoopVoice.uiFlags(p):VoiceConsent.uiFlags(p),open,message));
         return true;
     }
 }
