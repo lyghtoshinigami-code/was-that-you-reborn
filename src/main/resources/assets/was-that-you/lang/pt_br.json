@@ -35,7 +35,7 @@
   "entity.was-that-you.listener": "He Wanted to Be",
   "key.was-that-you.hearing_permissions": "Permissão de audição do Pursuer",
   "screen.was-that-you.hearing.title": "Audição do Pursuer",
-  "screen.was-that-you.hearing.description": "Autorize o Pursuer a reagir à atividade do seu Simple Voice Chat durante perseguições e DEAD SILENCE. Até 50 blocos na perseguição normal. Sem leitura, gravação, reconhecimento ou reprodução de áudio. Grupos privados excluídos. Vale até sair do mundo.",
+  "screen.was-that-you.hearing.description": "Abra a tela de permissões pela tecla O ou F9 para autorizar a medição de volume do Pursuer. Sem gravação ou transcrição.",
   "screen.was-that-you.hearing.allow": "Autorizar atividade nesta sessão",
   "screen.was-that-you.hearing.deny": "Recusar / revogar",
   "screen.was-that-you.hearing.pending": "Consultando servidor…",

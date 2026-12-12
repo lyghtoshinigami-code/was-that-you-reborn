@@ -54,7 +54,7 @@ final class VoiceConsentScreen extends Screen {
 
     @Override protected void init(){
         panelWidth=Math.min(300,width-16);
-        panelHeight=Math.min(details?214:190,height-8);
+        panelHeight=Math.min(details?214:222,height-8);
         left=(width-panelWidth)/2; top=(height-panelHeight)/2;
         int x=left+12, w=panelWidth-24, bottom=top+panelHeight-28;
         if(details){
@@ -70,10 +70,14 @@ final class VoiceConsentScreen extends Screen {
             }
             int half=(w-6)/2;
             button("Voltar",x,bottom,half,()->{details=false;rebuildWidgets();});
-            button("Recusar tudo",x+half+6,bottom,half,()->send(ConsentPackets.ALL,false));
+            button("Recusar THE VOICE",x+half+6,bottom,half,()->send(ConsentPackets.ALL,false));
             return;
         }
-        Button accept=button(multiplayer()?"Aceitar e participar":"Aceitar tudo",x,bottom-46,w,()->{
+        boolean hearing=flag(ConsentPackets.PURSUER_HEARING_ON);
+        Button hearingButton=button("Audição do Pursuer: "+(hearing?"SIM":"NÃO"),x,bottom-70,w,
+                ()->send(ConsentPackets.PURSUER_HEARING,!hearing));
+        hearingButton.setTooltip(Tooltip.create(Component.literal("Mede o volume do seu Voice Chat em tempo real (10 a 50 blocos), sem guardar áudio, transcrever ou reproduzir. Grupos privados excluídos. Autorização independente, até sair do mundo.")));
+        Button accept=button(multiplayer()?"Aceitar e participar":"Aceitar THE VOICE",x,bottom-46,w,()->{
             if(!ClientPlayNetworking.canSend(ConsentPackets.Request.TYPE))return;
             ClientPlayNetworking.send(new ConsentPackets.Request(ConsentPackets.ALL,true));
             onClose();
@@ -111,9 +115,10 @@ final class VoiceConsentScreen extends Screen {
                     width/2,top+24,ACCENT);
             String summary=multiplayer()
                     ? "Suas palavras ditas no Voice Chat ficam salvas no computador do servidor. Quando você sair, os outros participantes podem ouvir a entidade falando com a sua voz. Dá para sair e apagar quando quiser."
-                    : "Aceitar tudo liga a escuta, a montagem de frases e o salvamento de palavras e falas. Tudo é processado neste computador e só você ouve. Dá para desligar quando quiser (tecla O).";
+                    : "THE VOICE permite escuta, montagem de frases e salvamento de palavras e falas. Audição do Pursuer é separada. Altere as permissões pela tecla O.";
             int y=top+40;
             for(var line:font.split(Component.literal(summary),panelWidth-28)){
+                if(y+9>top+panelHeight-100)break;
                 g.drawString(font,line,left+14,y,TEXT,false); y+=10;
             }
         }

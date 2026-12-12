@@ -35,7 +35,7 @@
   "entity.was-that-you.listener": "He Wanted to Be",
   "key.was-that-you.hearing_permissions": "Pursuer hearing permission",
   "screen.was-that-you.hearing.title": "Pursuer hearing",
-  "screen.was-that-you.hearing.description": "Allow the Pursuer to react to your Simple Voice Chat activity in normal hunts and DEAD SILENCE. Up to 50 blocks in normal hunts. No audio content, recording, recognition or playback. Private groups excluded. Expires when leaving the world.",
+  "screen.was-that-you.hearing.description": "Open the permissions screen with O or F9 to authorize Pursuer volume detection. No recording or transcription.",
   "screen.was-that-you.hearing.allow": "Allow activity this session",
   "screen.was-that-you.hearing.deny": "Deny / revoke",
   "screen.was-that-you.hearing.pending": "Checking server…",

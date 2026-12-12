@@ -169,12 +169,14 @@ public final class BlackoutEvents {
         }
         var ids=new HashSet<UUID>();
         for(ServerPlayer p:level.players()){
-            if(EncounterVoiceActivity.normalAllowed(p.getUUID())&&mob.canHearVoice(p))ids.add(p.getUUID());
+            if(EncounterVoiceActivity.volumeAllowed(p.getUUID())&&mob.canHearVoice(p))ids.add(p.getUUID());
         }
-        EncounterVoiceActivity.eligible(ids);
-        // Consume on the server thread; the packet callback only records an authorized activity bit.
+        EncounterVoiceActivity.normalEligible(ids);
+        // Only the latest scalar band reaches the server thread, not audio.
         for(ServerPlayer p:level.players()){
-            if(ids.contains(p.getUUID())&&EncounterVoiceActivity.consume(p.getUUID())&&mob.canHearVoice(p))
+            if(!ids.contains(p.getUUID()))continue;
+            var band=EncounterVoiceActivity.consumeVolume(p.getUUID());
+            if(PursuerVoiceVolume.audible(band,mob.position().distanceTo(p.position()))&&mob.canHearVoice(p))
                 mob.hear(p.position(),p);
         }
     }

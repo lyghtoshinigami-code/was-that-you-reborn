@@ -7,11 +7,11 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Only consent flags and result messages cross this channel; never speech data. */
 public final class ConsentPackets {
-    public static final int OPEN=0, BASE=1, FRAGMENTS=2, IMPORTANT=3, LOCAL=4, RAM=5, ALL=6, WORDS=7, COOP=8;
+    public static final int OPEN=0, BASE=1, FRAGMENTS=2, IMPORTANT=3, LOCAL=4, RAM=5, ALL=6, WORDS=7, COOP=8, PURSUER_HEARING=9;
     public static final int AVAILABLE=1, DECIDED=2, ECHO=4, LANGUAGE=8, TALK=16,
         FRAGMENTS_ON=32, IMPORTANT_ON=64, LOCAL_ON=128, RAM_ON=256,
         FRAGMENTS_DECIDED=512, IMPORTANT_DECIDED=1024,
-        WORDS_ON=2048, COOP_ON=4096, MULTIPLAYER=8192;
+        WORDS_ON=2048, COOP_ON=4096, MULTIPLAYER=8192, PURSUER_HEARING_ON=16384;
     private ConsentPackets(){}
     public record Request(int feature,boolean allow) implements CustomPacketPayload {
         public static final Type<Request> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("was-that-you","consent_request"));
