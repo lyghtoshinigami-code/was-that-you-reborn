@@ -4,7 +4,7 @@ package wasthatyou.darkness.events;
 public final class PursuerAttention {
     public enum Phase { PATROL, TARGET, PURSUE }
     public static final int MIN_REACTION=20,MAX_REACTION=40,MEMORY=100;
-    public static final int NORMAL_SOUND_REACTION=8,NORMAL_VISUAL_REACTION=13;
+    public static final int NORMAL_SOUND_REACTION=4,NORMAL_VISUAL_REACTION=5;
     private int reaction,memory,age;
     public Phase phase(){return memory<=0?Phase.PATROL:reaction>0?Phase.TARGET:Phase.PURSUE;}
     public int targetAge(){return phase()==Phase.TARGET?age:-1;}

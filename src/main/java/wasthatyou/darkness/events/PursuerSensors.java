@@ -52,7 +52,8 @@ final class PursuerSensors {
         Vec3 bodyForward=new Vec3(-Math.sin(body),0,Math.cos(body));
         Vec3 unit=direction.normalize();
         double dot=direction.lengthSqr()<0.000001?1:Math.max(unit.dot(headForward),unit.dot(bodyForward));
-        return PursuerPerception.canAcquire(false,true,distance,visibleBody(p),dot);
+        // At close range peripheral awareness does not depend on the animated head yaw.
+        return distance<=36?visibleBody(p):PursuerPerception.canAcquire(false,true,distance,visibleBody(p),dot);
     }
     /** Keep a confirmed target while actually visible. A heard identity alone is not confirmation. */
     ServerPlayer visualTarget(ServerPlayer tracked,ServerPlayer heard,boolean scan,Predicate<ServerPlayer> eligible){

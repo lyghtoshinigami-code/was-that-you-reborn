@@ -11,7 +11,8 @@ public final class PursuerHuntRules {
     public static final double VISION_DOT=-0.25; // broad peripheral vision, not vision directly behind
     public static final int HEARING_SAMPLE_TICKS=2;
     public static int hearingRange(boolean step,boolean sprinting){return step&&!sprinting?STEP_HEARING:ACTION_HEARING;}
-    public static final int ATTACK_COOLDOWN=24, REPATH_TICKS=10;
+    public static final int ATTACK_COOLDOWN=24, REPATH_TICKS=5;
+    public static final double V9_STEP_HEIGHT=1.0;
     private PursuerHuntRules(){}
     public static float modelYaw(float relativeYaw,float progress){
         float t=Math.max(0,Math.min(1,progress));

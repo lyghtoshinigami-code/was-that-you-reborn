@@ -7,6 +7,10 @@ public final class PursuerLightRules {
     public static int tolerance(long day){
         return day<=1?7:day==2?8:day<=4?9:10;
     }
+    /** Ordinary pursuit crosses torchlight. Hard body repulsion remains a separate rule. */
+    public static int huntTolerance(int adapted,int repel,boolean acoustic){
+        return acoustic?adapted:Math.max(adapted,repel-1);
+    }
     public static boolean passable(int light,int tolerance){return light<=tolerance;}
     /** Never cross from allowed light into forbidden light; exposure permits only retreat. */
     public static boolean canMove(int from,int to,int tolerance,int repel){
