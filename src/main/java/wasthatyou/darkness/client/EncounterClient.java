@@ -82,18 +82,18 @@ public final class EncounterClient {
         var mc=Minecraft.getInstance();
         if(!silence()||mc.player==null||mc.screen!=null||mc.options.hideGui)return;
         var font=mc.font;
-        int w=Math.min(144,g.guiWidth()-16),x=(g.guiWidth()-w)/2,y=g.guiHeight()-90;
+        int height=Math.min(88,Math.max(32,g.guiHeight()/3)),width=7;
+        int x=g.guiWidth()-15,y=(g.guiHeight()-height)/2;
         int peak=Math.max(gameNoise,voiceNoise);
-        int color=peak>=75?0xffd05249:peak>=35?0xffc2a36c:0xffa6b4b1;
-        g.fill(x-5,y-14,x+w+5,y+29,0xc0101013);
-        g.drawCenteredString(font,net.minecraft.network.chat.Component.translatable("hud.was-that-you.noise.title"),g.guiWidth()/2,y-11,0xffdfdfdf);
-        g.fill(x,y,x+w,y+5,0xff34343a);
-        if(peak>0)g.fill(x,y,x+w*peak/100,y+5,color);
-        g.drawString(font,net.minecraft.network.chat.Component.translatable("hud.was-that-you.noise.game"),x,y+8,0xffc7c7c7,false);
-        g.drawString(font,Integer.toString(gameNoise),x+w-font.width(Integer.toString(gameNoise)),y+8,color,false);
-        var voice=net.minecraft.network.chat.Component.translatable(voiceEnabled?"hud.was-that-you.noise.voice":"hud.was-that-you.noise.voice_off");
-        g.drawString(font,voice,x,y+18,0xffc7c7c7,false);
-        if(voiceEnabled)g.drawString(font,Integer.toString(voiceNoise),x+w-font.width(Integer.toString(voiceNoise)),y+18,color,false);
+        // Single vertical volume meter; bottom to top, no numbers or separate channel labels.
+        g.fill(x-2,y-2,x+width+2,y+height+2,0xa0101013);
+        int filled=(int)Math.ceil(height*peak/100.0);
+        for(int i=0;i<height;i+=4){
+            int bottom=y+height-i,top=Math.max(y,bottom-3);
+            boolean active=i<filled;
+            int color=i>=height*0.75?0xffca514a:i>=height*0.35?0xffc5a26c:0xffa7bcb5;
+            g.fill(x,top,x+width,bottom,active?color:0xff35353b);
+        }
         if(warningTicks>0){
             g.drawCenteredString(font,net.minecraft.network.chat.Component.translatable("hud.was-that-you.silence.title"),g.guiWidth()/2,24,0xffe4d8ce);
             g.drawCenteredString(font,net.minecraft.network.chat.Component.translatable("hud.was-that-you.silence.warning"),g.guiWidth()/2,38,0xffe4d8ce);

@@ -79,6 +79,23 @@ public final class BlackoutEvents {
     public static boolean silence(ServerPlayer p){var e=active;return e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&inside(e,p);}
     public static boolean eventActive(){return active!=null;}
     public static boolean suppresses(ServerPlayer p){var e=active;return e!=null&&inside(e,p);}
+    /** The event creature listens to all living sound sources, not only players.
+     * This dispatch never supplies a live position outside an actual emitted noise. */
+    public static void acousticNoise(ServerLevel level,Vec3 position,net.minecraft.world.entity.Entity source,int score){
+        var e=active;
+        if(e==null||e.kind()!=EncounterRules.DEAD_SILENCE||e.level()!=level||e.entity()==null||score<=0)return;
+        if(source==e.entity()||source instanceof ListeningEntity||source instanceof OtherPresenceEntity)return;
+        var q=BlockPos.containing(position);
+        if(!e.region().contains(q.getX(),q.getY(),q.getZ()))return;
+        if(source instanceof ServerPlayer p){
+            if(!eligible(p)||!inside(e,p))return;
+            reportGameNoise(p,score);
+        }
+        e.entity().hearAcoustic(position,source instanceof net.minecraft.world.entity.LivingEntity living?living:null,score);
+    }
+    private static void acousticVoice(Encounter e,ServerPlayer p,int score){
+        if(e.entity()!=null&&score>0)e.entity().hearAcoustic(p.position(),p,score);
+    }
     public static void reportGameNoise(ServerPlayer p,int score){
         var e=active;
         if(e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&eligible(p)&&inside(e,p))
@@ -89,7 +106,7 @@ public final class BlackoutEvents {
         // Ordinary game sounds and the existing DEAD SILENCE voice path share this dispatch.
         var search=new net.minecraft.world.phys.AABB(source.x-radius,source.y-radius,source.z-radius,
             source.x+radius,source.y+radius,source.z+radius);
-        for(var mob:level.getEntitiesOfClass(ListeningEntity.class,search,m->m.isAlive()&&!m.repelling()&&!m.comparisonPreview())){
+        for(var mob:level.getEntitiesOfClass(ListeningEntity.class,search,m->m.isAlive()&&!m.repelling()&&!m.comparisonPreview()&&!m.acousticOnly())){
             if(PursuerPerception.canHear(player==null||player.isAlive()&&!player.isCreative()&&!player.isSpectator(),true,mob.position().distanceTo(source),radius))mob.hear(source,player);
         }
     }
@@ -227,15 +244,18 @@ public final class BlackoutEvents {
                     var band=EncounterVoiceActivity.consumeVolume(id);
                     if(volume){
                         DeadSilenceNoise.voice(id,band,time);
-                        // Preserve the event's 12-block maximum. Silence does not generate evidence.
-                        if(band!=null&&band.range()>0)hear(e.level(),p.position(),Math.min(12,band.range()),p);
+                        acousticVoice(e,p,DeadSilenceHearing.voiceScore(band));
                     }else{
-                        DeadSilenceNoise.forgetVoice(id);
-                        if(EncounterVoiceActivity.consume(id))hear(e.level(),p.position(),12,p);
+                        if(!EncounterVoiceActivity.allowed(id))DeadSilenceNoise.forgetVoice(id);
+                        else if(EncounterVoiceActivity.consume(id)){
+                            // Legacy permission provides activity, never decoded volume.
+                            DeadSilenceNoise.voice(id,PursuerVoiceVolume.Band.NORMAL,time);
+                            acousticVoice(e,p,75);
+                        }
                     }
                     if(ServerPlayNetworking.canSend(p,NoiseMeterPayload.TYPE))
                         ServerPlayNetworking.send(p,new NoiseMeterPayload(e.id(),DeadSilenceNoise.game(id,time),
-                                volume?DeadSilenceNoise.voice(id,time):0,volume));
+                                EncounterVoiceActivity.allowed(id)?DeadSilenceNoise.voice(id,time):0,volume));
                 }
             }
             if(e.kind()!=EncounterRules.DEAD_SILENCE)EncounterVoiceActivity.eligible(Set.of());
