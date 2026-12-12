@@ -23,18 +23,24 @@ final class PursuerAudio {
     private static ClientLevel world;
     private PursuerAudio(){}
     static void reset(){steps.clear();recoilPlayed.clear();world=null;}
+    private static void ensureWorld(Minecraft mc){if(mc.level!=world){reset();world=mc.level;}}
+    static void recoil(Minecraft mc,ListeningEntity mob,boolean rendering){
+        ensureWorld(mc);
+        if(mc.player==null||!DarknessClient.terrorSoundsEnabled()||!mob.repelling()||!mob.localRepelSound()||mob.distanceToSqr(mc.player)>32*32)return;
+        if(!PursuerPresentation.recoilAudioDue(mob.repulsionAge(),rendering)||!recoilPlayed.add(mob.getUUID()))return;
+        var id=ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","darkness.repel");
+        emit(mc,mob,id,0.96f,1.0f);
+        System.out.println("[WTY LIGHT REPEL] audio start age="+mob.repulsionAge()+" render="+rendering);
+    }
     static void tick(Minecraft mc){
-        if(mc.level!=world){reset();world=mc.level;}
+        ensureWorld(mc);
         if(mc.level==null||mc.player==null||!DarknessClient.terrorSoundsEnabled()){steps.clear();return;}
         var seen=new HashSet<UUID>();var recoilSeen=new HashSet<UUID>();
         for(var entity:mc.level.entitiesForRendering()){
             if(!(entity instanceof ListeningEntity mob)||!mob.isAlive()||mob.distanceToSqr(mc.player)>32*32)continue;
             if(mob.repelling()){
                 recoilSeen.add(mob.getUUID());
-                if(mob.localRepelSound()&&recoilPlayed.add(mob.getUUID())&&mob.repulsionAge()<=12){
-                    var id=ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","darkness.repel");
-                    emit(mc,mob,id,0.96f,1.0f);
-                }
+                recoil(mc,mob,false);
                 continue;
             }
             if(mob.targeting()||mob.transforming())continue;

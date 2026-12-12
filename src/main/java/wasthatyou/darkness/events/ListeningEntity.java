@@ -40,6 +40,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return geoCache;}
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers){
         controllers.add(new AnimationController<ListeningEntity>(this,"presence",3,state->{
+            state.getController().transitionLength(repelling()?0:3);
             if(transforming())return state.setAndContinue(MORPH);
             if(repelling())return state.setAndContinue(REPEL);
             if(entityData.get(ATTACK_POSE)>0)return state.setAndContinue(ATTACK);

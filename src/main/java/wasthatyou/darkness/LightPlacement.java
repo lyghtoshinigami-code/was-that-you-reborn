@@ -50,11 +50,14 @@ public final class LightPlacement {
                 ||!BlockPos.containing(p.getEyePosition()).equals(a.eyes())||!l.hasChunkAt(a.source())){
             pending.remove(p);return false;
         }
-        if(block<threshold)return false; // allow vanilla light propagation, but never extend fatal deadline
-        pending.remove(p);
-        if(solar>=threshold||block<=a.before())return false;
+        int actual=blockLight(l,a.feet(),a.eyes());
+        if(actual<threshold)return false; // wait for real placed-block propagation, not portable light
+        if(solar>=threshold||actual<=a.before()){pending.remove(p);return false;}
         int emitted=l.getBlockState(a.source()).getLightEmission();
-        return emitted>a.oldEmission()&&reaches(l,a.source(),a.feet(),a.eyes(),emitted,threshold);
+        if(emitted<=a.oldEmission()){pending.remove(p);return false;}
+        if(!reaches(l,a.source(),a.feet(),a.eyes(),emitted,threshold))return false;
+        pending.remove(p);
+        return true;
     }
     /** A recent real placement must have a propagation path to the creature, not merely to the player. */
     public static void awardPhysicalRepel(ServerLevel level,BlockPos feet,BlockPos chest,int threshold){

@@ -30,6 +30,7 @@ final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
         withScale(0.70f);
         shadowRadius=0.55f*visible;
         super.render(entity,yaw,partialTick,poses,buffers,light);
+        if(entity.repelling())PursuerAudio.recoil(net.minecraft.client.Minecraft.getInstance(),entity,true);
     }
 }
 
