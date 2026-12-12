@@ -175,5 +175,12 @@
         "name": "wty_darkness_audio:darkness/adaptive/growl_03"
       }
     ]
+  },
+  "darkness.boundary_roar": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/growl_03"
+      }
+    ]
   }
 }

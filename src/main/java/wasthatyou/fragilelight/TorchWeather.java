@@ -49,6 +49,20 @@ public final class TorchWeather {
         if(FragileBlocks.tracked(now))positions.put(pos.immutable(),new Exposure(FragileRules.stageMoisture(FragileBlocks.stage(now))));
         else positions.remove(pos);
     }
+    /** A roar extinguishes one real torch without breaking the block or dropping items. */
+    public static boolean canExtinguish(ServerLevel level,BlockPos pos){
+        if(!level.hasChunkAt(pos))return false;
+        int stage=FragileBlocks.stage(level.getBlockState(pos));
+        return stage>=0&&stage<3;
+    }
+    public static boolean extinguish(ServerLevel level,BlockPos pos){
+        if(!canExtinguish(level,pos))return false;
+        var old=level.getBlockState(pos);
+        if(!level.setBlock(pos,FragileBlocks.withStage(old,3),3))return false;
+        level.getChunkSource().getLightEngine().checkBlock(pos);
+        level.sendParticles(net.minecraft.core.particles.ParticleTypes.SMOKE,pos.getX()+0.5,pos.getY()+0.6,pos.getZ()+0.5,12,0.16,0.22,0.16,0.025);
+        return true;
+    }
     private static void tick(ServerLevel level){
         if(level.getGameTime()%20!=0)return;
         var chunks=worlds.get(level);if(chunks==null)return;
