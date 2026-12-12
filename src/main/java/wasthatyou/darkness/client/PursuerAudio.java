@@ -53,7 +53,7 @@ final class PursuerAudio {
             if(mob.targeting()||mob.transforming())continue;
             UUID id=mob.getUUID();seen.add(id);
             var old=steps.get(id);Vec3 pos=mob.position();
-            boolean running=mob.isSprinting()||mob.lightFleeing();
+            boolean running=mob.runningAnimation();
             double motion=old==null?0:pos.subtract(old.position()).horizontalDistance();
             if(old==null||motion<0.008||motion>1.5||!mob.onGround()){
                 steps.put(id,new Step(pos,0,running));continue;

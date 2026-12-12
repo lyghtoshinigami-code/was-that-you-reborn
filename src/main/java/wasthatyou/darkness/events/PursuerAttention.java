@@ -17,6 +17,7 @@ public final class PursuerAttention {
     public void confirmVisual(){
         memory=MEMORY;reaction=MIN_REACTION;age=0;
     }
+    public void resumePursuit(){memory=MEMORY;reaction=0;age=0;}
     public void tick(){
         if(memory>0)memory--;
         if(reaction>0){reaction--;age++;}

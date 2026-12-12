@@ -81,7 +81,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private BlockPos roarTorch;
     private UUID roarPlayer;
     private net.minecraft.world.InteractionHand roarHand;
-    private boolean leaveAfterFlee;
+    private boolean leaveAfterFlee,runIntent,routeLightBlocked;
+    private int routeFailures,stalledTicks;
+    private Vec3 lastBoundaryPosition;
     private Vec3 boundaryAnchor;
     private Vec3 previousLightPosition;
     private final java.util.Set<BlockPos> boundaryVisited=new java.util.HashSet<>();
@@ -100,6 +102,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     public float eyeIntensity(float partialTick){
         return acousticOnly()||repelling()||transforming()?0:entityData.get(EYE_LEVEL)/20f;
     }
+    public boolean runningAnimation(){return entityData.get(LOCOMOTION)==2;}
+    private void setRunIntent(boolean value){runIntent=value;setSprinting(false);}
     public boolean lightRoaring(){return entityData.get(LIGHT_BEHAVIOR)==3;}
     public boolean lightFleeing(){int mode=entityData.get(LIGHT_BEHAVIOR);return mode==1||mode==4;}
     private void lightMode(int mode){lightMode=mode;modeAge=0;entityData.set(LIGHT_BEHAVIOR,mode);}
@@ -118,7 +122,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(level().isClientSide||transforming()||repelling())return;
         entityData.set(MORPH_PLAYER,Optional.of(player.getUUID()));
         entityData.set(MORPH_AGE,0);
-        getNavigation().stop();setSprinting(false);
+        getNavigation().stop();setRunIntent(false);
         setNoAi(true);setInvulnerable(true);setNoGravity(true);setDeltaMovement(Vec3.ZERO);
     }
     public int targetAge(){return entityData.get(TARGET_AGE);}
@@ -139,7 +143,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(VISUAL_CONFIRMED,false);
         entityData.set(TARGET_AGE,-1);entityData.set(INVESTIGATING,false);
         entityData.set(LOCAL_REPEL_SOUND,localSound);entityData.set(REPEL_AGE,0);
-        getNavigation().stop();setSprinting(false);
+        getNavigation().stop();setRunIntent(false);
         setNoAi(true);setInvulnerable(true);setNoGravity(true);setDeltaMovement(Vec3.ZERO);
         attackPose=0;entityData.set(ATTACK_POSE,0);entityData.set(LOCOMOTION,0);
     }
@@ -168,7 +172,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(bounds==null){var pos=blockPosition();bounds=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),PursuerHuntRules.ROAM_RADIUS,PursuerHuntRules.ROAM_HEIGHT);}
     }
     private void lockBody(){
-        getNavigation().stop();setSprinting(false);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);
+        getNavigation().stop();setRunIntent(false);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);
         setDeltaMovement(0,getDeltaMovement().y,0);
     }
     private void updateHeadDirection(){
@@ -247,6 +251,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     // Vanilla steering and momentum can skip nodes. Enforce the same rule on actual movement.
     @Override public void move(MoverType type,Vec3 movement){
+        if(!level().isClientSide&&type==MoverType.SELF&&lightMode==2){super.move(type,new Vec3(0,movement.y,0));return;}
         if(!level().isClientSide&&type==MoverType.SELF&&bounds!=null&&!repelling()&&!transforming()
                 &&movement.horizontalDistanceSqr()>0.000001){
             Vec3 from=position();
@@ -273,7 +278,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return last<=safe||maxNodes!=Integer.MAX_VALUE;
     }
     private void patrol(){
-        setSprinting(false);
+        setRunIntent(false);
         var current=getNavigation().getPath();
         if(!getNavigation().isDone()){
             if(darkPath(current,2))return;
@@ -288,39 +293,65 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         patrolWait=20+random.nextInt(21);
     }
-    private void clearBoundary(){boundaryAge=boundaryWait=clearLightTicks=0;boundaryVisited.clear();boundaryAnchor=null;roarTorch=null;roarPlayer=null;roarHand=null;leaveAfterFlee=false;lightMode(0);}
+    private void clearBoundary(){boundaryAge=boundaryWait=clearLightTicks=0;boundaryVisited.clear();boundaryAnchor=null;lastBoundaryPosition=null;stalledTicks=0;roarTorch=null;roarPlayer=null;roarHand=null;leaveAfterFlee=false;lightMode(0);}
     private void abandon(){
         clearBoundary();heard=null;heardPlayer=focusedPlayer=null;
         entityData.set(VISUAL_CONFIRMED,false);entityData.set(INVESTIGATING,false);eyeGrace=0;entityData.set(EYE_LEVEL,0);
-        getNavigation().stop();setSprinting(false);ignoreUntil=tickCount+200;patrolWait=40;
+        getNavigation().stop();setRunIntent(false);ignoreUntil=tickCount+200;patrolWait=40;
         if(natural)discard();
     }
     private Path route(Vec3 target){
-        if(!inside(target)||bodyLight(target)>tolerance())return null;
+        if(!inside(target))return null;
+        if(bodyLight(target)>tolerance()){routeLightBlocked=true;return null;}
         var path=getNavigation().createPath(BlockPos.containing(target.x,target.y,target.z),0);
-        return darkPath(path)?path:null;
+        if(path==null||!path.canReach())return null;
+        if(!darkPath(path)){routeLightBlocked=true;return null;}
+        return path;
     }
     private void holdPosition(){
-        getNavigation().stop();setSprinting(false);setDeltaMovement(0,getDeltaMovement().y,0);
+        getNavigation().stop();setRunIntent(false);setSpeed(0);setDeltaMovement(0,getDeltaMovement().y,0);entityData.set(LOCOMOTION,0);
     }
-    /** One retreat destination, rather than repeatedly orbiting the player. */
-    private boolean chooseRetreat(Vec3 anchor){
-        Vec3 best=null;Path bestPath=null;double score=-Double.MAX_VALUE;
-        int current=bodyLight(position());
-        for(int i=0;i<16;i++){
-            var point=DefaultRandomPos.getPos(this,8,3);
-            if(point==null||!inside(point)||bodyLight(point)>tolerance())continue;
-            if(point.distanceTo(anchor)<position().distanceTo(anchor)+1.5)continue;
-            var q=BlockPos.containing(point);
-            if(boundaryVisited.contains(q))continue;
-            var path=route(point);if(path==null)continue;
-            double value=point.distanceTo(anchor)-position().distanceTo(anchor)+(current-bodyLight(point))*0.8;
-            if(value>score){score=value;best=point;bestPath=path;}
+    /** Choose a single reachable point on the dark side of the boundary.
+     * Deterministic candidate ordering, no new destination every tick. */
+    private boolean chooseBoundaryPoint(Vec3 anchor,boolean depart){
+        Vec3 origin=position();
+        int safe=tolerance(),current=bodyLight(origin);
+        boolean retreat=depart||current>safe;
+        record Candidate(Vec3 point,double score){}
+        var candidates=new java.util.ArrayList<Candidate>();
+        var center=blockPosition();
+        for(int radius=1;radius<=8;radius++)for(int i=0;i<8;i++){
+            double angle=i*Math.PI/4;
+            for(int dy:new int[]{0,-1,1}){
+                BlockPos q=center.offset((int)Math.round(Math.cos(angle)*radius),dy,(int)Math.round(Math.sin(angle)*radius));
+                if(!level().hasChunkAt(q)||!level().getBlockState(q.below()).isSolidRender(level(),q.below()))continue;
+                Vec3 point=Vec3.atBottomCenterOf(q);
+                if(!inside(point)||point.distanceTo(origin)<0.75||bodyLight(point)>safe)continue;
+                double delta=point.distanceTo(anchor)-origin.distanceTo(anchor);
+                if(retreat&&delta<0.5)continue;
+                if(!retreat&&delta>=-0.4)continue;
+                double score=depart?delta-origin.distanceTo(point)*0.1:
+                    retreat?-origin.distanceTo(point)-Math.abs(safe-bodyLight(point))*0.4:
+                    -point.distanceTo(anchor)-origin.distanceTo(point)*0.15;
+                candidates.add(new Candidate(point,score));
+            }
         }
-        if(bestPath==null)return false;
-        boundaryVisited.add(BlockPos.containing(best));
-        setSprinting(true);
-        return getNavigation().moveTo(bestPath,PursuerHuntRules.RUN_SPEED);
+        candidates.sort(java.util.Comparator.comparingDouble(Candidate::score).reversed());
+        int tried=0;
+        for(var candidate:candidates){
+            if(++tried>16)break;
+            var path=route(candidate.point());
+            if(path!=null&&getNavigation().moveTo(path,PursuerHuntRules.RUN_SPEED)){
+                setRunIntent(true);return true;
+            }
+        }
+        return false;
+    }
+    private void faceBoundary(Vec3 point){
+        Vec3 delta=point.subtract(position());
+        if(delta.horizontalDistanceSqr()<0.0001)return;
+        float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        setYRot(yaw);setYBodyRot(yaw);setYHeadRot(yaw);
     }
     private net.minecraft.world.InteractionHand findHeldTorch(ServerPlayer player){
         if(player==null||!visiblePlayer(player)||distanceToSqr(player)>PursuerHuntRules.ROAR_RANGE*PursuerHuntRules.ROAR_RANGE)return null;
@@ -360,82 +391,80 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return best;
     }
     private void boundary(Vec3 anchor){
-        if(lightMode==0){
-            boundaryAnchor=anchor;
-            holdPosition();entityData.set(TARGET_AGE,-1);
-            attackPose=0;entityData.set(ATTACK_POSE,0);
-            entityData.set(INVESTIGATING,false);
-            leaveAfterFlee=random.nextInt(4)==0;
-            lightMode(1);
-            System.out.println("[WTY PURSUER] LIGHT BOUNDARY retreat");
-        }
-        modeAge++;boundaryAge++;
         var target=resolve(focusedPlayer);
         if(!visiblePlayer(target))target=resolve(heardPlayer);
         boolean sees=visiblePlayer(target);
-        if(sees){boundaryAnchor=target.position();heard=boundaryAnchor;focusedPlayer=target.getUUID();}
-        updateEyes(sees);
-        Vec3 refuge=boundaryAnchor==null?anchor:boundaryAnchor;
-        boolean protectedTarget=sees?playerLight(target)>tolerance():lightAt(refuge)>tolerance();
-        if(!protectedTarget&&bodyLight(position())<=tolerance()&&lightMode!=3&&lightMode!=4)clearLightTicks++;
-        else clearLightTicks=0;
-        if(clearLightTicks>=10&&sees){holdPosition();clearBoundary();attention.hear(PursuerAttention.MIN_REACTION);repath=0;return;}
-        if(lightMode==1||lightMode==4){
-            setSprinting(true);
-            if(lightBlockedMovement)holdPosition();
-            if(!getNavigation().isDone()&&darkPath(getNavigation().getPath(),2))return;
-            if(modeAge==1||modeAge%20==0){
-                if(bodyLight(position())>tolerance()||modeAge==1){
-                    if(chooseRetreat(refuge))return;
-                    if(bodyLight(position())>tolerance()&&modeAge<80)return;
-                }
+        if(sees){anchor=target.position();heard=anchor;focusedPlayer=target.getUUID();}
+        else if(boundaryAnchor!=null)anchor=boundaryAnchor;
+        boundaryAnchor=anchor;
+        entityData.set(VISUAL_CONFIRMED,sees);updateEyes(sees);
+        if(lightMode==0){
+            holdPosition();entityData.set(TARGET_AGE,-1);
+            attackPose=0;entityData.set(ATTACK_POSE,0);entityData.set(INVESTIGATING,false);
+            leaveAfterFlee=random.nextInt(4)==0;
+            lightMode(leaveAfterFlee?4:1);
+            lastBoundaryPosition=position();stalledTicks=0;
+            // Exactly one destination per retreat or departure.
+            if(!chooseBoundaryPoint(anchor,leaveAfterFlee)){
                 holdPosition();
-                if(lightMode==4||leaveAfterFlee){abandon();return;}
-                lightMode(2);
+                if(leaveAfterFlee||bodyLight(position())>tolerance()){abandon();return;}
+                lightMode(2);faceBoundary(anchor);
             }
             return;
         }
-        holdPosition();
-        if(sees)getLookControl().setLookAt(target,30,30);
-        else getLookControl().setLookAt(refuge.x,refuge.y+1,refuge.z,25,25);
-        if(lightMode==3){
-            if(modeAge==30&&roarPlayer!=null)affectHeldTorch();
-            else if(modeAge==30&&roarTorch!=null){
-                var level=(ServerLevel)level();
-                if(level.hasChunkAt(roarTorch)&&level.clip(new net.minecraft.world.level.ClipContext(getEyePosition(),Vec3.atCenterOf(roarTorch),
-                        net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()
-                        ==net.minecraft.world.phys.HitResult.Type.MISS)
-                    wasthatyou.fragilelight.TorchWeather.extinguish(level,roarTorch);
-            }
-            if(modeAge>=61){roarTorch=null;roarPlayer=null;roarHand=null;lightMode(2);boundaryAge=Math.max(boundaryAge,PursuerAdaptation.boundaryTicks()-60);}
+        modeAge++;boundaryAge++;
+        if(lightMode==1||lightMode==4){
+            if(lastBoundaryPosition!=null&&position().distanceToSqr(lastBoundaryPosition)<0.0004)stalledTicks++;
+            else stalledTicks=0;
+            lastBoundaryPosition=position();
+            if(getNavigation().isDone()||lightBlockedMovement||stalledTicks>=12||modeAge>=100||!darkPath(getNavigation().getPath(),2)){
+                holdPosition();
+                if(lightMode==4||bodyLight(position())>tolerance()){abandon();return;}
+                lightMode(2);faceBoundary(anchor);
+            }else setRunIntent(true);
             return;
         }
-        if(modeAge==60&&sees&&random.nextInt(3)==0){
-            roarHand=findHeldTorch(target);
-            if(roarHand!=null){
-                roarPlayer=target.getUUID();roarTorch=null;lightMode(3);return;
+        // Stationary and facing the target. Do not orbit, roar, or sample random paths.
+        holdPosition();faceBoundary(anchor);
+        if(bodyLight(position())>tolerance()){
+            // New light reaches the waiting spot: leave once instead of repeating a retreat loop.
+            lightMode(4);lastBoundaryPosition=position();stalledTicks=0;
+            if(!chooseBoundaryPoint(anchor,true))abandon();
+            return;
+        }
+        boolean protectedTarget=sees?playerLight(target)>tolerance():lightAt(anchor)>tolerance();
+        clearLightTicks=!protectedTarget&&sees?clearLightTicks+1:0;
+        if(clearLightTicks>=10&&modeAge%20==0){
+            routeLightBlocked=false;
+            var path=route(anchor);
+            if(path!=null){
+                clearBoundary();attention.resumePursuit();repath=PursuerHuntRules.REPATH_TICKS;
+                if(getNavigation().moveTo(path,PursuerHuntRules.RUN_SPEED))setRunIntent(true);
+                return;
             }
-            roarTorch=findRoarTorch(refuge);
-            if(roarTorch!=null){lightMode(3);return;}
         }
         if(boundaryAge>=PursuerAdaptation.boundaryTicks()){
-            lightMode(4);
-            if(!chooseRetreat(refuge))abandon();
+            lightMode(4);lastBoundaryPosition=position();stalledTicks=0;
+            if(!chooseBoundaryPoint(anchor,true))abandon();
         }
     }
     private boolean navigate(Vec3 destination,double speed){
-        if(--repath>0){
-            if(boundaryAge>0)return false;
-            if(!getNavigation().isDone()&&darkPath(getNavigation().getPath(),2))return true;
+        routeLightBlocked=false;
+        if(--repath>0&&!getNavigation().isDone()){
+            if(darkPath(getNavigation().getPath(),2))return true;
+            routeLightBlocked=true;holdPosition();return false;
         }
-        repath=boundaryAge>0?12:PursuerHuntRules.REPATH_TICKS;
+        repath=PursuerHuntRules.REPATH_TICKS;
         var path=route(destination);
-        if(path==null){
-            if(boundaryAge==0)getNavigation().stop();
-            return false;
-        }
-        if(!getNavigation().moveTo(path,speed))return false;
-        clearBoundary();return true;
+        if(path==null||!getNavigation().moveTo(path,speed)){holdPosition();return false;}
+        routeFailures=0;return true;
+    }
+    private void pursueOrWait(Vec3 destination){
+        if(navigate(destination,PursuerHuntRules.RUN_SPEED)){setRunIntent(true);return;}
+        if(routeLightBlocked){boundary(destination);return;}
+        // An ordinary wall or unreachable target is not a light boundary.
+        holdPosition();
+        if(++routeFailures>=40){routeFailures=0;abandon();}
     }
     private void checkAdaptation(int light){
         boolean moved=previousLightPosition!=null&&previousLightPosition.distanceToSqr(position())>0.0025;
@@ -458,15 +487,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(server&&!transforming()&&!repelling()){
             if(lightMode==2||lightMode==3)holdPosition();
             else if(targeting())lockBody();
-            else if(attackPose>0){getNavigation().stop();setSprinting(false);}
+            else if(attackPose>0){getNavigation().stop();setRunIntent(false);}
             else if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath(),2))getNavigation().stop();
         }
-        if(server)lightBlockedMovement=false;
+        if(server){lightBlockedMovement=false;setSprinting(false);}
         Vec3 before=position();
         super.tick();
         if(!server)return;
         double horizontalMotion=position().subtract(before).horizontalDistance();
-        entityData.set(LOCOMOTION,horizontalMotion>0.008&&!targeting()&&!repelling()&&!transforming()?(isSprinting()||lightMode==1||lightMode==4?2:1):0);
+        entityData.set(LOCOMOTION,horizontalMotion>0.008&&!targeting()&&!repelling()&&!transforming()?(runIntent?2:1):0);
         if(visualReactionCooldown>0)visualReactionCooldown--;
         if(!ManifestationController.owns(this)){discard();return;}
         if(transforming()){
@@ -487,11 +516,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         checkAdaptation(ownLight);
         if(lightMode!=0||ownLight>safe||lightBlockedMovement){boundary(boundaryAnchor!=null?boundaryAnchor:heard==null?position():heard);return;}
-        if(lightBlockedMovement){getNavigation().stop();setSprinting(false);repath=0;}
+        if(lightBlockedMovement){getNavigation().stop();setRunIntent(false);repath=0;}
         if(attackDelay>0)attackDelay--;
         if(attackPose>0){
             attackPose--;entityData.set(ATTACK_POSE,attackPose);
-            getNavigation().stop();setSprinting(false);entityData.set(LOCOMOTION,0);
+            getNavigation().stop();setRunIntent(false);entityData.set(LOCOMOTION,0);
             boolean stillVisible=visiblePlayer(resolve(focusedPlayer));
             entityData.set(VISUAL_CONFIRMED,stillVisible);updateEyes(stillVisible);
             return;
@@ -554,14 +583,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             double horizontal=target.position().subtract(position()).horizontalDistance();
             boolean inReach=PursuerHuntRules.attack(horizontal,target.getY()-getY(),true);
             if(inReach){
-                clearBoundary();getNavigation().stop();setSprinting(false);
+                clearBoundary();getNavigation().stop();setRunIntent(false);
                 if(attackDelay==0&&PursuerLightRules.canAttack(ownLight,targetLight,safe)){
                     target.hurt(damageSources().mobAttack(this),4.0f);
                     attackPose=16;entityData.set(ATTACK_POSE,attackPose);attackDelay=PursuerHuntRules.ATTACK_COOLDOWN;
                 }
             }else{
-                setSprinting(true);
-                if(!navigate(heard,PursuerHuntRules.RUN_SPEED))boundary(heard);
+                pursueOrWait(heard);
             }
             return;
         }
@@ -580,8 +608,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             }
         }
         if(distance>1.1){
-            setSprinting(true);
-            if(!navigate(heard,PursuerHuntRules.RUN_SPEED))boundary(heard);
-        }else{clearBoundary();getNavigation().stop();setSprinting(false);}
+            pursueOrWait(heard);
+        }else{clearBoundary();getNavigation().stop();setRunIntent(false);}
     }
 }
