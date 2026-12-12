@@ -132,10 +132,27 @@ public final class DarknessRuntime {
                 continue;
             }
             if(surfaceTicks.remove(p)!=null)retryAt.remove(p);
-            // Recover exposure normally; a refuge is not a physical repulsion.
+            // Only a verified new light placement in the final ten seconds activates LIGHT REPEL.
+            boolean ownPlacement=eligible&&!BlackoutEvents.suppresses(p)&&DarknessRules.lateExposure(previous.exposure())
+                    &&!previous.resolved()&&previous.band()!=DarknessDomain.SAFE
+                    &&LightPlacement.qualifies(p,balance.safeMin(),block,solar);
             var transition=DarknessDomain.step(previous,eligible,block,solar,
-                    (PursuerAdaptation.day(level)-1)*24000L,balance,RANDOM,false);
+                    (PursuerAdaptation.day(level)-1)*24000L,balance,RANDOM,ownPlacement);
             var next=transition.state();
+            if(transition.repel()){
+                DarknessMilestones.award(p,"not_yet");
+                boolean manifested=PursuerRepulsion.present(p,previous.exposure());
+                LightPlacement.clear(p);retryAt.remove(p);surfaceTicks.remove(p);
+                states.put(p,new State(DarknessDomain.State.initial(balance),active));
+                if(manifested){
+                    physicalLast.add(p);
+                    sendPhysical(p,active,Math.max(block,solar),next.tolerance());
+                }else if(ServerPlayNetworking.canSend(p,DarknessPayload.TYPE)){
+                    ServerPlayNetworking.send(p,new DarknessPayload(active,0,Math.max(block,solar),balance.band(Math.max(block,solar)),next.tolerance(),balance.safeMin(),false,false,false));
+                }
+                System.out.println("[WTY DARKNESS] LIGHT REPEL at "+previous.exposure()+" ticks; physical="+manifested);
+                continue;
+            }
             boolean waiting=false;
             if(transition.fatal()){
                 boolean spawned=false;

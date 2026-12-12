@@ -30,8 +30,9 @@ public final class PursuerRepulsion {
     }
     public static boolean present(ServerPlayer p,int previousExposure){
         var level=p.serverLevel();
-        if(!ManifestationController.free()||BlackoutEvents.eventActive()||PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p))return false;
-        ListeningEntity entity=spawnInFront(p);
+        if(BlackoutEvents.eventActive()||PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p))return false;
+        // A busy manifestation controller forbids a second body, but not the audio fallback.
+        ListeningEntity entity=ManifestationController.free()?spawnInFront(p):null;
         if(entity!=null)PursuerManifestations.track(p,entity);
         if(entity==null&&ServerPlayNetworking.canSend(p,LightRepelledPayload.TYPE))
             ServerPlayNetworking.send(p,new LightRepelledPayload(previousExposure,entity==null?null:entity.position().add(0,1.6,0)));

@@ -20,8 +20,8 @@ class DarknessRulesTest {
         assertFalse(DarknessRules.isDark(0,15,12500));
     }
     @Test void lateExposureBounds(){
-        assertFalse(DarknessRules.lateExposure(499));
-        assertTrue(DarknessRules.lateExposure(500));
+        assertFalse(DarknessRules.lateExposure(399));
+        assertTrue(DarknessRules.lateExposure(400));
         assertTrue(DarknessRules.lateExposure(599));
         assertFalse(DarknessRules.lateExposure(600));
     }

@@ -36,9 +36,10 @@ public final class LightPlacement {
         int threshold=DarknessRuntime.placementThreshold(p);
         if(threshold<=0||a.level()!=p.serverLevel())return;
         int emitted=a.level().getBlockState(a.source()).getLightEmission();
-        if(emitted<=a.oldEmission()||emitted<threshold)return;
-        physicalSources.put(p,a);
-        if(emitted-Math.min(a.source().distManhattan(a.feet()),a.source().distManhattan(a.eyes()))<threshold)return;
+        if(emitted<=a.oldEmission())return;
+        if(emitted>=threshold)physicalSources.put(p,a);
+        int caveThreshold=DarknessRuntime.safeLightThreshold();
+        if(emitted-Math.min(a.source().distManhattan(a.feet()),a.source().distManhattan(a.eyes()))<caveThreshold)return;
         pending.put(p,a);
     }
     static boolean qualifies(ServerPlayer p,int threshold,int block,int solar){
