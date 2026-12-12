@@ -30,6 +30,7 @@ public final class BlackoutEvents {
     public static void initialize(){
         EncounterEntities.initialize();
         PayloadTypeRegistry.playS2C().register(EncounterPayload.TYPE,EncounterPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(NoiseMeterPayload.TYPE,NoiseMeterPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(HearingConsentPayload.Request.TYPE,HearingConsentPayload.Request.CODEC);
         PayloadTypeRegistry.playS2C().register(HearingConsentPayload.State.TYPE,HearingConsentPayload.State.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(HearingConsentPayload.Request.TYPE,(packet,ctx)->ctx.server().execute(()->{
@@ -42,7 +43,7 @@ public final class BlackoutEvents {
             if(ServerPlayNetworking.canSend(p,HearingConsentPayload.State.TYPE))
                 ServerPlayNetworking.send(p,new HearingConsentPayload.State(broad?EncounterVoiceActivity.normalAllowed(p.getUUID()):EncounterVoiceActivity.allowed(p.getUUID())));
         }));
-        ServerLifecycleEvents.SERVER_STARTED.register(s->{active=null;sequence=0;nextEligible=s.overworld().getGameTime()+EncounterRules.INITIAL_DELAY;EncounterVoiceActivity.clear();});
+        ServerLifecycleEvents.SERVER_STARTED.register(s->{active=null;DeadSilenceNoise.clear();sequence=0;nextEligible=s.overworld().getGameTime()+EncounterRules.INITIAL_DELAY;EncounterVoiceActivity.clear();});
         ServerLifecycleEvents.SERVER_STOPPING.register(s->{end(s,false);EncounterVoiceActivity.clear();});
         ServerPlayConnectionEvents.DISCONNECT.register((handler,s)->{
             var p=handler.player;EncounterVoiceActivity.forget(p.getUUID());
@@ -78,6 +79,11 @@ public final class BlackoutEvents {
     public static boolean silence(ServerPlayer p){var e=active;return e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&inside(e,p);}
     public static boolean eventActive(){return active!=null;}
     public static boolean suppresses(ServerPlayer p){var e=active;return e!=null&&inside(e,p);}
+    public static void reportGameNoise(ServerPlayer p,int score){
+        var e=active;
+        if(e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&eligible(p)&&inside(e,p))
+            DeadSilenceNoise.game(p.getUUID(),score,e.level().getGameTime());
+    }
     public static void hear(ServerLevel level,Vec3 source,double radius,ServerPlayer player){
         // Physical game sounds also work on manually spawned Pursuers.
         // Ordinary game sounds and the existing DEAD SILENCE voice path share this dispatch.
@@ -153,6 +159,7 @@ public final class BlackoutEvents {
         var region=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),EncounterRules.RADIUS,EncounterRules.HALF_HEIGHT);
         ListeningEntity mob=kind==EncounterRules.DEAD_SILENCE?spawn(p,region):null;
         if(kind==EncounterRules.DEAD_SILENCE&&mob==null){System.out.println("[WTY ENCOUNTER] no collision-free spawn");return false;}
+        DeadSilenceNoise.clear();EncounterVoiceActivity.eligible(Set.of());
         active=new Encounter(kind,++sequence,l,p.getUUID(),region,l.getGameTime()+EncounterRules.DURATION,mob);
         BlackoutLighting.set(l.getLightEngine(),region);
         if(kind==EncounterRules.BLACKOUT)DarknessMilestones.award(p,"powerless");
@@ -169,7 +176,7 @@ public final class BlackoutEvents {
     }
     private static void end(MinecraftServer s,boolean completed){
         var e=active;if(e==null)return;
-        active=null;BlackoutLighting.set(e.level().getLightEngine(),null);
+        active=null;DeadSilenceNoise.clear();BlackoutLighting.set(e.level().getLightEngine(),null);
         if(e.entity()!=null&&(!completed||!e.entity().repelling()))e.entity().discard();
         EncounterVoiceActivity.eligible(Set.of());
         var payload=new EncounterPayload(0,e.id(),e.region(),0);
@@ -207,10 +214,29 @@ public final class BlackoutEvents {
             if(time>=e.end()){end(s,true);return;}
             if(e.entity()!=null&&!e.entity().isAlive()&&!e.entity().repelling()){end(s,false);return;}
             if(e.kind()==EncounterRules.DEAD_SILENCE){
-                var ids=new HashSet<UUID>();
-                for(ServerPlayer p:e.level().players())if(eligible(p)&&inside(e,p)&&EncounterVoiceActivity.allowed(p.getUUID()))ids.add(p.getUUID());
+                var ids=new HashSet<UUID>();var players=new HashSet<UUID>();
+                for(ServerPlayer p:e.level().players())if(eligible(p)&&inside(e,p)){
+                    players.add(p.getUUID());
+                    if(EncounterVoiceActivity.allowed(p.getUUID()))ids.add(p.getUUID());
+                }
                 EncounterVoiceActivity.eligible(ids);
-                if(time%5==0)for(ServerPlayer p:e.level().players())if(EncounterVoiceActivity.consume(p.getUUID()))hear(e.level(),p.position(),12,p);
+                DeadSilenceNoise.retain(players);
+                if(time%2==0)for(ServerPlayer p:e.level().players()){
+                    UUID id=p.getUUID();if(!players.contains(id))continue;
+                    boolean volume=EncounterVoiceActivity.volumeAllowed(id);
+                    var band=EncounterVoiceActivity.consumeVolume(id);
+                    if(volume){
+                        DeadSilenceNoise.voice(id,band,time);
+                        // Preserve the event's 12-block maximum. Silence does not generate evidence.
+                        if(band!=null&&band.range()>0)hear(e.level(),p.position(),Math.min(12,band.range()),p);
+                    }else{
+                        DeadSilenceNoise.forgetVoice(id);
+                        if(EncounterVoiceActivity.consume(id))hear(e.level(),p.position(),12,p);
+                    }
+                    if(ServerPlayNetworking.canSend(p,NoiseMeterPayload.TYPE))
+                        ServerPlayNetworking.send(p,new NoiseMeterPayload(e.id(),DeadSilenceNoise.game(id,time),
+                                volume?DeadSilenceNoise.voice(id,time):0,volume));
+                }
             }
             if(e.kind()!=EncounterRules.DEAD_SILENCE)EncounterVoiceActivity.eligible(Set.of());
             if(time%20==0)broadcast(s);

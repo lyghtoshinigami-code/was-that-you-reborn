@@ -16,7 +16,7 @@ import de.maxhenkel.voicechat.api.events.VoicechatServerStartedEvent;
 import de.maxhenkel.voicechat.api.events.VoicechatServerStoppedEvent;
 import de.maxhenkel.voicechat.api.opus.OpusDecoder;
 
-/** Session opt-in. DEAD SILENCE uses activity only. Ordinary hunts measure transient PCM energy. */
+/** Session opt-in. Legacy DEAD SILENCE consent uses activity only; explicit volume consent measures transient PCM energy. */
 public final class EncounterVoiceActivity implements VoicechatPlugin{
     private static final Set<UUID> allowed=new HashSet<>(),normalAllowed=new HashSet<>(),volumeAllowed=new HashSet<>(),
         eligible=new HashSet<>(),activity=new HashSet<>();
@@ -40,7 +40,7 @@ public final class EncounterVoiceActivity implements VoicechatPlugin{
     private static synchronized void stop(){clear();api=null;}
     private static synchronized void signal(UUID id,MicrophonePacketEvent event){
         if(!allowed.contains(id)||!eligible.contains(id))return;
-        if(!normalMode){activity.add(id);return;}
+        if(!normalMode&&!volumeAllowed.contains(id)){activity.add(id);return;}
         // Only the new explicit volume consent permits decoding.
         if(!volumeAllowed.contains(id)||api==null)return;
         short[] pcm=null;
@@ -76,14 +76,14 @@ public final class EncounterVoiceActivity implements VoicechatPlugin{
         }
         normalMode=normal;eligible.retainAll(ids);eligible.addAll(ids);
         activity.retainAll(ids);volumes.keySet().retainAll(ids);
-        for(UUID id:new HashSet<>(decoders.keySet()))if(!normal||!ids.contains(id))closeDecoder(id);
+        for(UUID id:new HashSet<>(decoders.keySet()))if(!ids.contains(id)||!volumeAllowed.contains(id))closeDecoder(id);
     }
     static synchronized void eligible(Set<UUID> ids){updateEligible(ids,false);}
     static synchronized void normalEligible(Set<UUID> ids){updateEligible(ids,true);}
     static synchronized boolean consume(UUID id){return !normalMode&&allowed.contains(id)&&eligible.contains(id)&&activity.remove(id);}
     static synchronized PursuerVoiceVolume.Band consumeVolume(UUID id){
         var band=volumes.remove(id);
-        return normalMode&&volumeAllowed.contains(id)&&eligible.contains(id)?band:null;
+        return volumeAllowed.contains(id)&&eligible.contains(id)?band:null;
     }
     static synchronized void forget(UUID id){
         allowed.remove(id);normalAllowed.remove(id);volumeAllowed.remove(id);eligible.remove(id);

@@ -2,7 +2,7 @@ package wasthatyou.darkness;
 
 /** Client presentation only. Never feed these values into exposure, recovery or repulsion. */
 public final class NightVisibility {
-    public static final double DEFAULT_OPEN=0.075, DEFAULT_CAVE=0.008, DEFAULT_BLACKOUT=0.012, DEFAULT_SILENCE=0.004;
+    public static final double DEFAULT_OPEN=0.075, DEFAULT_CAVE=0.008, DEFAULT_BLACKOUT=0.012, DEFAULT_SILENCE=0.045;
     private NightVisibility(){}
     public static double clamp(double value,double fallback){
         return Double.isFinite(value)?Math.max(0,Math.min(0.20,value)):fallback;

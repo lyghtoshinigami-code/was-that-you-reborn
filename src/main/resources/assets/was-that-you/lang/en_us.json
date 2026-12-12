@@ -50,5 +50,11 @@
   "item.was-that-you.icon_not_yet": "Let There Be Light",
   "item.was-that-you.icon_another_morning": "Another Morning",
   "item.was-that-you.icon_powerless": "Powerless",
-  "item.was-that-you.icon_not_a_sound": "Not a Sound"
+  "item.was-that-you.icon_not_a_sound": "Not a Sound",
+  "hud.was-that-you.noise.title": "NOISE",
+  "hud.was-that-you.noise.game": "Game",
+  "hud.was-that-you.noise.voice": "Voice Chat",
+  "hud.was-that-you.noise.voice_off": "Voice Chat: disabled",
+  "hud.was-that-you.silence.title": "DEAD SILENCE",
+  "hud.was-that-you.silence.warning": "Do not make a sound. It cannot see, but it hears."
 }

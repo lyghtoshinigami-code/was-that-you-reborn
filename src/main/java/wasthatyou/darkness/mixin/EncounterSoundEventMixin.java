@@ -21,7 +21,13 @@ abstract class EncounterSoundEventMixin {
         if(step||event.equals(GameEvent.BLOCK_PLACE)||event.equals(GameEvent.BLOCK_DESTROY)||
             event.equals(GameEvent.BLOCK_OPEN)||event.equals(GameEvent.BLOCK_CLOSE)||
             event.equals(GameEvent.CONTAINER_OPEN)||event.equals(GameEvent.CONTAINER_CLOSE)||
-            event.equals(GameEvent.EAT)||event.equals(GameEvent.DRINK)||event.equals(GameEvent.SWIM)||event.equals(GameEvent.HIT_GROUND))
+            event.equals(GameEvent.EAT)||event.equals(GameEvent.DRINK)||event.equals(GameEvent.SWIM)||event.equals(GameEvent.HIT_GROUND)){
+            int score=step?(p.isSprinting()?70:35):
+                event.equals(GameEvent.HIT_GROUND)?90:
+                event.equals(GameEvent.BLOCK_PLACE)||event.equals(GameEvent.BLOCK_DESTROY)?80:
+                event.equals(GameEvent.SWIM)?60:55;
+            BlackoutEvents.reportGameNoise(p,score);
             BlackoutEvents.hear((ServerLevel)(Object)this,pos,wasthatyou.darkness.events.PursuerHuntRules.hearingRange(step,p.isSprinting()),p);
+        }
     }
 }

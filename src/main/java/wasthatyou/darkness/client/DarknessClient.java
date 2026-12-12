@@ -97,13 +97,13 @@ public final class DarknessClient implements ClientModInitializer {
         try {
             Files.createDirectories(file.getParent());
             if (!Files.exists(file)) Files.writeString(file,
-                    "# Visual accessibility: full, reduced or off\nvisualMode=full\nterrorSounds=true\nterrorTremor=true\nnightOpen=0.075\nnightCave=0.008\nnightBlackout=0.012\nnightSilence=0.004\n");
+                    "# Visual accessibility: full, reduced or off\nvisualMode=full\nterrorSounds=true\nterrorTremor=true\nnightOpen=0.075\nnightCave=0.008\nnightBlackout=0.012\ndeadSilenceVisibility=0.045\n");
             var properties = new Properties();
             try (var reader = Files.newBufferedReader(file)) { properties.load(reader); }
             nightOpen=readVisual(properties,"nightOpen",0.075);
             nightCave=readVisual(properties,"nightCave",0.008);
             nightBlackout=readVisual(properties,"nightBlackout",0.012);
-            nightSilence=readVisual(properties,"nightSilence",0.004);
+            nightSilence=readVisual(properties,"deadSilenceVisibility",wasthatyou.darkness.NightVisibility.DEFAULT_SILENCE);
             String mode = properties.getProperty("visualMode", "full").strip();
             terrorSounds = Boolean.parseBoolean(properties.getProperty("terrorSounds","true"));
             terrorTremor = Boolean.parseBoolean(properties.getProperty("terrorTremor","true"));
