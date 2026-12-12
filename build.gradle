@@ -170,7 +170,9 @@ apply from: 'gradle/wty-darkness-audio.gradle'
  def pursuerV9AssetFiles = ['geo/entity/pursuer_v9.geo.json','animations/entity/pursuer_v9.animation.json','textures/entity/pursuer_v9.png','textures/entity/pursuer_v9_emissive.png','pursuer/v9_7_swipe.marker'].collect {
      layout.projectDirectory.file("src/main/resources/assets/was-that-you/"+it).asFile
  }
+ apply from: 'gradle/wty-pursuer-animation-update.gradle'
  tasks.register('verifyPursuerV9Assets') {
+     dependsOn('wtyUpdatePursuerAnimations')
      doLast {
          def missing = pursuerV9AssetFiles.findAll { !it.isFile() }
          if(!missing.isEmpty()) throw new GradleException("V9.7 Walk + Attack Swipe ausente: "+missing+". Execute scripts/install-pursuer-v9.ps1 antes de iniciar.")
