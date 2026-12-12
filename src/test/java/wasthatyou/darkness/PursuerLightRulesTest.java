@@ -25,6 +25,16 @@ class PursuerLightRulesTest{
    assertFalse(PursuerLightRules.canMove(9,10,7,12));
    assertFalse(PursuerLightRules.canAttack(8,0,7));
  }
+ @Test void dimMovingEdge(){
+   assertTrue(PursuerLightRules.edgeRank(1,7)<PursuerLightRules.edgeRank(3,7));
+   assertTrue(PursuerLightRules.edgeRank(7,7)<PursuerLightRules.edgeRank(0,7));
+   assertEquals(Integer.MAX_VALUE,PursuerLightRules.edgeRank(8,7));
+   assertFalse(PursuerLightRules.edgeInvaded(2,2,7));
+   assertFalse(PursuerLightRules.edgeInvaded(2,3,7));
+   assertTrue(PursuerLightRules.edgeInvaded(2,4,7));
+   assertTrue(PursuerLightRules.edgeInvaded(7,8,7));
+   assertFalse(PursuerLightRules.edgeInvaded(10,10,10));
+ }
  @Test void adaptationNeedsActualCrossing(){
    assertFalse(PursuerLightRules.adaptedTorchCrossing(7,9,9,true,true));
    assertFalse(PursuerLightRules.adaptedTorchCrossing(7,10,10,false,true));

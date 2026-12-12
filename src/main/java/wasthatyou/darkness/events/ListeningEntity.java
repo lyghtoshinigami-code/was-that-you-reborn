@@ -82,7 +82,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private UUID roarPlayer;
     private net.minecraft.world.InteractionHand roarHand;
     private boolean leaveAfterFlee,runIntent,routeLightBlocked;
-    private int routeFailures,stalledTicks;
+    private int routeFailures,stalledTicks,settledLight,edgeRetry;
     private Vec3 lastBoundaryPosition;
     private Vec3 boundaryAnchor;
     private Vec3 previousLightPosition;
@@ -293,7 +293,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         patrolWait=20+random.nextInt(21);
     }
-    private void clearBoundary(){boundaryAge=boundaryWait=clearLightTicks=0;boundaryVisited.clear();boundaryAnchor=null;lastBoundaryPosition=null;stalledTicks=0;roarTorch=null;roarPlayer=null;roarHand=null;leaveAfterFlee=false;lightMode(0);}
+    private void clearBoundary(){boundaryAge=boundaryWait=clearLightTicks=0;boundaryVisited.clear();boundaryAnchor=null;lastBoundaryPosition=null;stalledTicks=0;settledLight=-1;edgeRetry=0;roarTorch=null;roarPlayer=null;roarHand=null;leaveAfterFlee=false;lightMode(0);}
     private void abandon(){
         clearBoundary();heard=null;heardPlayer=focusedPlayer=null;
         entityData.set(VISUAL_CONFIRMED,false);entityData.set(INVESTIGATING,false);eyeGrace=0;entityData.set(EYE_LEVEL,0);
@@ -311,40 +311,55 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private void holdPosition(){
         getNavigation().stop();setRunIntent(false);setSpeed(0);setDeltaMovement(0,getDeltaMovement().y,0);entityData.set(LOCOMOTION,0);
     }
-    /** Choose a single reachable point on the dark side of the boundary.
-     * Deterministic candidate ordering, no new destination every tick. */
+    /** Prefer the lowest nonzero light on the reachable dark edge.
+     * Distance breaks ties, so a stationary source never causes aimless wandering. */
     private boolean chooseBoundaryPoint(Vec3 anchor,boolean depart){
         Vec3 origin=position();
         int safe=tolerance(),current=bodyLight(origin);
-        boolean retreat=depart||current>safe;
-        record Candidate(Vec3 point,double score){}
+        record Candidate(Vec3 point,int rank,double score){}
         var candidates=new java.util.ArrayList<Candidate>();
         var center=blockPosition();
-        for(int radius=1;radius<=8;radius++)for(int i=0;i<8;i++){
-            double angle=i*Math.PI/4;
+        var checked=new java.util.HashSet<BlockPos>();
+        for(int radius=1;radius<=8;radius++)for(int i=0;i<16;i++){
+            double angle=i*Math.PI/8;
             for(int dy:new int[]{0,-1,1}){
                 BlockPos q=center.offset((int)Math.round(Math.cos(angle)*radius),dy,(int)Math.round(Math.sin(angle)*radius));
-                if(!level().hasChunkAt(q)||!level().getBlockState(q.below()).isSolidRender(level(),q.below()))continue;
+                if(!checked.add(q)||!level().hasChunkAt(q)||!level().getBlockState(q.below()).isSolidRender(level(),q.below()))continue;
                 Vec3 point=Vec3.atBottomCenterOf(q);
-                if(!inside(point)||point.distanceTo(origin)<0.75||bodyLight(point)>safe)continue;
+                if(!inside(point)||point.distanceTo(origin)<0.75)continue;
+                int light=bodyLight(point);
+                if(light>safe)continue;
                 double delta=point.distanceTo(anchor)-origin.distanceTo(anchor);
-                if(retreat&&delta<0.5)continue;
-                if(!retreat&&delta>=-0.4)continue;
+                if(depart&&delta<0.5)continue;
+                if(!depart&&current>0&&light>=current&&current<=safe)continue;
+                if(!depart&&current==0&&light==0)continue;
+                int rank=depart?0:PursuerLightRules.edgeRank(light,safe);
                 double score=depart?delta-origin.distanceTo(point)*0.1:
-                    retreat?-origin.distanceTo(point)-Math.abs(safe-bodyLight(point))*0.4:
-                    -point.distanceTo(anchor)-origin.distanceTo(point)*0.15;
-                candidates.add(new Candidate(point,score));
+                    -origin.distanceTo(point)-point.distanceTo(anchor)*0.12;
+                candidates.add(new Candidate(point,rank,score));
             }
         }
-        candidates.sort(java.util.Comparator.comparingDouble(Candidate::score).reversed());
+        candidates.sort(java.util.Comparator.comparingInt(Candidate::rank)
+                .thenComparing(java.util.Comparator.comparingDouble(Candidate::score).reversed()));
         int tried=0;
         for(var candidate:candidates){
-            if(++tried>16)break;
+            if(++tried>24)break;
             var path=route(candidate.point());
             if(path!=null&&getNavigation().moveTo(path,PursuerHuntRules.RUN_SPEED)){
                 setRunIntent(true);return true;
             }
         }
+        return false;
+    }
+    private void settleAtEdge(Vec3 anchor){
+        holdPosition();lightMode(2);faceBoundary(anchor);
+        settledLight=bodyLight(position());edgeRetry=0;
+    }
+    private boolean relocateEdge(Vec3 anchor){
+        holdPosition();lightMode(1);
+        lastBoundaryPosition=position();stalledTicks=0;
+        if(chooseBoundaryPoint(anchor,false))return true;
+        settleAtEdge(anchor);edgeRetry=20;
         return false;
     }
     private void faceBoundary(Vec3 point){
@@ -401,15 +416,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(lightMode==0){
             holdPosition();entityData.set(TARGET_AGE,-1);
             attackPose=0;entityData.set(ATTACK_POSE,0);entityData.set(INVESTIGATING,false);
-            leaveAfterFlee=random.nextInt(4)==0;
-            lightMode(leaveAfterFlee?4:1);
-            lastBoundaryPosition=position();stalledTicks=0;
-            // Exactly one destination per retreat or departure.
-            if(!chooseBoundaryPoint(anchor,leaveAfterFlee)){
-                holdPosition();
-                if(leaveAfterFlee||bodyLight(position())>tolerance()){abandon();return;}
-                lightMode(2);faceBoundary(anchor);
-            }
+            // Enter the moving edge policy, not a random abandonment.
+            relocateEdge(anchor);
             return;
         }
         modeAge++;boundaryAge++;
@@ -419,17 +427,24 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             lastBoundaryPosition=position();
             if(getNavigation().isDone()||lightBlockedMovement||stalledTicks>=12||modeAge>=100||!darkPath(getNavigation().getPath(),2)){
                 holdPosition();
-                if(lightMode==4||bodyLight(position())>tolerance()){abandon();return;}
-                lightMode(2);faceBoundary(anchor);
+                if(lightMode==4){abandon();return;}
+                // Light may have moved while running. Settle, then reassess after a short cooldown.
+                settleAtEdge(anchor);
+                edgeRetry=10;
             }else setRunIntent(true);
             return;
         }
-        // Stationary and facing the target. Do not orbit, roar, or sample random paths.
         holdPosition();faceBoundary(anchor);
-        if(bodyLight(position())>tolerance()){
-            // New light reaches the waiting spot: leave once instead of repeating a retreat loop.
-            lightMode(4);lastBoundaryPosition=position();stalledTicks=0;
-            if(!chooseBoundaryPoint(anchor,true))abandon();
+        int localLight=bodyLight(position());
+        if(edgeRetry>0)edgeRetry--;
+        // React only to new illumination, never periodically orbit a stationary source.
+        if(settledLight<0)settledLight=localLight;
+        if(localLight<settledLight)settledLight=localLight;
+        if(edgeRetry==0&&PursuerLightRules.edgeInvaded(settledLight,localLight,tolerance())){
+            if(!relocateEdge(anchor)&&localLight>tolerance()){
+                // No valid retreat yet: remain still and retry at bounded intervals.
+                settledLight=localLight;edgeRetry=20;
+            }
             return;
         }
         boolean protectedTarget=sees?playerLight(target)>tolerance():lightAt(anchor)>tolerance();
@@ -443,7 +458,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 return;
             }
         }
-        if(boundaryAge>=PursuerAdaptation.boundaryTicks()){
+        if(!sees&&boundaryAge>=PursuerAdaptation.boundaryTicks()){
             lightMode(4);lastBoundaryPosition=position();stalledTicks=0;
             if(!chooseBoundaryPoint(anchor,true))abandon();
         }

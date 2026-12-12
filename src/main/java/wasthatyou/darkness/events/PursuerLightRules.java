@@ -14,6 +14,14 @@ public final class PursuerLightRules {
         return to<=tolerance||from>tolerance&&to<=from;
     }
     public static boolean canAttack(int bodyLight,int playerLight,int tolerance){return bodyLight<=tolerance&&playerLight<=tolerance;}
+    // Keep a dim visible edge, not the deepest black; zero is only a fallback.
+    public static int edgeRank(int light,int tolerance){
+        if(light<0||light>tolerance)return Integer.MAX_VALUE;
+        return light==0?tolerance+1:light;
+    }
+    public static boolean edgeInvaded(int settledLight,int currentLight,int tolerance){
+        return currentLight>tolerance||currentLight>=settledLight+2;
+    }
     public static boolean directlyRepelled(int bodyLight,int threshold){return bodyLight>=threshold;}
     public static boolean adaptedTorchCrossing(int previous,int current,int tolerance,boolean moved,boolean torchLight){
         return tolerance>=10&&moved&&previous<=7&&current>7&&current<=10&&torchLight;
