@@ -11,6 +11,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
@@ -184,7 +185,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(acousticOnly()||!eligibleTarget(p))return false;
         return PursuerPerception.confirmVisual(false,true,distanceToSqr(p)<=PursuerHuntRules.SIGHT_RANGE*PursuerHuntRules.SIGHT_RANGE,hasLineOfSight(p));
     }
+    private final java.util.Map<BlockPos,Integer> lightSamples=new java.util.HashMap<>();
+    private long lightSampleTick=Long.MIN_VALUE;
+    private boolean lightBlockedMovement;
     private int lightAt(BlockPos pos){
+        long now=level().getGameTime();
+        if(now!=lightSampleTick){lightSamples.clear();lightSampleTick=now;}
+        return lightSamples.computeIfAbsent(pos.immutable(),this::sampleLight);
+    }
+    private int sampleLight(BlockPos pos){
         if(!level().hasChunkAt(pos))return DarknessRuntime.safeLightThreshold();
         int block=wasthatyou.darkness.FunctionalDynamicLight.blockLight((ServerLevel)level(),pos);
         return DarknessRules.effectiveLight(block,level().getBrightness(LightLayer.SKY,pos),level().getDayTime());
@@ -192,23 +201,54 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private int lightAt(Vec3 pos){
         return Math.max(lightAt(BlockPos.containing(pos.x,pos.y,pos.z)),lightAt(BlockPos.containing(pos.x,pos.y+1,pos.z)));
     }
+    /** Sample the actual width of the creature, not only the path node's center. */
+    private int bodyLight(Vec3 pos){
+        double r=Math.max(0.15,getBbWidth()*0.5-0.04);
+        int value=lightAt(pos);
+        for(double x:new double[]{-r,r})for(double z:new double[]{-r,r})
+            value=Math.max(value,lightAt(pos.add(x,0,z)));
+        return value;
+    }
+    private int playerLight(ServerPlayer p){
+        return Math.max(lightAt(p.blockPosition()),lightAt(BlockPos.containing(p.getEyePosition())));
+    }
+    private boolean permittedSegment(Vec3 from,Vec3 to,int safe,int last){
+        int steps=Math.max(1,(int)Math.ceil(from.distanceTo(to)/0.4));
+        for(int i=1;i<=steps;i++){
+            Vec3 sample=from.lerp(to,i/(double)steps);
+            if(!inside(sample))return false;
+            int next=bodyLight(sample);
+            if(!PursuerLightRules.canMove(last,next,safe,PursuerAdaptation.repelThreshold()))return false;
+            last=next;
+        }
+        return true;
+    }
+    // Vanilla steering and momentum can skip nodes. Enforce the same rule on actual movement.
+    @Override public void move(MoverType type,Vec3 movement){
+        if(!level().isClientSide&&type==MoverType.SELF&&bounds!=null&&!repelling()&&!transforming()
+                &&movement.horizontalDistanceSqr()>0.000001){
+            Vec3 from=position();
+            if(!permittedSegment(from,from.add(movement),tolerance(),bodyLight(from))){
+                lightBlockedMovement=true;
+                setDeltaMovement(0,getDeltaMovement().y,0);
+                super.move(type,new Vec3(0,movement.y,0));
+                return;
+            }
+        }
+        super.move(type,movement);
+    }
     private boolean darkPath(Path path){return darkPath(path,Integer.MAX_VALUE);}
     private boolean darkPath(Path path,int maxNodes){
         if(path==null||!path.canReach())return false;
-        int safe=tolerance(), last=lightAt(position());
-        // A newly illuminated body may retreat downhill in light; it cannot advance deeper.
-        boolean escaping=last>safe;
+        int safe=tolerance(),last=bodyLight(position());
+        Vec3 from=position();
         for(int i=path.getNextNodeIndex();i<path.getNodeCount()&&i-path.getNextNodeIndex()<maxNodes;i++){
-            var n=path.getNode(i);
-            Vec3 point=new Vec3(n.x+0.5,n.y,n.z+0.5);
-            if(!inside(point))return false;
-            int light=lightAt(point);
-            if(light>safe){
-                if(!escaping||light>last||light>=PursuerAdaptation.repelThreshold())return false;
-            }else escaping=false;
-            last=light;
+            Vec3 point=path.getEntityPosAtNode(this,i);
+            if(!permittedSegment(from,point,safe,last))return false;
+            last=bodyLight(point);
+            from=point;
         }
-        return !escaping||maxNodes!=Integer.MAX_VALUE;
+        return last<=safe||maxNodes!=Integer.MAX_VALUE;
     }
     private void patrol(){
         setSprinting(false);
@@ -220,7 +260,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(patrolWait>0){patrolWait--;return;}
         for(int i=0;i<8;i++){
             Vec3 destination=DefaultRandomPos.getPos(this,6,2);
-            if(destination==null||!inside(destination)||PursuerHuntRules.avoidPatrol(lightAt(destination),tolerance()))continue;
+            if(destination==null||!inside(destination)||PursuerHuntRules.avoidPatrol(bodyLight(destination),tolerance()))continue;
             var path=getNavigation().createPath(BlockPos.containing(destination.x,destination.y,destination.z),0);
             if(darkPath(path)&&getNavigation().moveTo(path,PursuerHuntRules.PATROL_SPEED)){patrolWait=20+random.nextInt(51);return;}
         }
@@ -234,22 +274,23 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(natural)discard();
     }
     private Path route(Vec3 target){
-        if(!inside(target)||lightAt(target)>tolerance())return null;
+        if(!inside(target)||bodyLight(target)>tolerance())return null;
         var path=getNavigation().createPath(BlockPos.containing(target.x,target.y,target.z),0);
         return darkPath(path)?path:null;
     }
     /** Sample local paths, never enumerate entrances or use a hidden player's coordinates. */
     private void boundary(Vec3 anchor){
         setSprinting(false);entityData.set(INVESTIGATING,true);
+        if(boundaryAge==0||lightBlockedMovement){getNavigation().stop();setDeltaMovement(0,getDeltaMovement().y,0);boundaryWait=0;}
         if(++boundaryAge>=PursuerAdaptation.boundaryTicks()){abandon();return;}
         if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath(),2))getNavigation().stop();
         if(boundaryWait>0){boundaryWait--;return;}
         if(!getNavigation().isDone())return;
         Vec3 best=null;Path bestPath=null;double score=-Double.MAX_VALUE;
-        boolean retreat=lightAt(position())>tolerance()||boundaryAge%100>=75;
+        boolean retreat=bodyLight(position())>tolerance()||boundaryAge%100>=75;
         for(int i=0;i<12;i++){
             var point=DefaultRandomPos.getPos(this,4,2);
-            if(point==null||!inside(point)||lightAt(point)>tolerance())continue;
+            if(point==null||!inside(point)||bodyLight(point)>tolerance())continue;
             var q=BlockPos.containing(point.x,point.y,point.z);
             if(boundaryVisited.contains(q))continue;
             var path=route(point);if(path==null)continue;
@@ -297,6 +338,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             else if(attackPose>0){getNavigation().stop();setSprinting(false);}
             else if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath(),2))getNavigation().stop();
         }
+        if(server)lightBlockedMovement=false;
         Vec3 before=position();
         super.tick();
         if(!server)return;
@@ -314,13 +356,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         ensureBounds();
         if(!inside(position())){discard();return;}
         int safe=tolerance();
-        int ownLight=lightAt(position());
+        int ownLight=bodyLight(position());
         repelLightTicks=PursuerLightRules.directlyRepelled(ownLight,PursuerAdaptation.repelThreshold())?repelLightTicks+1:0;
         if(repelLightTicks>=3){
             wasthatyou.darkness.LightPlacement.awardPhysicalRepel((ServerLevel)level(),blockPosition(),BlockPos.containing(getX(),getY()+1,getZ()),PursuerAdaptation.repelThreshold());
             beginRepulsion(null,true);return;
         }
         checkAdaptation(ownLight);
+        if(lightBlockedMovement){getNavigation().stop();setSprinting(false);repath=0;}
         if(attackDelay>0)attackDelay--;
         if(attackPose>0){
             attackPose--;entityData.set(ATTACK_POSE,attackPose);
@@ -361,9 +404,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             lockBody();entityData.set(TARGET_AGE,attention.targetAge());updateHeadDirection();return;
         }
         if(wasTargeting){entityData.set(TARGET_AGE,-1);setNoAi(false);repath=0;}
-        if(ownLight>safe){boundary(heard==null?position():heard);return;}
+        if(ownLight>safe||lightBlockedMovement){boundary(heard==null?position():heard);return;}
         if(boundaryAge>0&&heard!=null&&attention.phase()==PursuerAttention.Phase.PATROL){
-            if(lightAt(heard)>safe){boundary(heard);return;}
+            if(bodyLight(heard)>safe){boundary(heard);return;}
             clearBoundary();
         }
         if(heard==null||attention.phase()==PursuerAttention.Phase.PATROL){
@@ -381,14 +424,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             focusedPlayer=target.getUUID();heard=target.position();
             attention.hear(PursuerAttention.MIN_REACTION);
             double distance=distanceTo(target);
-            int targetLight=Math.max(lightAt(target.position()),lightAt(target.getEyePosition()));
+            int targetLight=playerLight(target);
             getLookControl().setLookAt(target,30,30);
             if(targetLight>safe){boundary(heard);return;}
             double horizontal=target.position().subtract(position()).horizontalDistance();
             boolean inReach=PursuerHuntRules.attack(horizontal,target.getY()-getY(),true);
             if(inReach){
                 clearBoundary();getNavigation().stop();setSprinting(false);
-                if(attackDelay==0&&targetLight<=safe){
+                if(attackDelay==0&&PursuerLightRules.canAttack(ownLight,targetLight,safe)){
                     target.hurt(damageSources().mobAttack(this),4.0f);
                     attackPose=16;entityData.set(ATTACK_POSE,attackPose);attackDelay=PursuerHuntRules.ATTACK_COOLDOWN;
                 }
@@ -401,13 +444,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         // Lost visual contact: investigate the last actual sample, not the live position through a wall.
         double distance=position().distanceTo(heard);
         getLookControl().setLookAt(heard.x,heard.y,heard.z,25,25);
-        if(lightAt(heard)>safe){boundary(heard);return;}
+        if(bodyLight(heard)>safe){boundary(heard);return;}
         // In acoustic mode a contact at the remembered sound location is physical, not visual.
         // It must not refresh the location or enable live-player navigation.
         if(acousticOnly()&&distance<=1.1&&attackDelay==0){
             ServerPlayer source=resolve(heardPlayer);
             if(eligibleTarget(source)&&getBoundingBox().inflate(0.15).intersects(source.getBoundingBox())
-                    &&lightAt(source.position())<=safe){
+                    &&PursuerLightRules.canAttack(ownLight,playerLight(source),safe)){
                 source.hurt(damageSources().mobAttack(this),4.0f);
                 attackPose=16;entityData.set(ATTACK_POSE,attackPose);attackDelay=PursuerHuntRules.ATTACK_COOLDOWN;
             }

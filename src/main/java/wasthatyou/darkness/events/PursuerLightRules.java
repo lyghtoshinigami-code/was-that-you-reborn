@@ -8,6 +8,12 @@ public final class PursuerLightRules {
         return day<=1?7:day==2?8:day<=4?9:10;
     }
     public static boolean passable(int light,int tolerance){return light<=tolerance;}
+    /** Never cross from allowed light into forbidden light; exposure permits only retreat. */
+    public static boolean canMove(int from,int to,int tolerance,int repel){
+        if(to>=repel)return false;
+        return to<=tolerance||from>tolerance&&to<=from;
+    }
+    public static boolean canAttack(int bodyLight,int playerLight,int tolerance){return bodyLight<=tolerance&&playerLight<=tolerance;}
     public static boolean directlyRepelled(int bodyLight,int threshold){return bodyLight>=threshold;}
     public static boolean adaptedTorchCrossing(int previous,int current,int tolerance,boolean moved,boolean torchLight){
         return tolerance>=10&&moved&&previous<=7&&current>7&&current<=10&&torchLight;
