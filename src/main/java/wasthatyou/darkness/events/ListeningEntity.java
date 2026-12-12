@@ -39,6 +39,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final RawAnimation TARGET=RawAnimation.begin().thenPlayAndHold("animation.pursuer.target_acquired");
     private static final RawAnimation REPEL=RawAnimation.begin().thenPlayAndHold("animation.pursuer.light_repel");
     private static final RawAnimation MORPH=RawAnimation.begin().thenPlayAndHold("animation.pursuer.transform");
+    private static final RawAnimation V9_SWIPE=RawAnimation.begin().thenPlayAndHold("animation.pursuer.attack_swipe");
+    // 1.6 s authored clip, impact during the forward swipe at 0.65 s.
+    private static final int V9_SWIPE_TICKS=32,V9_SWIPE_IMPACT_TICK=13;
     private static final RawAnimation V9_STALK=RawAnimation.begin().thenLoop("animation.pursuer.true_darkness_stalk");
     private static final RawAnimation V9_REPEL_DARK=RawAnimation.begin().thenPlayAndHold("animation.pursuer.light_repel_true_darkness");
     private static final RawAnimation V9_STAND_UP=RawAnimation.begin().thenPlayAndHold("animation.pursuer.stand_up");
@@ -49,7 +52,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return geoCache;}
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers){
         controllers.add(new AnimationController<ListeningEntity>(this,"presence",3,state->{
-            state.getController().transitionLength(repelling()?0:3);
+            state.getController().transitionLength(repelling()||v9Preview()&&attackPoseTicks()>0?0:3);
             if(comparisonPreview())return state.setAndContinue(IDLE);
             if(transforming())return state.setAndContinue(v9Preview()?V9_MORPH:MORPH);
             if(repelling())return state.setAndContinue(v9DarkRepel()?V9_REPEL_DARK:REPEL);
@@ -57,7 +60,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(lightFleeing()&&entityData.get(LOCOMOTION)>0)return state.setAndContinue(RUN);
             if(entityData.get(LIGHT_BEHAVIOR)>0)return state.setAndContinue(IDLE);
             if(v9Preview()&&uprightStage()>0)return state.setAndContinue(uprightStage()==1?V9_STAND_UP:uprightStage()==2?V9_STAND_IDLE:V9_STAND_DOWN);
-            if(entityData.get(ATTACK_POSE)>0)return state.setAndContinue(v9Preview()?IDLE:ATTACK);
+            if(entityData.get(ATTACK_POSE)>0)return state.setAndContinue(v9Preview()?V9_SWIPE:ATTACK);
             if(targeting())return state.setAndContinue(v9Preview()?IDLE:visualConfirmed()?TARGET:LISTEN);
             int locomotion=entityData.get(LOCOMOTION);
             if(locomotion>0)return state.setAndContinue(locomotion==2?RUN:stalking()?V9_STALK:WALK);
@@ -413,7 +416,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         pendingAttack=v9Preview()?target.getUUID():null;
         if(!v9Preview())target.hurt(damageSources().mobAttack(this),4.0f);
         faceBoundary(target.position());
-        attackPose=16;entityData.set(ATTACK_POSE,attackPose);attackDelay=PursuerHuntRules.ATTACK_COOLDOWN;
+        attackPose=v9Preview()?V9_SWIPE_TICKS:16;entityData.set(ATTACK_POSE,attackPose);
+        attackDelay=v9Preview()?Math.max(V9_SWIPE_TICKS+4,PursuerHuntRules.ATTACK_COOLDOWN):PursuerHuntRules.ATTACK_COOLDOWN;
     }
     private void resolveStrike(){
         var target=resolveLiving(pendingAttack);pendingAttack=null;
@@ -895,7 +899,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(attackPose>0){
             attackPose--;entityData.set(ATTACK_POSE,attackPose);
             holdPosition();
-            if(v9Preview()&&attackPose==10&&pendingAttack!=null)resolveStrike();
+            if(v9Preview()&&attackPose==V9_SWIPE_TICKS-V9_SWIPE_IMPACT_TICK&&pendingAttack!=null)resolveStrike();
             var seen=senseTarget();
             boolean stillVisible=seen!=null;
             if(stillVisible)rememberSight(seen);

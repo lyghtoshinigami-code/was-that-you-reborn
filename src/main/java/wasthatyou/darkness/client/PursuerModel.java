@@ -25,7 +25,7 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
     @Override public void setCustomAnimations(ListeningEntity entity,long instanceId,AnimationState<ListeningEntity> state){
         super.setCustomAnimations(entity,instanceId,state);
         if(entity.v9Preview()&&!entity.repelling()&&!entity.transforming()&&!entity.comparisonPreview()){
-            if(entity.attackPoseTicks()>0){applyV9Strike(entity,state.getPartialTick());return;}
+            if(entity.attackPoseTicks()>0)return; // Authored attack_swipe owns the full rig.
             if(entity.targeting()){
                 var head=getAnimationProcessor().getBone("head");
                 if(head!=null){head.setRotZ(head.getRotZ()+0.18f);head.setRotX(head.getRotX()-0.12f);}
@@ -39,22 +39,5 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
             // GeckoLib's model yaw is opposite the world-space relative yaw.
             head.setRotY(PursuerHuntRules.modelYaw(Mth.wrapDegrees(entity.targetYaw()),t));
         }
-    }
-    // Rig-specific additive strike, no incompatible legacy animation tracks.
-    private void applyV9Strike(ListeningEntity entity,float partial){
-        float age=16-entity.attackPoseTicks()+partial;
-        float pull=Mth.clamp(age/3f,0,1)*(1-Mth.clamp((age-3)/3f,0,1));
-        float strike=Mth.clamp((age-3)/3f,0,1)*(1-Mth.clamp((age-6)/10f,0,1));
-        rotate("body",-0.14f*pull+0.28f*strike,0,0);
-        rotate("chest",0.18f*strike,-0.22f*strike,0);
-        rotate("right_upper_arm",0.45f*pull-1.12f*strike,0.18f*pull,-0.28f*strike);
-        rotate("right_forearm",0.30f*pull-0.55f*strike,0,0.15f*strike);
-        rotate("left_upper_arm",-0.28f*strike,0,0.12f*strike);
-        rotate("head",-0.17f*strike,0,0);
-        rotate("jaw",0.36f*strike,0,0);
-    }
-    private void rotate(String name,float x,float y,float z){
-        var bone=getAnimationProcessor().getBone(name);
-        if(bone!=null){bone.setRotX(bone.getRotX()+x);bone.setRotY(bone.getRotY()+y);bone.setRotZ(bone.getRotZ()+z);}
     }
 }
