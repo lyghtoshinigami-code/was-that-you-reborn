@@ -51,6 +51,7 @@ public final class BlackoutEvents {
         ServerTickEvents.END_SERVER_TICK.register(BlackoutEvents::tick);
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("wtydark")
             .then(Commands.literal("spawn").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException())?1:0))
+            .then(Commands.literal("spawn_v9").requires(s->s.hasPermission(2)).executes(c->spawnV9Preview(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("transform").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true)?1:0))
             .then(Commands.literal("blackout").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.BLACKOUT,true)?1:0))
             .then(Commands.literal("dead_silence").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.DEAD_SILENCE,true)?1:0))
@@ -103,7 +104,19 @@ public final class BlackoutEvents {
         return null;
     }
     private static boolean spawnPreview(ServerPlayer p){return spawnPreview(p,false);}
-    private static boolean spawnPreview(ServerPlayer p,boolean morph){
+    private static boolean spawnV9Preview(ServerPlayer p){
+        if(!PursuerV9Assets.available()){
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("V9.3 ausente. Instale os quatro assets com scripts/install-pursuer-v9.ps1 e reinicie."));
+            return false;
+        }
+        if(!ManifestationController.free()||eventActive()){
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Use /wtydark stop antes de testar o outro modelo."));
+            return false;
+        }
+        return spawnPreview(p,false,true);
+    }
+    private static boolean spawnPreview(ServerPlayer p,boolean morph){return spawnPreview(p,morph,false);}
+    private static boolean spawnPreview(ServerPlayer p,boolean morph,boolean v9){
         if(!ManifestationController.free()||eventActive())return false;
         var level=p.serverLevel();
         var forward=p.getLookAngle();
@@ -119,6 +132,8 @@ public final class BlackoutEvents {
                     if(mob==null)return false;
                     mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,p.getYRot()+180,0);
                     if(level.noCollision(mob)&&!level.containsAnyLiquid(mob.getBoundingBox())){
+                        mob.v9Preview(v9);
+                        if(v9)mob.markTemporary();
                         if(morph)mob.beginTransformation(p);
                         if(level.addFreshEntity(mob)&&ManifestationController.owns(mob))return true;
                     }

@@ -50,7 +50,7 @@ final class PursuerDissolveTextures {
                     int rgba=source.getPixelRGBA(x,y);
                     result.setPixelRGBA(x,y,PursuerDissolveMask.remains(x,y,stage)?rgba:rgba&0x00ffffff);
                 }
-                var id=ResourceLocation.fromNamespaceAndPath("was-that-you","dynamic/pursuer_dissolve_"+stage);
+                var id=ResourceLocation.fromNamespaceAndPath("was-that-you","dynamic/"+(base.getPath().contains("pursuer_v9")?"pursuer_v9":"pursuer")+"_dissolve_"+stage);
                 var texture=new DynamicTexture(result);
                 transferred=true;
                 try{mc.getTextureManager().register(id,texture);}

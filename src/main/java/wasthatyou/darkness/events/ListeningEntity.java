@@ -45,17 +45,20 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             state.getController().transitionLength(repelling()?0:3);
             if(transforming())return state.setAndContinue(MORPH);
             if(repelling())return state.setAndContinue(REPEL);
-            if(lightRoaring())return state.setAndContinue(ROAR);
+            if(lightRoaring())return state.setAndContinue(v9Preview()?IDLE:ROAR);
             if(lightFleeing()&&entityData.get(LOCOMOTION)>0)return state.setAndContinue(RUN);
             if(entityData.get(LIGHT_BEHAVIOR)>0)return state.setAndContinue(IDLE);
-            if(entityData.get(ATTACK_POSE)>0)return state.setAndContinue(ATTACK);
-            if(targeting())return state.setAndContinue(visualConfirmed()?TARGET:LISTEN);
+            if(entityData.get(ATTACK_POSE)>0)return state.setAndContinue(v9Preview()?IDLE:ATTACK);
+            if(targeting())return state.setAndContinue(v9Preview()?IDLE:visualConfirmed()?TARGET:LISTEN);
             int locomotion=entityData.get(LOCOMOTION);
             if(locomotion>0)return state.setAndContinue(locomotion==2?RUN:WALK);
-            if(investigating())return state.setAndContinue(INVESTIGATE);
-            return state.setAndContinue(tickCount%164<68?LISTEN:IDLE);
+            if(investigating())return state.setAndContinue(v9Preview()?IDLE:INVESTIGATE);
+            return state.setAndContinue(v9Preview()?IDLE:tickCount%164<68?LISTEN:IDLE);
         }));
     }
+    private static final EntityDataAccessor<Boolean> V9_PREVIEW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
+    public boolean v9Preview(){return entityData.get(V9_PREVIEW);}
+    void v9Preview(boolean value){entityData.set(V9_PREVIEW,value);}
     private static final EntityDataAccessor<Boolean> INVESTIGATING=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> REPEL_AGE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> TARGET_AGE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
@@ -100,7 +103,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(V9_PREVIEW,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     void acousticOnly(boolean value){entityData.set(ACOUSTIC_ONLY,value);if(value){entityData.set(VISUAL_CONFIRMED,false);entityData.set(EYE_LEVEL,0);eyeGrace=0;focusedPlayer=null;}}
     public boolean visualConfirmed(){return entityData.get(VISUAL_CONFIRMED);}
