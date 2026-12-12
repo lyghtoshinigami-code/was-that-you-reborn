@@ -22,28 +22,48 @@ def acousticProfile = [
     simple_voice_chat_integration:'true',
     simple_voice_chat_hear_self:'true'
 ]
-def applyAcoustics = { File config, File marker, Map profile ->
-    config.parentFile.mkdirs()
-    def props = new Properties()
-    if (config.exists()) {
-        config.withInputStream { props.load(it) }
-        def backup = new File(config.parentFile, 'soundphysics.properties.wty-backup')
-        if (!backup.exists()) java.nio.file.Files.copy(config.toPath(), backup.toPath())
+// A typed task avoids retaining a build-script closure in the configuration cache.
+// The configuration file is deliberately not an output: later manual edits must be preserved.
+abstract class WtyApplyAcoustics extends DefaultTask {
+    @Internal abstract RegularFileProperty getConfigFile()
+    @Internal abstract RegularFileProperty getMarkerFile()
+    @Input abstract MapProperty<String,String> getProfile()
+    @Input abstract Property<Boolean> getEnabledProfile()
+    @Input abstract Property<Boolean> getForceApply()
+
+    @TaskAction void applyProfile() {
+        File config = configFile.get().asFile
+        File marker = markerFile.get().asFile
+        if (!forceApply.get() && (!enabledProfile.get() || (marker.isFile() && config.isFile()))) return
+        config.parentFile.mkdirs()
+        Properties props = new Properties()
+        if (config.exists()) {
+            config.withInputStream { props.load(it) }
+            File backup = new File(config.parentFile, 'soundphysics.properties.wty-backup')
+            if (!backup.exists()) java.nio.file.Files.copy(config.toPath(), backup.toPath())
+        }
+        profile.get().each { key, value -> props.setProperty(key, value) }
+        config.withOutputStream { props.store(it, 'WTY DREAD acoustic profile') }
+        marker.text = 'WTY DREAD v1\n'
+        logger.lifecycle('[WTY AUDIO] Dramatic reflections and local voice echo preset applied.')
     }
-    profile.each { key, value -> props.setProperty(key, value) }
-    config.withOutputStream { props.store(it, 'WTY DREAD acoustic profile') }
-    marker.text = 'WTY DREAD v1\n'
-    println '[WTY AUDIO] Dramatic reflections and local voice echo preset applied.'
 }
-tasks.register('wtyDreadAudio') {
+tasks.register('wtyDreadAudio', WtyApplyAcoustics) {
     group = 'wty'
     description = 'Explicitly reapply the dramatic Sound Physics profile.'
-    doLast { applyAcoustics(acousticConfig, acousticMarker, acousticProfile) }
+    configFile.fileValue(acousticConfig)
+    markerFile.fileValue(acousticMarker)
+    profile.set(acousticProfile)
+    enabledProfile.set(atmosphereEnabled)
+    forceApply.set(true)
 }
-def prepareAcoustics = tasks.register('wtyPrepareDreadAudio') {
+def prepareAcoustics = tasks.register('wtyPrepareDreadAudio', WtyApplyAcoustics) {
     group = 'wty'
     description = 'Initialize the Sound Physics profile once, preserving later manual settings.'
-    onlyIf { atmosphereEnabled && (!acousticMarker.exists() || !acousticConfig.exists()) }
-    doLast { applyAcoustics(acousticConfig, acousticMarker, acousticProfile) }
+    configFile.fileValue(acousticConfig)
+    markerFile.fileValue(acousticMarker)
+    profile.set(acousticProfile)
+    enabledProfile.set(atmosphereEnabled)
+    forceApply.set(false)
 }
 tasks.named('runClient') { dependsOn(prepareAcoustics) }
