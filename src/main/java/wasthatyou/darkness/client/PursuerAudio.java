@@ -29,6 +29,7 @@ final class PursuerAudio {
         if(mc.player==null||!DarknessClient.terrorSoundsEnabled()||!mob.repelling()||!mob.localRepelSound()||mob.distanceToSqr(mc.player)>32*32)return;
         if(!PursuerPresentation.recoilAudioDue(mob.repulsionAge(),rendering)||!recoilPlayed.add(mob.getUUID()))return;
         var id=ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","darkness.repel");
+        // One sound per manifestation. A delayed tracking packet must not silently lose it.
         emit(mc,mob,id,0.96f,1.0f);
         System.out.println("[WTY LIGHT REPEL] audio start age="+mob.repulsionAge()+" render="+rendering);
     }
@@ -60,7 +61,7 @@ final class PursuerAudio {
             }
             steps.put(id,new Step(pos,ticks,running));
         }
-        steps.keySet().retainAll(seen);recoilPlayed.retainAll(recoilSeen);
+        steps.keySet().retainAll(seen); // recoil IDs remain deduplicated until the world changes.
     }
     private static void play(Minecraft mc,ListeningEntity mob,boolean running){
         String ns=mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","v4.marker")).isPresent()?"wty_darkness_audio":"was-that-you";

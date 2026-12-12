@@ -5,7 +5,7 @@ public final class PursuerPresentation {
     public static final int RECOIL_TICKS=48, DISSOLVE_TICKS=25, END_TICK=RECOIL_TICKS+DISSOLVE_TICKS;
     private PursuerPresentation(){}
     // Render starts the cue immediately; tick fallback handles a body outside the camera.
-    public static boolean recoilAudioDue(int age,boolean rendering){return age>=0&&age<=4&&(rendering||age>=2);}
+    public static boolean recoilAudioDue(int age,boolean rendering){return age>=0&&age<RECOIL_TICKS;}
     public static float visibleScale(float age){
         if(age<=RECOIL_TICKS)return 1.0f;
         float t=Math.min(1.0f,(age-RECOIL_TICKS)/DISSOLVE_TICKS);

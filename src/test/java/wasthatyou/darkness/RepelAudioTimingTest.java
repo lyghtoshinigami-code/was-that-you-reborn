@@ -11,8 +11,10 @@ class RepelAudioTimingTest {
   assertTrue(PursuerDissolveMask.stage(49)>0);
   assertEquals(PursuerDissolveMask.STAGES,PursuerDissolveMask.stage(73));
   assertTrue(PursuerPresentation.recoilAudioDue(0,true));
-  assertFalse(PursuerPresentation.recoilAudioDue(0,false));
+  assertTrue(PursuerPresentation.recoilAudioDue(0,false));
   assertTrue(PursuerPresentation.recoilAudioDue(2,false));
-  assertFalse(PursuerPresentation.recoilAudioDue(5,true));
+  assertTrue(PursuerPresentation.recoilAudioDue(5,true));
+  assertTrue(PursuerPresentation.recoilAudioDue(47,false));
+  assertFalse(PursuerPresentation.recoilAudioDue(48,true));
  }
 }

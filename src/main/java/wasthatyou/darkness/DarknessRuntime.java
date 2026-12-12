@@ -26,8 +26,6 @@ public final class DarknessRuntime {
     private static int tick;
     private static final java.util.Set<ServerPlayer> physicalLast=java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Map<ServerPlayer,Integer> retryAt=new IdentityHashMap<>(),surfaceTicks=new IdentityHashMap<>();
-    private record RepelOpportunity(int exposure,int expires){}
-    private static final Map<ServerPlayer,RepelOpportunity> portableRepel=new IdentityHashMap<>();
     private static DarknessDomain.Balance balance=DarknessDomain.DEFAULT;
     private static final java.util.Random RANDOM=new java.util.Random();
     private static final String VERSION="ENCOUNTERS-1";
@@ -47,9 +45,9 @@ public final class DarknessRuntime {
         PayloadTypeRegistry.playS2C().register(DarknessPayload.TYPE, DarknessPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(LightRepelledPayload.TYPE, LightRepelledPayload.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(DarknessRuntime::update);
-        ServerLifecycleEvents.SERVER_STARTED.register(server-> { balance=DarknessBalanceConfig.load(); PursuerAdaptation.loadOptions(); states.clear();physicalLast.clear();retryAt.clear();surfaceTicks.clear();portableRepel.clear();PursuerManifestations.clear();LightPlacement.clear();tick=0;
+        ServerLifecycleEvents.SERVER_STARTED.register(server-> { balance=DarknessBalanceConfig.load(); PursuerAdaptation.loadOptions(); states.clear();physicalLast.clear();retryAt.clear();surfaceTicks.clear();PursuerManifestations.clear();LightPlacement.clear();tick=0;
             System.out.println("[WTY DARKNESS] "+VERSION+" loaded: "+balance); });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> { states.clear();physicalLast.clear();retryAt.clear();surfaceTicks.clear();portableRepel.clear();PursuerManifestations.clear();LightPlacement.clear(); tick = 0; });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> { states.clear();physicalLast.clear();retryAt.clear();surfaceTicks.clear();PursuerManifestations.clear();LightPlacement.clear(); tick = 0; });
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) ->
             dispatcher.register(Commands.literal("wtydark")
                 .then(Commands.literal("status").requires(source -> source.hasPermission(2)).executes(ctx -> {
@@ -80,7 +78,7 @@ public final class DarknessRuntime {
     private static void update(MinecraftServer server) {
         tick++;
         var players = server.getPlayerList().getPlayers();
-        states.keySet().retainAll(players);physicalLast.retainAll(players);retryAt.keySet().retainAll(players);surfaceTicks.keySet().retainAll(players);portableRepel.keySet().retainAll(players);
+        states.keySet().retainAll(players);physicalLast.retainAll(players);retryAt.keySet().retainAll(players);surfaceTicks.keySet().retainAll(players);
         PursuerManifestations.retain(server);LightPlacement.retain(players);
         for (ServerPlayer p : players) {
             var level = p.serverLevel();
@@ -101,7 +99,7 @@ public final class DarknessRuntime {
             var previous=old.domain();
             boolean physical=eligible&&(PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p)||BlackoutEvents.silence(p));
             if(physical){
-                boolean first=physicalLast.add(p);retryAt.remove(p);surfaceTicks.remove(p);portableRepel.remove(p);LightPlacement.clear(p);
+                boolean first=physicalLast.add(p);retryAt.remove(p);surfaceTicks.remove(p);LightPlacement.clear(p);
                 states.put(p,initial());
                 if(first||tick%5==0)sendPhysical(p,active,Math.max(block,solar),PursuerAdaptation.tolerance(level));
                 continue;
@@ -115,7 +113,7 @@ public final class DarknessRuntime {
             int terrain=eligible?level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,feet.getX(),feet.getZ()):Integer.MAX_VALUE;
             boolean surface=eligible&&WhereLightEnds.surface(feet.getY(),terrain,level.getBrightness(LightLayer.SKY,feet));
             if(surface){
-                portableRepel.remove(p);
+                
                 int exposure=WhereLightEnds.surfaceExposure(surfaceTicks.getOrDefault(p,0),Math.max(block,solar),BlackoutEvents.suppresses(p));
                 surfaceTicks.put(p,exposure);
                 if(exposure==0)retryAt.remove(p);
@@ -136,28 +134,16 @@ public final class DarknessRuntime {
             }
             if(surfaceTicks.remove(p)!=null)retryAt.remove(p);
             // Only a verified new light placement in the final ten seconds activates LIGHT REPEL.
-            boolean mayRepel=eligible&&!BlackoutEvents.suppresses(p)&&solar<balance.safeMin();
-            int placedLight=eligible?Math.max(level.getBrightness(LightLayer.BLOCK,feet),level.getBrightness(LightLayer.BLOCK,eyes)):0;
-            int repelLight=DarknessRules.CAVE_REPEL_LIGHT;
+            // Cave rescue is a light transition, regardless of whether it comes from
+            // a placed torch or functional held/dropped light. Never use client lightmap values.
+            boolean mayRepel=eligible&&!BlackoutEvents.suppresses(p);
             if(mayRepel&&previous.exposure()>=300)
                 wasthatyou.darkness.events.ManifestationController.requestHumanoidExit();
-            if(!mayRepel)portableRepel.remove(p);
-            else if(DarknessRules.lateExposure(previous.exposure())&&!previous.resolved()
-                    &&previous.band()!=DarknessDomain.SAFE&&block>=repelLight&&placedLight<repelLight
-                    &&!portableRepel.containsKey(p)){
-                // Selecting a torch before placing it must not erase the authored rescue.
-                portableRepel.put(p,new RepelOpportunity(previous.exposure(),tick+40));
-            }
-            var opportunity=portableRepel.get(p);
-            if(opportunity!=null&&tick>opportunity.expires()){portableRepel.remove(p);opportunity=null;}
-            boolean direct=DarknessRules.lateExposure(previous.exposure())&&!previous.resolved();
-            boolean ownPlacement=mayRepel&&(direct||opportunity!=null)&&LightPlacement.qualifies(p,repelLight,block,solar);
             var transition=DarknessDomain.step(previous,eligible,block,solar,
-                    (PursuerAdaptation.day(level)-1)*24000L,balance,RANDOM,ownPlacement);
+                    (PursuerAdaptation.day(level)-1)*24000L,balance,RANDOM,mayRepel);
             var next=transition.state();
-            if(transition.repel()||ownPlacement&&opportunity!=null){
-                int repelExposure=transition.repel()?previous.exposure():opportunity.exposure();
-                portableRepel.remove(p);
+            if(transition.repel()){
+                int repelExposure=previous.exposure();
                 DarknessMilestones.award(p,"not_yet");
                 boolean manifested=PursuerRepulsion.present(p,repelExposure);
                 LightPlacement.clear(p);retryAt.remove(p);surfaceTicks.remove(p);
@@ -200,7 +186,7 @@ public final class DarknessRuntime {
             if(previous.exposure()<30&&next.exposure()>=30&&DarknessMilestones.introduce(p)&&
                     ServerPlayNetworking.canSend(p,DarknessIntroPayload.TYPE))
                 ServerPlayNetworking.send(p,new DarknessIntroPayload(next.exposure()));
-            if(transition.escape()&&opportunity==null)DarknessMilestones.award(p,"safe_for_now");
+            if(transition.escape())DarknessMilestones.award(p,"safe_for_now");
 
             if(transition.fatal()&&!waiting){
                 states.put(p,initial());LightPlacement.clear(p);

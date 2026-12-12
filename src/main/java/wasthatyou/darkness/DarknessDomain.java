@@ -52,15 +52,16 @@ public final class DarknessDomain {
     }
 
     public static Transition step(State old,boolean eligible,int block,int solar,
-                                  long worldTicks,Balance b,RandomGenerator random,boolean ownPlacement){
+                                  long worldTicks,Balance b,RandomGenerator random,boolean allowRepel){
         if(!eligible)return new Transition(State.initial(b),false,false,false);
         int light=Math.max(0,Math.min(15,Math.max(block,solar)));
         int band=b.band(light), tolerance=b.tolerance(worldTicks);
         int exposure=recover(old.exposure(),true,band,solar,b);
         boolean reachedSafe=!old.resolved()&&old.started()&&old.exposure()>0
                 &&old.band()!=SAFE&&band==SAFE;
-        boolean repel=!old.resolved()&&ownPlacement&&DarknessRules.lateExposure(old.exposure())
-                &&block>=DarknessRules.CAVE_REPEL_LIGHT&&solar<b.solarClearMin();
+        boolean repel=allowRepel&&!old.resolved()&&DarknessRules.lateExposure(old.exposure())
+                &&old.light()<DarknessRules.CAVE_REPEL_LIGHT
+                &&block>=DarknessRules.CAVE_REPEL_LIGHT&&solar<DarknessRules.CAVE_REPEL_LIGHT;
         boolean escape=reachedSafe&&!repel;
         int cooldown=Math.max(0,old.cooldown()-1),window=Math.max(0,old.window()-1);
         boolean carry=exposure>0&&old.carryUsed();

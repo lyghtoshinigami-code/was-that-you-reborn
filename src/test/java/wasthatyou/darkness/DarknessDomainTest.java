@@ -54,6 +54,7 @@ class DarknessDomainTest {
         assertTrue(placed(dark(400),4).repel());
         assertFalse(placed(dark(399),10).repel());
         assertFalse(step(dark(400),10,0).repel());
+        assertFalse(placed(step(dark(400),10,0).state(),10).repel());
         assertFalse(step(dark(400),12,0).repel());
         assertFalse(placed(dark(550),3).repel());
         var back=step(repel.state(),0,0);
@@ -61,6 +62,17 @@ class DarknessDomainTest {
         assertFalse(step(dark(550),0,15).repel());
         assertTrue(step(dark(550),0,15).escape());
         assertEquals(0,step(dark(550),0,15).state().exposure());
+    }
+    @Test void actualLightRestorationFromAnySource(){
+        for(int light:new int[]{4,7,10,12,15}){
+            assertFalse(placed(dark(399),light).repel());
+            assertTrue(placed(dark(400),light).repel());
+            assertTrue(placed(dark(599),light).repel());
+            assertFalse(placed(dark(400),3).repel());
+        }
+        assertFalse(DarknessDomain.step(dark(400),true,0,15,0,b,random,true).repel());
+        var once=placed(dark(400),10);
+        assertFalse(placed(once.state(),10).repel());
     }
     @Test void partialEncountersNeverAccumulateAndHaveCooldown(){
         var s=DarknessDomain.State.initial(b);

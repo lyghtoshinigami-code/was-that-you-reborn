@@ -76,6 +76,8 @@ abstract class WtyPrepareDarknessAudio extends DefaultTask {
                         sound.name=sound.name.replaceFirst('was-that-you:','wty_darkness_audio:')
                 }
             }
+            // Always bind the known V4 asset to the event used by both physical and fallback recoil.
+            definition['darkness.repel'] = [sounds:[[name:'wty_darkness_audio:darkness/adaptive/repel_roar',stream:false]]]
             File mapping=new File(output,DEST+'sounds.json')
             Files.createDirectories(mapping.parentFile.toPath())
             mapping.setText(JsonOutput.prettyPrint(JsonOutput.toJson(definition)),'UTF-8')
@@ -112,6 +114,9 @@ abstract class WtyVerifyDarknessAudio extends DefaultTask {
             if(!asset.isFile() || asset.length()==0)
                 throw new GradleException('WTY V4 resource missing: '+path)
         }
+        def mapping = new JsonSlurper().parse(new File(root,'sounds.json'))
+        if (!mapping['darkness.repel']?.sounds?.any { it instanceof Map && it.name == 'wty_darkness_audio:darkness/adaptive/repel_roar' })
+            throw new GradleException('WTY V4 LIGHT REPEL event does not reference repel_roar.ogg')
         logger.lifecycle('[WTY DARKNESS] V4 VERIFIED IN PROCESSED MOD RESOURCES')
     }
 }
