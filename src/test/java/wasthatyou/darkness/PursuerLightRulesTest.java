@@ -33,6 +33,14 @@ class PursuerLightRulesTest{
    assertFalse(PursuerLightRules.canResumeHunt(true,1,10,7));
    assertTrue(PursuerLightRules.canResumeHunt(true,1,10,10));
  }
+ @Test void corneredExitRequiresLavaOrRepeatedUnsafeEscapeFailure(){
+   assertTrue(PursuerLightRules.cornered(true,0,7,0));
+   assertFalse(PursuerLightRules.cornered(false,7,7,2));
+   assertFalse(PursuerLightRules.cornered(false,8,7,0));
+   assertFalse(PursuerLightRules.cornered(false,8,7,1));
+   assertTrue(PursuerLightRules.cornered(false,8,7,2));
+   assertFalse(PursuerLightRules.cornered(false,9,9,10));
+ }
  @Test void dimMovingEdge(){
    assertTrue(PursuerLightRules.edgeRank(1,7)<PursuerLightRules.edgeRank(3,7));
    assertTrue(PursuerLightRules.edgeRank(7,7)<PursuerLightRules.edgeRank(0,7));

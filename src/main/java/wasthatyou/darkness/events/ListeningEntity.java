@@ -86,7 +86,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private UUID roarPlayer;
     private net.minecraft.world.InteractionHand roarHand;
     private boolean leaveAfterFlee,runIntent,routeLightBlocked;
-    private int routeFailures,stalledTicks,settledLight,edgeRetry;
+    private int routeFailures,stalledTicks,settledLight,edgeRetry,failedLightEscapes;
+    private static final int CORNERED_ROAR_TICKS=64; // 61 authored ticks plus controller transition
     private Vec3 lastBoundaryPosition;
     private Vec3 boundaryAnchor;
     private Vec3 previousLightPosition;
@@ -151,7 +152,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         setNoAi(true);setInvulnerable(true);setNoGravity(true);setDeltaMovement(Vec3.ZERO);
         attackPose=0;entityData.set(ATTACK_POSE,0);entityData.set(LOCOMOTION,0);
     }
-    @Override public boolean shouldBeSaved(){return !temporary&&!transforming()&&super.shouldBeSaved();}
+    @Override public boolean shouldBeSaved(){return !temporary&&!transforming()&&!lightRoaring()&&super.shouldBeSaved();}
     @Override public boolean isPushable(){return false;}
     // Custom physical footfalls are played once by the client from this entity's actual position.
     @Override protected void playStepSound(BlockPos pos,BlockState state){}
@@ -250,6 +251,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     // Vanilla steering and momentum can skip nodes. Enforce the same rule on actual movement.
     @Override public void move(MoverType type,Vec3 movement){
+        if(!level().isClientSide&&lightMode==3&&!repelling()&&!transforming())return;
         if(!level().isClientSide&&type==MoverType.SELF&&lightMode==2){super.move(type,new Vec3(0,movement.y,0));return;}
         if(!level().isClientSide&&type==MoverType.SELF&&bounds!=null&&!repelling()&&!transforming()
                 &&movement.horizontalDistanceSqr()>0.000001){
@@ -292,7 +294,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         patrolWait=20+random.nextInt(21);
     }
-    private void clearBoundary(){boundaryAge=boundaryWait=clearLightTicks=0;boundaryVisited.clear();boundaryAnchor=null;lastBoundaryPosition=null;stalledTicks=0;settledLight=-1;edgeRetry=0;roarTorch=null;roarPlayer=null;roarHand=null;leaveAfterFlee=false;lightMode(0);}
+    private void clearBoundary(){boundaryAge=boundaryWait=clearLightTicks=0;boundaryVisited.clear();boundaryAnchor=null;lastBoundaryPosition=null;stalledTicks=0;failedLightEscapes=0;settledLight=-1;edgeRetry=0;roarTorch=null;roarPlayer=null;roarHand=null;leaveAfterFlee=false;lightMode(0);}
     private void abandon(){
         clearBoundary();targetMemory.clear();attention.clear();heard=null;heardPlayer=focusedPlayer=null;searchWait=0;
         entityData.set(VISUAL_CONFIRMED,false);entityData.set(INVESTIGATING,false);eyeGrace=0;entityData.set(EYE_LEVEL,0);
@@ -354,10 +356,35 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         holdPosition();lightMode(2);faceBoundary(anchor);
         settledLight=bodyLight(position());edgeRetry=0;
     }
+    private void beginCorneredExit(Vec3 anchor){
+        if(lightMode==3||repelling()||transforming())return;
+        holdPosition();faceBoundary(anchor);
+        entityData.set(TARGET_AGE,-1);entityData.set(INVESTIGATING,false);
+        attackPose=0;entityData.set(ATTACK_POSE,0);
+        attention.clear();lightMode(3);
+        // Terminal presentation owns the body; liquid motion and further decisions cannot interrupt it.
+        setNoAi(true);setInvulnerable(true);setNoGravity(true);
+        setDeltaMovement(Vec3.ZERO);clearFire();
+        System.out.println("[WTY PURSUER] CORNERED -> ROAR -> EXIT");
+    }
+    private void tickCorneredExit(ServerLevel server){
+        holdPosition();setDeltaMovement(Vec3.ZERO);clearFire();
+        if(++modeAge>=CORNERED_ROAR_TICKS){
+            server.sendParticles(ParticleTypes.SMOKE,getX(),getY()+1,getZ(),20,0.55,0.75,0.55,0.025);
+            discard();
+        }
+    }
+    private boolean failedEscape(Vec3 anchor){
+        int own=bodyLight(position());
+        if(own<=tolerance()){failedLightEscapes=0;return false;}
+        if(!PursuerLightRules.cornered(false,own,tolerance(),++failedLightEscapes))return false;
+        beginCorneredExit(anchor);return true;
+    }
     private boolean relocateEdge(Vec3 anchor){
         holdPosition();lightMode(1);
         lastBoundaryPosition=position();stalledTicks=0;
         if(chooseBoundaryPoint(anchor,false))return true;
+        if(failedEscape(anchor))return false;
         settleAtEdge(anchor);edgeRetry=20;
         return false;
     }
@@ -456,7 +483,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             lastBoundaryPosition=position();
             if(getNavigation().isDone()||lightBlockedMovement||stalledTicks>=12||modeAge>=100||!darkPath(getNavigation().getPath(),2)){
                 holdPosition();
-                if(lightMode==4){abandon();return;}
+                if(lightMode==4){
+                    if(bodyLight(position())>tolerance())beginCorneredExit(anchor);else abandon();
+                    return;
+                }
+                if(failedEscape(anchor))return;
                 // Light may have moved while running. Settle, then reassess after a short cooldown.
                 settleAtEdge(anchor);
                 edgeRetry=10;
@@ -465,20 +496,23 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         holdPosition();faceBoundary(anchor);
         int localLight=bodyLight(position());
+        if(localLight<=tolerance())failedLightEscapes=0;
         if(edgeRetry>0)edgeRetry--;
         // React only to new illumination, never periodically orbit a stationary source.
         if(settledLight<0)settledLight=localLight;
         if(localLight<settledLight)settledLight=localLight;
         if(edgeRetry==0&&PursuerLightRules.edgeInvaded(settledLight,localLight,tolerance())){
-            if(!relocateEdge(anchor)&&localLight>tolerance()){
-                // No valid retreat yet: remain still and retry at bounded intervals.
+            if(!relocateEdge(anchor)&&lightMode!=3&&localLight>tolerance()){
+                // One bounded retry; a second failure while overexposed ends the manifestation.
                 settledLight=localLight;edgeRetry=20;
             }
             return;
         }
         if(!sees&&!targetMemory.active(tickCount)&&boundaryAge>=PursuerAdaptation.boundaryTicks()){
             lightMode(4);lastBoundaryPosition=position();stalledTicks=0;
-            if(!chooseBoundaryPoint(anchor,true))abandon();
+            if(!chooseBoundaryPoint(anchor,true)){
+                if(bodyLight(position())>tolerance())beginCorneredExit(anchor);else abandon();
+            }
         }
     }
     private boolean navigate(Vec3 destination,double speed){
@@ -528,7 +562,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             else if(attackPose>0){getNavigation().stop();setRunIntent(false);}
             else if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath(),2))getNavigation().stop();
         }
-        if(server){lightBlockedMovement=false;setSprinting(false);}
+        if(server){lightBlockedMovement=false;setSprinting(false);if(lightMode==3)setDeltaMovement(Vec3.ZERO);}
         Vec3 before=position();
         super.tick();
         if(!server)return;
@@ -543,10 +577,16 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             entityData.set(MORPH_AGE,age);return;
         }
         if(repelling()){tickRepulsion((ServerLevel)level());return;}
+        if(lightMode==3){tickCorneredExit((ServerLevel)level());return;}
         ensureBounds();
         if(!inside(position())){discard();return;}
         int safe=tolerance();
         int ownLight=bodyLight(position());
+        // Actual lava immersion is a trapped-body exit, not the scripted LIGHT REPEL.
+        if(PursuerLightRules.cornered(isInLava()||level().getFluidState(blockPosition()).is(net.minecraft.tags.FluidTags.LAVA),ownLight,safe,0)){
+            beginCorneredExit(boundaryAnchor!=null?boundaryAnchor:heard!=null?heard:position());
+            return;
+        }
         repelLightTicks=PursuerLightRules.directlyRepelled(ownLight,PursuerAdaptation.repelThreshold())?repelLightTicks+1:0;
         if(repelLightTicks>=3){
             wasthatyou.darkness.LightPlacement.awardPhysicalRepel((ServerLevel)level(),blockPosition(),BlockPos.containing(getX(),getY()+1,getZ()),PursuerAdaptation.repelThreshold());

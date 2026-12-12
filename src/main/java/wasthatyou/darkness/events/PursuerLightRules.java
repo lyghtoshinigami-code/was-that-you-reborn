@@ -25,6 +25,10 @@ public final class PursuerLightRules {
     public static boolean canResumeHunt(boolean evidence,int bodyLight,int targetLight,int tolerance){
         return evidence&&canAttack(bodyLight,targetLight,tolerance);
     }
+    public static final int CORNERED_ESCAPE_FAILURES=2;
+    public static boolean cornered(boolean inLava,int bodyLight,int tolerance,int failedEscapes){
+        return inLava||bodyLight>tolerance&&failedEscapes>=CORNERED_ESCAPE_FAILURES;
+    }
     public static boolean directlyRepelled(int bodyLight,int threshold){return bodyLight>=threshold;}
     public static boolean adaptedTorchCrossing(int previous,int current,int tolerance,boolean moved,boolean torchLight){
         return tolerance>=10&&moved&&previous<=7&&current>7&&current<=10&&torchLight;
