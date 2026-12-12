@@ -9,6 +9,12 @@ class PursuerHuntRulesTest {
     assertTrue(PursuerHuntRules.modelYaw(-90,1)>center);
     assertEquals(center,PursuerHuntRules.modelYaw(90,0));
  }
+ @Test void v9StrideTargets(){
+    assertEquals(0.175,PursuerHuntRules.v9Step(false),0.000001);
+    assertEquals(0.425,PursuerHuntRules.v9Step(true),0.000001);
+    assertEquals(0.75,PursuerHuntRules.PATROL_SPEED);
+    assertEquals(2.05,PursuerHuntRules.RUN_SPEED);
+ }
  @Test void sensoryRanges(){
     assertEquals(25.0,PursuerHuntRules.SIGHT_RANGE);
     assertEquals(50,PursuerHuntRules.hearingRange(true,false));

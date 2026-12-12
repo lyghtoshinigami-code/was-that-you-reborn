@@ -272,10 +272,29 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return true;
     }
     // Vanilla steering and momentum can skip nodes. Enforce the same rule on actual movement.
+    /** V9 ground stride uses blocks/tick, independently of the legacy navigation multiplier.
+     * Never create motion while stationary, bypass collisions, or overshoot a nearby path node. */
+    private Vec3 v9Stride(Vec3 motion){
+        double horizontal=motion.horizontalDistance();
+        if(horizontal<=0.000001)return motion;
+        double limit=PursuerHuntRules.v9Step(runIntent);
+        double step=Math.min(horizontal,limit);
+        var path=getNavigation().getPath();
+        if(onGround()&&!isInWater()&&!isInLava()&&!targeting()&&attackPose==0&&horizontal>0.008
+                &&path!=null&&!getNavigation().isDone()&&path.getNextNodeIndex()<path.getNodeCount()){
+            Vec3 offset=path.getEntityPosAtNode(this,path.getNextNodeIndex()).subtract(position());
+            if(offset.x*motion.x+offset.z*motion.z>0)
+                step=Math.min(limit,offset.horizontalDistance());
+        }
+        double factor=step/horizontal;
+        return new Vec3(motion.x*factor,motion.y,motion.z*factor);
+    }
     @Override public void move(MoverType type,Vec3 movement){
         if(!level().isClientSide&&comparisonPreview())return;
         if(!level().isClientSide&&lightMode==3&&!repelling()&&!transforming())return;
         if(!level().isClientSide&&type==MoverType.SELF&&lightMode==2){super.move(type,new Vec3(0,movement.y,0));return;}
+        if(!level().isClientSide&&type==MoverType.SELF&&v9Preview()&&!repelling()&&!transforming())
+            movement=v9Stride(movement);
         if(!level().isClientSide&&type==MoverType.SELF&&bounds!=null&&!repelling()&&!transforming()
                 &&movement.horizontalDistanceSqr()>0.000001){
             Vec3 from=position();

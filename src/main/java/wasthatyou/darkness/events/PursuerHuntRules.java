@@ -3,6 +3,8 @@ package wasthatyou.darkness.events;
 /** Game-only movement and light thresholds shared with the presentation. */
 public final class PursuerHuntRules {
     public static final double RUN_SPEED=2.05, PATROL_SPEED=0.75;
+    public static final double V9_WALK_BLOCKS_PER_SECOND=3.5,V9_GALLOP_BLOCKS_PER_SECOND=8.5;
+    public static double v9Step(boolean running){return (running?V9_GALLOP_BLOCKS_PER_SECOND:V9_WALK_BLOCKS_PER_SECOND)/20.0;}
     public static final double SIGHT_RANGE=25.0, ATTACK_RANGE=2.1, REPEL_RANGE=3.2;
     public static final int STEP_HEARING=50, ACTION_HEARING=50, ROAM_RADIUS=64, ROAM_HEIGHT=64;
     public static final double ROAR_RANGE=10.0;
