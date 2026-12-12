@@ -2,7 +2,7 @@ package wasthatyou.darkness.events;
 
 public final class EncounterRules{
     public static final int NONE=0,BLACKOUT=1,DEAD_SILENCE=2;
-    public static final int DURATION=600,RADIUS=12,HALF_HEIGHT=6;
+    public static final int DURATION=600,RADIUS=12,HALF_HEIGHT=6,SILENCE_INTRO_TICKS=75;
     public static final long INITIAL_DELAY=3600,COOLDOWN=12000;
     private EncounterRules(){}
     public static int available(long gameTime,boolean heard,boolean powerless,boolean survived){

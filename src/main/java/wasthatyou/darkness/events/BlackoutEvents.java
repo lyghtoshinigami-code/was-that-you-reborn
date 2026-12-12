@@ -91,10 +91,10 @@ public final class BlackoutEvents {
             if(!eligible(p)||!inside(e,p))return;
             reportGameNoise(p,score);
         }
-        e.entity().hearAcoustic(position,source instanceof net.minecraft.world.entity.LivingEntity living?living:null,score);
+        e.entity().hearAcoustic(position,source instanceof net.minecraft.world.entity.LivingEntity living?living:null,Math.min(100,(int)Math.round(score*1.25)));
     }
     private static void acousticVoice(Encounter e,ServerPlayer p,int score){
-        if(e.entity()!=null&&score>0)e.entity().hearAcoustic(p.position(),p,score);
+        if(e.entity()!=null&&score>0)e.entity().hearAcoustic(p.position(),p,Math.min(100,(int)Math.round(score*1.15)));
     }
     public static void reportGameNoise(ServerPlayer p,int score){
         var e=active;
@@ -122,7 +122,7 @@ public final class BlackoutEvents {
                 if(mob==null)return null;
                 mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,0,0);
                 if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
-                mob.bind(region);mob.acousticOnly(true);mob.markTemporary();
+                mob.bind(region);mob.acousticOnly(true);mob.markTemporary();mob.beginSilenceIntro();
                 if(l.addFreshEntity(mob)&&ManifestationController.owns(mob))return mob;
                 mob.discard();
             }
@@ -177,8 +177,9 @@ public final class BlackoutEvents {
         ListeningEntity mob=kind==EncounterRules.DEAD_SILENCE?spawn(p,region):null;
         if(kind==EncounterRules.DEAD_SILENCE&&mob==null){System.out.println("[WTY ENCOUNTER] no collision-free spawn");return false;}
         DeadSilenceNoise.clear();EncounterVoiceActivity.eligible(Set.of());
-        active=new Encounter(kind,++sequence,l,p.getUUID(),region,l.getGameTime()+EncounterRules.DURATION,mob);
+        active=new Encounter(kind,++sequence,l,p.getUUID(),region,l.getGameTime()+EncounterRules.DURATION+(kind==EncounterRules.DEAD_SILENCE?EncounterRules.SILENCE_INTRO_TICKS:0),mob);
         BlackoutLighting.set(l.getLightEngine(),region);
+        if(mob!=null)l.sendParticles(net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE,mob.getX(),mob.getY()+1.2,mob.getZ(),50,1.3,1.4,1.3,0.05);
         if(kind==EncounterRules.BLACKOUT)DarknessMilestones.award(p,"powerless");
         broadcast(p.getServer());
         System.out.println("[WTY ENCOUNTER] started "+kind+" | test="+forced);
@@ -231,6 +232,12 @@ public final class BlackoutEvents {
             if(time>=e.end()){end(s,true);return;}
             if(e.entity()!=null&&!e.entity().isAlive()&&!e.entity().repelling()){end(s,false);return;}
             if(e.kind()==EncounterRules.DEAD_SILENCE){
+                if(e.entity()!=null&&e.entity().silenceIntro()){
+                    if(time%5==0)e.level().sendParticles(net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE,e.entity().getX(),e.entity().getY()+1.1,e.entity().getZ(),8,1.6,1.3,1.6,0.035);
+                    EncounterVoiceActivity.eligible(Set.of());
+                    if(time%20==0)broadcast(s);
+                    return;
+                }
                 var ids=new HashSet<UUID>();var players=new HashSet<UUID>();
                 for(ServerPlayer p:e.level().players())if(eligible(p)&&inside(e,p)){
                     players.add(p.getUUID());

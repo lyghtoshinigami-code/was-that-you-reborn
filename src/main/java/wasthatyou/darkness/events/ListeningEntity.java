@@ -56,7 +56,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(comparisonPreview())return state.setAndContinue(IDLE);
             if(transforming())return state.setAndContinue(v9Preview()?V9_MORPH:MORPH);
             if(repelling())return state.setAndContinue(v9DarkRepel()?V9_REPEL_DARK:REPEL);
-            if(lightRoaring())return state.setAndContinue(ROAR);
+            if(lightRoaring()||silenceIntro())return state.setAndContinue(ROAR);
             if(lightFleeing()&&entityData.get(LOCOMOTION)>0)return state.setAndContinue(RUN);
             if(entityData.get(LIGHT_BEHAVIOR)>0)return state.setAndContinue(IDLE);
             if(v9Preview()&&uprightStage()>0)return state.setAndContinue(uprightStage()==1?V9_STAND_UP:uprightStage()==2?V9_STAND_IDLE:V9_STAND_DOWN);
@@ -131,6 +131,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Integer> MORPH_AGE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Optional<UUID>> MORPH_PLAYER=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.OPTIONAL_UUID);
     private static final EntityDataAccessor<Boolean> ACOUSTIC_ONLY=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> SILENCE_INTRO=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
+    public boolean silenceIntro(){return entityData.get(SILENCE_INTRO)>0;}
+    void beginSilenceIntro(){
+        entityData.set(SILENCE_INTRO,EncounterRules.SILENCE_INTRO_TICKS);
+        holdPosition();lockedBodyYaw=yBodyRot;
+    }
     private static final EntityDataAccessor<Integer> ATTACK_POSE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> LOCOMOTION=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> VISUAL_CONFIRMED=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
@@ -174,7 +180,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0).add(Attributes.STEP_HEIGHT,0.6);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     void acousticOnly(boolean value){entityData.set(ACOUSTIC_ONLY,value);if(value){entityData.set(VISUAL_CONFIRMED,false);entityData.set(EYE_LEVEL,0);eyeGrace=0;focusedPlayer=null;}}
     public boolean visualConfirmed(){return entityData.get(VISUAL_CONFIRMED);}
@@ -280,9 +286,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             &&eligibleMemoryTarget(player)&&PursuerPerception.canHear(true,true,position().distanceTo(player.position()),PursuerHuntRules.ACTION_HEARING);
     }
     private double acousticPriority;
-    private int acousticSampleTick=-10000;
+    private int acousticSampleTick=-10000,strikeSampleTick=-10000;
+    private Vec3 strikeSoundPosition;
+    private record AcousticSample(UUID id,Vec3 point,double priority,int tick){}
+    private final java.util.Map<Object,AcousticSample> soundCandidates=new java.util.HashMap<>();
+    private final java.util.Map<Object,Integer> unreachableSounds=new java.util.HashMap<>();
     private boolean eligibleAcoustic(LivingEntity entity){
         return entity!=null&&entity!=this&&!(entity instanceof ListeningEntity)&&!(entity instanceof OtherPresenceEntity)
+            &&!(entity instanceof net.minecraft.world.entity.ambient.Bat)
             &&entity.isAlive()&&entity.level()==level()&&inside(entity.position())
             &&(!(entity instanceof ServerPlayer p)||eligibleTarget(p));
     }
@@ -291,65 +302,119 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         var entity=server.getEntity(id);
         return entity instanceof LivingEntity living?living:null;
     }
+    private Object soundKey(UUID id,Vec3 point){return id==null?BlockPos.containing(point):id;}
     void hearAcoustic(Vec3 source,LivingEntity emitter,int score){
-        if(!acousticOnly()||comparisonPreview()||repelling()||transforming()||lightRoaring()||!isAlive())return;
+        if(!acousticOnly()||silenceIntro()||comparisonPreview()||repelling()||transforming()||lightRoaring()||!isAlive())return;
         ensureBounds();
         if(!inside(source)||emitter!=null&&!eligibleAcoustic(emitter))return;
         double priority=DeadSilenceHearing.priority(score,position().distanceTo(source));
         if(priority<=0)return;
         UUID id=emitter==null?null:emitter.getUUID();
-        var previous=targetMemory.current(tickCount);
-        boolean same=previous!=null&&java.util.Objects.equals(previous.player(),id);
-        if(previous!=null&&!same&&!DeadSilenceHearing.switchSource(acousticPriority,tickCount-acousticSampleTick,priority))return;
-        if(!same){targetMemory.clear();repath=0;nextHuntRoute=0;}
-        if(!targetMemory.observe(id,source,tickCount,PursuerTargetMemory.Sense.SOUND))return;
-        if(!same)System.out.println("[WTY DEAD SILENCE] acoustic target="+(emitter==null?"environment":emitter.getType().toString())+" score="+score);
-        acousticPriority=priority;acousticSampleTick=tickCount;
-        heard=source;heardPlayer=id;everEngaged=true;uninterested=0;resetSearch();
-        if(attackPose>0||lightMode!=0)return;
-        boolean first=attention.hearNormal();
-        if(first){
-            faceBoundary(source);lockedBodyYaw=yBodyRot;lockBody();entityData.set(TARGET_AGE,0);
+        Object key=soundKey(id,source);
+        if(unreachableSounds.getOrDefault(key,0)>tickCount)return;
+        if(soundCandidates.size()>=24&&!soundCandidates.containsKey(key)){
+            var weakest=soundCandidates.entrySet().stream().min(java.util.Comparator.comparingDouble(x->x.getValue().priority())).orElse(null);
+            if(weakest==null||weakest.getValue().priority()>=priority)return;
+            soundCandidates.remove(weakest.getKey());
         }
-        entityData.set(INVESTIGATING,true);
+        var old=soundCandidates.get(key);
+        if(old==null||old.tick()!=tickCount||priority>=old.priority())soundCandidates.put(key,new AcousticSample(id,source,priority,tickCount));
     }
-    private boolean acousticContact(LivingEntity target){
-        if(!eligibleAcoustic(target)||!getBoundingBox().inflate(0.60,0.1,0.60).intersects(target.getBoundingBox()))return false;
-        // Collision ray only prevents strikes through solid walls, never acquires a visual target.
-        return level().clip(new net.minecraft.world.level.ClipContext(
-                getEyePosition(),target.getBoundingBox().getCenter(),
-                net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()==net.minecraft.world.phys.HitResult.Type.MISS;
+    private boolean reachableNoise(Vec3 point){
+        if(!inside(point)||!level().hasChunkAt(BlockPos.containing(point)))return false;
+        if(position().subtract(point).horizontalDistance()<=2.8&&Math.abs(point.y-getY())<=1.6&&clearStrikeRay(point.add(0,0.5,0)))return true;
+        // Ground navigation must terminate within striking distance of the actual noise.
+        // A partial route beneath a flying source or across a wall is not enough.
+        Path path=getNavigation().createPath(BlockPos.containing(point),1);
+        if(path==null||path.getNodeCount()==0||!darkPath(path))return false;
+        Vec3 end=path.getEntityPosAtNode(this,path.getNodeCount()-1);
+        if(end.subtract(point).horizontalDistance()>2.8||Math.abs(end.y-point.y)>1.6)return false;
+        return level().clip(new net.minecraft.world.level.ClipContext(end.add(0,1.2,0),point.add(0,0.5,0),
+            net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()==net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+    private void selectAcousticNoise(){
+        if(tickCount%4!=0||soundCandidates.isEmpty())return;
+        unreachableSounds.entrySet().removeIf(x->x.getValue()<=tickCount);
+        soundCandidates.entrySet().removeIf(x->tickCount-x.getValue().tick()>16);
+        var ordered=soundCandidates.entrySet().stream().sorted((a,b)->Double.compare(b.getValue().priority(),a.getValue().priority())).limit(3).toList();
+        for(var entry:ordered){
+            var sample=entry.getValue();soundCandidates.remove(entry.getKey());
+            var previous=targetMemory.current(tickCount);
+            boolean same=previous!=null&&java.util.Objects.equals(previous.player(),sample.id())
+                &&(sample.id()!=null||previous.position().distanceToSqr(sample.point())<4);
+            if(previous!=null&&!same&&!DeadSilenceHearing.switchSource(acousticPriority,tickCount-acousticSampleTick,sample.priority()))continue;
+            boolean moved=previous==null||previous.position().distanceToSqr(sample.point())>2.25;
+            if((!same||moved)&&!reachableNoise(sample.point())){
+                if(unreachableSounds.size()>=48)unreachableSounds.clear();
+                unreachableSounds.put(entry.getKey(),tickCount+30);continue;
+            }
+            if(!same){targetMemory.clear();repath=0;nextHuntRoute=0;}
+            if(!targetMemory.observe(sample.id(),sample.point(),sample.tick(),PursuerTargetMemory.Sense.SOUND))continue;
+            acousticPriority=sample.priority();acousticSampleTick=sample.tick();
+            heard=sample.point();heardPlayer=sample.id();everEngaged=true;uninterested=0;
+            if(moved||!same)resetSearch();
+            if(attackPose>0||lightMode!=0)return;
+            boolean first=attention.hearNormal();
+            if(first){faceBoundary(heard);lockedBodyYaw=yBodyRot;lockBody();entityData.set(TARGET_AGE,0);}
+            entityData.set(INVESTIGATING,true);return;
+        }
+    }
+    private boolean clearStrikeRay(Vec3 point){
+        Vec3 origin=position().add(0,Math.min(1.4,getBbHeight()*0.48),0);
+        return level().clip(new net.minecraft.world.level.ClipContext(origin,point,
+            net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()==net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+    private Vec3 strikePoint(LivingEntity target){
+        var box=target.getBoundingBox();
+        return new Vec3(Mth.clamp(getX(),box.minX,box.maxX),Mth.clamp(getY()+1.3,box.minY,box.maxY),Mth.clamp(getZ(),box.minZ,box.maxZ));
+    }
+    private boolean swipeReach(LivingEntity target,boolean facing){
+        if(target==null||!target.isAlive()||target.level()!=level())return false;
+        Vec3 point=strikePoint(target),delta=point.subtract(position());
+        var box=target.getBoundingBox();
+        if(delta.horizontalDistanceSqr()>3.0*3.0||box.minY>getY()+2.0||box.maxY<getY()-0.35)return false;
+        if(facing){
+            double yaw=Math.toRadians(lockedBodyYaw);
+            Vec3 direction=new Vec3(-Math.sin(yaw),0,Math.cos(yaw));
+            Vec3 toward=new Vec3(delta.x,0,delta.z);
+            if(toward.lengthSqr()>0.16&&direction.dot(toward.normalize())<0.10)return false;
+        }
+        return clearStrikeRay(point)||clearStrikeRay(box.getCenter());
+    }
+    private void clearAcousticTarget(){
+        holdPosition();targetMemory.clear();attention.clear();heard=null;heardPlayer=null;resetSearch();
+        entityData.set(TARGET_AGE,-1);acousticPriority=0;repath=0;nextHuntRoute=0;
     }
     private void tickAcousticHunt(){
         entityData.set(VISUAL_CONFIRMED,false);updateEyes(false);
-        attention.tick();
+        selectAcousticNoise();attention.tick();
         var evidence=targetMemory.current(tickCount);
         if(evidence==null||tickCount-acousticSampleTick>=DeadSilenceHearing.MEMORY_TICKS){
-            if(heard!=null){holdPosition();targetMemory.clear();attention.clear();heard=null;heardPlayer=null;resetSearch();entityData.set(TARGET_AGE,-1);acousticPriority=0;}
-            entityData.set(INVESTIGATING,false);
-            patrol();return;
+            if(heard!=null)clearAcousticTarget();
+            entityData.set(INVESTIGATING,false);patrol();return;
         }
         if(attention.phase()==PursuerAttention.Phase.TARGET){
             lockBody();entityData.set(TARGET_AGE,attention.targetAge());return;
         }
         if(targeting()){entityData.set(TARGET_AGE,-1);repath=0;}
         Vec3 sample=evidence.position();
-        // Only the last audible location is a navigation goal. Contact allows a physical strike,
-        // not tracking a silent entity's live coordinates.
-        LivingEntity source=resolveLiving(evidence.player());
-        if(acousticContact(source)){
+        // Attack the heard point, never redirect the blind creature to a silent player's live position.
+        boolean atSound=position().subtract(sample).horizontalDistance()<=2.8&&Math.abs(sample.y-getY())<=1.6&&clearStrikeRay(sample.add(0,0.5,0));
+        if(atSound){
             holdPosition();
-            if(attackDelay==0&&PursuerLightRules.canAttack(bodyLight(position()),bodyLight(source.position()),tolerance()))
-                startStrike(source);
+            if(attackDelay==0){
+                strikeSoundPosition=sample;strikeSampleTick=acousticSampleTick;
+                pendingAttack=evidence.player();
+                faceBoundary(sample);lockedBodyYaw=yBodyRot;
+                beginSwipe();
+            }
             return;
         }
-        if(position().distanceTo(sample)<=1.4||searchAnchor!=null){
-            searchAroundEvidence(sample);return;
-        }
-        if(navigate(sample,PursuerHuntRules.RUN_SPEED)){setRunIntent(true);return;}
+        if(navigate(sample,PursuerHuntRules.RUN_SPEED)){setRunIntent(true);routeFailures=0;return;}
         holdPosition();faceBoundary(sample);
-        if(++routeFailures>=3){routeFailures=0;searchAroundEvidence(sample);}
+        if(++routeFailures>=8){
+            unreachableSounds.put(soundKey(evidence.player(),sample),tickCount+30);routeFailures=0;clearAcousticTarget();
+        }
     }
     void hear(Vec3 source,ServerPlayer player){
         if(acousticOnly()){hearAcoustic(source,player,55);return;}
@@ -397,6 +462,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return !acousticOnly()&&old!=null&&tickCount-old.tick()>=20&&!visiblePlayer(resolve(focusedPlayer));
     }
     private ServerPlayer senseTarget(){
+        if(acousticOnly())return null;
         var evidence=targetMemory.current(tickCount);
         UUID known=evidence==null?null:evidence.player();
         // Previously confirmed identities may be reacquired only with real LOS and range.
@@ -414,20 +480,29 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private void startStrike(LivingEntity target){
         pendingAttack=v9Preview()?target.getUUID():null;
+        strikeSoundPosition=null;
         if(!v9Preview())target.hurt(damageSources().mobAttack(this),4.0f);
-        faceBoundary(target.position());
+        faceBoundary(target.position());lockedBodyYaw=yBodyRot;
+        beginSwipe();
+    }
+    private void beginSwipe(){
+        holdPosition();
         attackPose=v9Preview()?V9_SWIPE_TICKS:16;entityData.set(ATTACK_POSE,attackPose);
         attackDelay=v9Preview()?Math.max(V9_SWIPE_TICKS+4,PursuerHuntRules.ATTACK_COOLDOWN):PursuerHuntRules.ATTACK_COOLDOWN;
     }
     private void resolveStrike(){
         var target=resolveLiving(pendingAttack);pendingAttack=null;
         if(acousticOnly()){
-            if(acousticContact(target)&&PursuerLightRules.canAttack(bodyLight(position()),bodyLight(target.position()),tolerance()))
+            // A swing may miss; an anonymous sound has no entity to damage.
+            if(eligibleAcoustic(target)&&strikeSoundPosition!=null&&target.getBoundingBox().inflate(0.9).contains(strikeSoundPosition.add(0,0.5,0))
+                    &&swipeReach(target,true)&&PursuerLightRules.canAttack(bodyLight(position()),bodyLight(target.position()),tolerance()))
                 target.hurt(damageSources().mobAttack(this),4.0f);
+            strikeSoundPosition=null;
+            if(acousticSampleTick<=strikeSampleTick)clearAcousticTarget();
             return;
         }
         if(!(target instanceof ServerPlayer p)||!eligibleTarget(p)||!PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance()))return;
-        if(PursuerHuntRules.attack(p.position().subtract(position()).horizontalDistance(),p.getY()-getY(),visiblePlayer(p)))
+        if(v9Preview()?swipeReach(p,true):PursuerHuntRules.attack(p.position().subtract(position()).horizontalDistance(),p.getY()-getY(),visiblePlayer(p)))
             p.hurt(damageSources().mobAttack(this),4.0f);
     }
     private boolean lightBlockedMovement;
@@ -718,8 +793,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         int safe=tolerance(),own=bodyLight(position());
         int destinationLight=target!=null?playerLight(target):lightAt(anchor);
         if(evidence==null||own>safe||acousticOnly()&&destinationLight>safe)return false;
-        boolean inReach=target!=null&&PursuerHuntRules.attack(
-                target.position().subtract(position()).horizontalDistance(),target.getY()-getY(),true);
+        boolean inReach=target!=null&&(v9Preview()?swipeReach(target,false):PursuerHuntRules.attack(
+                target.position().subtract(position()).horizontalDistance(),target.getY()-getY(),true));
         boolean atEvidence=target==null&&position().distanceTo(anchor)<=1.1;
         routeLightBlocked=false;
         if(inReach&&!PursuerLightRules.canAttack(own,destinationLight,safe))inReach=false;
@@ -849,9 +924,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         if(server&&!transforming()&&!repelling()){
-            if(lightMode==2||lightMode==3||uprightStage()>0)holdPosition();
+            if(lightMode==2||lightMode==3||uprightStage()>0||silenceIntro())holdPosition();
             else if(targeting())lockBody();
-            else if(attackPose>0){getNavigation().stop();setRunIntent(false);}
+            else if(attackPose>0){lockBody();holdPosition();}
             else if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath(),2))getNavigation().stop();
         }
         if(server){lightBlockedMovement=false;setSprinting(false);if(lightMode==3)setDeltaMovement(Vec3.ZERO);}
@@ -867,6 +942,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             int age=morphAge()+1;
             if(age>=MORPH_PREVIEW_END){discard();return;}
             entityData.set(MORPH_AGE,age);return;
+        }
+        if(silenceIntro()){
+            lockBody();holdPosition();updateEyes(false);
+            entityData.set(SILENCE_INTRO,entityData.get(SILENCE_INTRO)-1);return;
         }
         if(repelling()){tickRepulsion((ServerLevel)level());return;}
         if(lightMode==3){tickCorneredExit((ServerLevel)level());return;}
@@ -899,7 +978,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(attackPose>0){
             attackPose--;entityData.set(ATTACK_POSE,attackPose);
             holdPosition();
-            if(v9Preview()&&attackPose==V9_SWIPE_TICKS-V9_SWIPE_IMPACT_TICK&&pendingAttack!=null)resolveStrike();
+            lockBody();
+            if(v9Preview()&&attackPose==V9_SWIPE_TICKS-V9_SWIPE_IMPACT_TICK&&(pendingAttack!=null||acousticOnly()))resolveStrike();
+            if(acousticOnly()){selectAcousticNoise();entityData.set(VISUAL_CONFIRMED,false);updateEyes(false);return;}
             var seen=senseTarget();
             boolean stillVisible=seen!=null;
             if(stillVisible)rememberSight(seen);
@@ -957,7 +1038,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             getLookControl().setLookAt(target,30,30);
             if(targetLight>safe&&acousticOnly()){boundary(heard);return;}
             double horizontal=target.position().subtract(position()).horizontalDistance();
-            boolean inReach=PursuerHuntRules.attack(horizontal,target.getY()-getY(),true);
+            boolean inReach=v9Preview()?swipeReach(target,false):PursuerHuntRules.attack(horizontal,target.getY()-getY(),true);
             if(inReach&&PursuerLightRules.canAttack(ownLight,targetLight,safe)){
                 clearBoundary();getNavigation().stop();setRunIntent(false);
                 if(attackDelay==0&&PursuerLightRules.canAttack(ownLight,targetLight,safe)){

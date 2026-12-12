@@ -69,12 +69,21 @@ public final class EncounterClient {
             if(now&&announcedId!=current.id()){
                 announcedId=current.id();
                 if(current.kind()==EncounterRules.DEAD_SILENCE)warningTicks=100;
-                if(DarknessClient.terrorSoundsEnabled()){
+                if(DarknessClient.terrorSoundsEnabled()&&current.kind()!=EncounterRules.DEAD_SILENCE){
                 SoundEvent cue=SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("was-that-you",current.kind()==2?"darkness.dead_silence_start":"darkness.blackout_start"));
                 mc.getSoundManager().play(SimpleSoundInstance.forUI(cue,0.75f,0.58f));
                 }
             }
             inside=now;
+            if(silence()&&DarknessClient.lightingStrength()>0&&mc.level.random.nextInt(2)==0){
+                // Local smoke haze, bounded particle count; the dense fog is handled by the renderer.
+                for(int i=0;i<3;i++){
+                    double x=mc.player.getX()+(mc.level.random.nextDouble()-0.5)*18,z=mc.player.getZ()+(mc.level.random.nextDouble()-0.5)*18,y=mc.player.getY()+mc.level.random.nextDouble()*3.2;
+                    var q=net.minecraft.core.BlockPos.containing(x,y,z);
+                    if(mc.level.hasChunkAt(q)&&mc.level.getBlockState(q).getCollisionShape(mc.level,q).isEmpty())
+                        mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE,x,y,z,0,0.015,0);
+                }
+            }
             if(!inside){gameNoise=voiceNoise=0;voiceEnabled=false;noiseTimeout=0;}
         });
     }

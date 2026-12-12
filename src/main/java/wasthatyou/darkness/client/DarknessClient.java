@@ -141,7 +141,8 @@ public final class DarknessClient implements ClientModInitializer {
 
     public static boolean terrorSoundsEnabled(){return terrorSounds;}
     public static float worldSoundGain() {
-        return terrorSounds && inActiveWorld() ? Math.min(EncounterClient.silence()?0.30f:1.0f,Math.min((float)TerrorCues.worldGain(shownExposure),TerrorFeedback.roarBackgroundGain())) : 1;
+        if(terrorSounds&&inActiveWorld()&&EncounterClient.silence())return 1.55f;
+        return terrorSounds && inActiveWorld() ? Math.min((float)TerrorCues.worldGain(shownExposure),TerrorFeedback.roarBackgroundGain()) : 1;
     }
     public static float challengeSoundGain(){
         return terrorSounds&&inActiveWorld()?TerrorFeedback.challengeGain():1.0f;
