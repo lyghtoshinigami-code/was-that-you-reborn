@@ -187,6 +187,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
         entityData.set(TARGET_YAW,Mth.wrapDegrees(yaw-lockedBodyYaw));
     }
+    boolean canHearVoice(ServerPlayer player){
+        ensureBounds();
+        return !acousticOnly()&&!repelling()&&!transforming()&&!lightRoaring()&&tickCount>=ignoreUntil
+            &&eligibleMemoryTarget(player)&&PursuerPerception.canHear(true,true,position().distanceTo(player.position()),PursuerHuntRules.ACTION_HEARING);
+    }
     void hear(Vec3 source,ServerPlayer player){
         if(transforming()||repelling()||!isAlive()||tickCount<ignoreUntil)return;
         ensureBounds();

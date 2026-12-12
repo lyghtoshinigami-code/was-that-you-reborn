@@ -47,7 +47,7 @@ public final class EncounterClient {
         ClientTickEvents.END_CLIENT_TICK.register(mc->{
             PursuerAudio.tick(mc);
             while(permission.consumeClick())if(mc.player!=null&&mc.screen==null&&ClientPlayNetworking.canSend(HearingConsentPayload.Request.TYPE)){
-                mc.setScreen(new HearingConsentScreen());ClientPlayNetworking.send(new HearingConsentPayload.Request(0));
+                mc.setScreen(new HearingConsentScreen());ClientPlayNetworking.send(new HearingConsentPayload.Request(4));
             }
             if(current==null)return;
             if(mc.level!=world||mc.player==null||--timeout<=0){clear();return;}

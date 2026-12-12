@@ -17,7 +17,7 @@ final class HearingConsentScreen extends Screen{
     }
     @Override protected void init(){
         int w=Math.min(300,width-24),x=(width-w)/2,y=height-76;
-        addRenderableWidget(Button.builder(Component.translatable("screen.was-that-you.hearing.allow"),b->send(1)).bounds(x,y,w,20).build()).active=allowed!=null;
+        addRenderableWidget(Button.builder(Component.translatable("screen.was-that-you.hearing.allow"),b->send(3)).bounds(x,y,w,20).build()).active=allowed!=null;
         addRenderableWidget(Button.builder(Component.translatable("screen.was-that-you.hearing.deny"),b->send(2)).bounds(x,y+23,w,20).build()).active=allowed!=null;
         addRenderableWidget(Button.builder(Component.translatable("gui.done"),b->onClose()).bounds(x,y+46,w,20).build());
     }

@@ -20,6 +20,9 @@ public final class ManifestationController {
         ServerEntityEvents.ENTITY_UNLOAD.register((entity,world)->{if(body==entity)body=null;});
     }
     public static Form form(){return body==null||!body.isAlive()?Form.NONE:body instanceof ListeningEntity?Form.PURSUER:Form.HUMANOID;}
+    static ListeningEntity normalListener(){
+        return body instanceof ListeningEntity mob&&mob.isAlive()&&!mob.acousticOnly()&&!mob.repelling()&&!mob.transforming()&&!mob.lightRoaring()?mob:null;
+    }
     public static boolean free(){return form()==Form.NONE;}
     public static boolean owns(Entity e){return body==e&&e.isAlive();}
     public static void requestHumanoidExit(){if(body instanceof OtherPresenceEntity other&&other.isAlive())other.requestExit();}

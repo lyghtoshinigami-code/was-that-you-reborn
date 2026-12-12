@@ -34,11 +34,13 @@ public final class BlackoutEvents {
         PayloadTypeRegistry.playS2C().register(HearingConsentPayload.State.TYPE,HearingConsentPayload.State.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(HearingConsentPayload.Request.TYPE,(packet,ctx)->ctx.server().execute(()->{
             var p=ctx.player();if(p.hasDisconnected())return;
-            if(packet.action()==1)EncounterVoiceActivity.allow(p.getUUID(),true);
+            if(packet.action()==1)EncounterVoiceActivity.allow(p.getUUID(),true); // legacy event-only client
             else if(packet.action()==2)EncounterVoiceActivity.allow(p.getUUID(),false);
-            else if(packet.action()!=0)return;
+            else if(packet.action()==3)EncounterVoiceActivity.allowNormal(p.getUUID());
+            else if(packet.action()!=0&&packet.action()!=4)return;
+            boolean broad=packet.action()>=2;
             if(ServerPlayNetworking.canSend(p,HearingConsentPayload.State.TYPE))
-                ServerPlayNetworking.send(p,new HearingConsentPayload.State(EncounterVoiceActivity.allowed(p.getUUID())));
+                ServerPlayNetworking.send(p,new HearingConsentPayload.State(broad?EncounterVoiceActivity.normalAllowed(p.getUUID()):EncounterVoiceActivity.allowed(p.getUUID())));
         }));
         ServerLifecycleEvents.SERVER_STARTED.register(s->{active=null;sequence=0;nextEligible=s.overworld().getGameTime()+EncounterRules.INITIAL_DELAY;EncounterVoiceActivity.clear();});
         ServerLifecycleEvents.SERVER_STOPPING.register(s->{end(s,false);EncounterVoiceActivity.clear();});
@@ -74,7 +76,7 @@ public final class BlackoutEvents {
     public static boolean suppresses(ServerPlayer p){var e=active;return e!=null&&inside(e,p);}
     public static void hear(ServerLevel level,Vec3 source,double radius,ServerPlayer player){
         // Physical game sounds also work on manually spawned Pursuers.
-        // Voice activity still enters here only from the existing opted-in DEAD SILENCE path.
+        // Ordinary game sounds and the existing DEAD SILENCE voice path share this dispatch.
         var search=new net.minecraft.world.phys.AABB(source.x-radius,source.y-radius,source.z-radius,
             source.x+radius,source.y+radius,source.z+radius);
         for(var mob:level.getEntitiesOfClass(ListeningEntity.class,search,m->m.isAlive()&&!m.repelling())){
@@ -160,6 +162,22 @@ public final class BlackoutEvents {
         nextEligible=s.overworld().getGameTime()+EncounterRules.COOLDOWN;
         System.out.println("[WTY ENCOUNTER] ended "+e.kind()+" completed="+completed);
     }
+    private static void tickNormalVoice(){
+        var mob=ManifestationController.normalListener();
+        if(mob==null||!(mob.level() instanceof ServerLevel level)){
+            EncounterVoiceActivity.eligible(Set.of());return;
+        }
+        var ids=new HashSet<UUID>();
+        for(ServerPlayer p:level.players()){
+            if(EncounterVoiceActivity.normalAllowed(p.getUUID())&&mob.canHearVoice(p))ids.add(p.getUUID());
+        }
+        EncounterVoiceActivity.eligible(ids);
+        // Consume on the server thread; the packet callback only records an authorized activity bit.
+        for(ServerPlayer p:level.players()){
+            if(ids.contains(p.getUUID())&&EncounterVoiceActivity.consume(p.getUUID())&&mob.canHearVoice(p))
+                mob.hear(p.position(),p);
+        }
+    }
     private static void tick(MinecraftServer s){
         long time=s.overworld().getGameTime();
         var e=active;
@@ -174,9 +192,11 @@ public final class BlackoutEvents {
                 EncounterVoiceActivity.eligible(ids);
                 if(time%5==0)for(ServerPlayer p:e.level().players())if(EncounterVoiceActivity.consume(p.getUUID()))hear(e.level(),p.position(),12,p);
             }
+            if(e.kind()!=EncounterRules.DEAD_SILENCE)EncounterVoiceActivity.eligible(Set.of());
             if(time%20==0)broadcast(s);
             return;
         }
+        tickNormalVoice();
         if(time<nextEligible||time%100!=0)return;
         nextEligible=time+100;
         for(ServerPlayer p:s.getPlayerList().getPlayers()){
