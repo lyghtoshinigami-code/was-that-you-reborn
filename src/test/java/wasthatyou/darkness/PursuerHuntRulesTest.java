@@ -9,6 +9,13 @@ class PursuerHuntRulesTest {
     assertTrue(PursuerHuntRules.modelYaw(-90,1)>center);
     assertEquals(center,PursuerHuntRules.modelYaw(90,0));
  }
+ @Test void sensoryRanges(){
+    assertEquals(10.0,PursuerHuntRules.SIGHT_RANGE);
+    assertEquals(30,PursuerHuntRules.hearingRange(true,false));
+    assertEquals(40,PursuerHuntRules.hearingRange(true,true));
+    assertEquals(40,PursuerHuntRules.hearingRange(false,false));
+    assertTrue(PursuerHuntRules.ROAM_RADIUS>PursuerHuntRules.ACTION_HEARING);
+ }
  @Test void lightAndAttack(){
     assertTrue(PursuerHuntRules.repel(12,0,10,12));
     assertFalse(PursuerHuntRules.repel(3,12,3.2,12));

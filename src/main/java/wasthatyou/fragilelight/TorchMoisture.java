@@ -23,6 +23,15 @@ public final class TorchMoisture {
     }
     public static boolean damp(ItemStack s){return progress(s)>0;}
     public static int light(ItemStack s){return FragileRules.light(stage(s));}
+    /** Applies the existing extinguished state to the active torch stack, without consuming items. */
+    public static ItemStack extinguish(ItemStack s){
+        if(!torch(s)||light(s)==0)return s;
+        var result=s.copy();
+        var tag=s.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag();
+        tag.remove(LEGACY);tag.putInt(KEY,FragileRules.MAX_MOISTURE);tag.putBoolean(OUT,true);
+        result.set(DataComponents.CUSTOM_DATA,CustomData.of(tag));
+        return result;
+    }
     public static ItemStack update(ItemStack s,boolean wet,boolean heat){
         if(!torch(s))return s;
         int old=progress(s),next=FragileRules.moistureProgress(old,wet,heat);

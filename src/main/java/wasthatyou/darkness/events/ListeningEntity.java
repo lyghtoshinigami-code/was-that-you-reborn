@@ -79,6 +79,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private boolean temporary,natural;
     private int boundaryAge,boundaryWait,ignoreUntil,uninterested,previousBodyLight=-1,eyeGrace,lightMode,modeAge,clearLightTicks;
     private BlockPos roarTorch;
+    private UUID roarPlayer;
+    private net.minecraft.world.InteractionHand roarHand;
     private boolean leaveAfterFlee;
     private Vec3 boundaryAnchor;
     private Vec3 previousLightPosition;
@@ -89,7 +91,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     public ListeningEntity(EntityType<? extends ListeningEntity> type,Level level){super(type,level);}
     public static AttributeSupplier.Builder attributes(){
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
-            .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,16).add(Attributes.KNOCKBACK_RESISTANCE,1.0);
+            .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0);
     }
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
@@ -163,7 +165,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     void bind(BlackoutRegion region){bounds=region;}
     private boolean inside(Vec3 pos){return bounds!=null&&bounds.contains(Mth.floor(pos.x),Mth.floor(pos.y),Mth.floor(pos.z));}
     private void ensureBounds(){
-        if(bounds==null){var pos=blockPosition();bounds=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),EncounterRules.RADIUS,EncounterRules.HALF_HEIGHT);}
+        if(bounds==null){var pos=blockPosition();bounds=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),PursuerHuntRules.ROAM_RADIUS,PursuerHuntRules.ROAM_HEIGHT);}
     }
     private void lockBody(){
         getNavigation().stop();setSprinting(false);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);
@@ -286,7 +288,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         patrolWait=20+random.nextInt(21);
     }
-    private void clearBoundary(){boundaryAge=boundaryWait=clearLightTicks=0;boundaryVisited.clear();boundaryAnchor=null;roarTorch=null;leaveAfterFlee=false;lightMode(0);}
+    private void clearBoundary(){boundaryAge=boundaryWait=clearLightTicks=0;boundaryVisited.clear();boundaryAnchor=null;roarTorch=null;roarPlayer=null;roarHand=null;leaveAfterFlee=false;lightMode(0);}
     private void abandon(){
         clearBoundary();heard=null;heardPlayer=focusedPlayer=null;
         entityData.set(VISUAL_CONFIRMED,false);entityData.set(INVESTIGATING,false);eyeGrace=0;entityData.set(EYE_LEVEL,0);
@@ -320,6 +322,26 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         setSprinting(true);
         return getNavigation().moveTo(bestPath,PursuerHuntRules.RUN_SPEED);
     }
+    private net.minecraft.world.InteractionHand findHeldTorch(ServerPlayer player){
+        if(player==null||!visiblePlayer(player)||distanceToSqr(player)>PursuerHuntRules.ROAR_RANGE*PursuerHuntRules.ROAR_RANGE)return null;
+        for(var hand:net.minecraft.world.InteractionHand.values()){
+            var stack=player.getItemInHand(hand);
+            if(wasthatyou.fragilelight.TorchMoisture.torch(stack)&&wasthatyou.fragilelight.TorchMoisture.light(stack)>0&&!player.isUnderWater())return hand;
+        }
+        return null;
+    }
+    private void affectHeldTorch(){
+        var p=resolve(roarPlayer);
+        if(p==null||roarHand==null||!visiblePlayer(p)||distanceToSqr(p)>PursuerHuntRules.ROAR_RANGE*PursuerHuntRules.ROAR_RANGE)return;
+        var stack=p.getItemInHand(roarHand);
+        if(!wasthatyou.fragilelight.TorchMoisture.torch(stack)||wasthatyou.fragilelight.TorchMoisture.light(stack)==0)return;
+        p.setItemInHand(roarHand,wasthatyou.fragilelight.TorchMoisture.extinguish(stack));
+        p.getInventory().setChanged();
+        var level=(ServerLevel)level();
+        var eye=p.getEyePosition();
+        level.sendParticles(net.minecraft.core.particles.ParticleTypes.SMOKE,eye.x,eye.y-0.45,eye.z,8,0.20,0.15,0.20,0.02);
+        System.out.println("[WTY PURSUER] roar extinguished held torch");
+    }
     private BlockPos findRoarTorch(Vec3 anchor){
         var level=(ServerLevel)level();
         BlockPos center=BlockPos.containing(anchor),best=null;
@@ -329,7 +351,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(!level.hasChunkAt(q)||!wasthatyou.fragilelight.TorchWeather.canExtinguish(level,q))continue;
             Vec3 point=Vec3.atCenterOf(q);
             double d=distanceToSqr(point);
-            if(d>64||d>=nearest)continue;
+            if(d>PursuerHuntRules.ROAR_RANGE*PursuerHuntRules.ROAR_RANGE||d>=nearest)continue;
             if(level.clip(new net.minecraft.world.level.ClipContext(getEyePosition(),point,
                     net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()
                     !=net.minecraft.world.phys.HitResult.Type.MISS)continue;
@@ -377,17 +399,22 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(sees)getLookControl().setLookAt(target,30,30);
         else getLookControl().setLookAt(refuge.x,refuge.y+1,refuge.z,25,25);
         if(lightMode==3){
-            if(modeAge==30&&roarTorch!=null){
+            if(modeAge==30&&roarPlayer!=null)affectHeldTorch();
+            else if(modeAge==30&&roarTorch!=null){
                 var level=(ServerLevel)level();
                 if(level.hasChunkAt(roarTorch)&&level.clip(new net.minecraft.world.level.ClipContext(getEyePosition(),Vec3.atCenterOf(roarTorch),
                         net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()
                         ==net.minecraft.world.phys.HitResult.Type.MISS)
                     wasthatyou.fragilelight.TorchWeather.extinguish(level,roarTorch);
             }
-            if(modeAge>=61){roarTorch=null;lightMode(2);boundaryAge=Math.max(boundaryAge,PursuerAdaptation.boundaryTicks()-60);}
+            if(modeAge>=61){roarTorch=null;roarPlayer=null;roarHand=null;lightMode(2);boundaryAge=Math.max(boundaryAge,PursuerAdaptation.boundaryTicks()-60);}
             return;
         }
         if(modeAge==60&&sees&&random.nextInt(3)==0){
+            roarHand=findHeldTorch(target);
+            if(roarHand!=null){
+                roarPlayer=target.getUUID();roarTorch=null;lightMode(3);return;
+            }
             roarTorch=findRoarTorch(refuge);
             if(roarTorch!=null){lightMode(3);return;}
         }
@@ -480,7 +507,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             for(ServerPlayer p:((ServerLevel)level()).players()){
                 if(!eligibleTarget(p)||distanceToSqr(p)>=nearest||!visiblePlayer(p))continue;
                 Vec3 dir=p.getEyePosition().subtract(getEyePosition());
-                if(dir.normalize().dot(getLookAngle())<0.45)continue;
+                if(dir.normalize().dot(getLookAngle())<PursuerHuntRules.VISION_DOT)continue;
                 candidate=p;nearest=distanceToSqr(p);
             }
         }

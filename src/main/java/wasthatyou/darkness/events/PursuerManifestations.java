@@ -29,7 +29,7 @@ public final class PursuerManifestations {
             var e=entry.getValue();var p=e.owner();
             boolean end=!online.contains(entry.getKey())||!p.isAlive()||p.isCreative()||p.isSpectator()
                     ||p.isSleeping()||p.hasDisconnected()||p.level()!=e.entity().level()
-                    ||p.distanceToSqr(e.entity())>32*32||!e.entity().isAlive()||BlackoutEvents.suppresses(p);
+                    ||p.distanceToSqr(e.entity())>(e.entity().repelling()?32*32:PursuerHuntRules.ROAM_RADIUS*PursuerHuntRules.ROAM_RADIUS)||!e.entity().isAlive()||BlackoutEvents.suppresses(p);
             if(end)e.entity().discard();
             return end;
         });
@@ -77,7 +77,7 @@ public final class PursuerManifestations {
                 if(cave&&(path==null||!path.canReach())){mob.discard();continue;}
                 if(!cave&&(path==null||path.getNodeCount()<2)){mob.discard();continue;}
                 // Route validation is not a sensory sample: do not give the AI the live target position.
-                mob.bind(new BlackoutRegion(p.blockPosition().getX(),p.blockPosition().getY(),p.blockPosition().getZ(),24,10));
+                mob.bind(new BlackoutRegion(p.blockPosition().getX(),p.blockPosition().getY(),p.blockPosition().getZ(),PursuerHuntRules.ROAM_RADIUS,PursuerHuntRules.ROAM_HEIGHT));
                 mob.markTemporary();mob.markNatural();
                 if(level.addFreshEntity(mob)&&ManifestationController.owns(mob)){track(p,mob);mob.setYBodyRot(mob.getYRot());mob.setYHeadRot(mob.getYRot());return true;}
                 mob.discard();
