@@ -2,7 +2,7 @@
   "parent": "was-that-you:reborn/something_is_wrong",
   "display": {
     "icon": {
-      "id": "minecraft:torch"
+      "id": "was-that-you:icon_powerless"
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.powerless"

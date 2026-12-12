@@ -44,5 +44,11 @@
   "item.was-that-you.listener_spawn_egg": "Ovo gerador de He Wanted to Be",
   "advancement.was-that-you.reborn.adaptation": "Adaptation",
   "advancement.was-that-you.reborn.adaptation.description": "Aquilo que funcionava ontem já não funciona hoje.",
-  "entity.was-that-you.other_presence": "Observador"
+  "entity.was-that-you.other_presence": "Observador",
+  "item.was-that-you.icon_something_is_wrong": "Something Is Wrong",
+  "item.was-that-you.icon_before_nightfall": "Before Nightfall",
+  "item.was-that-you.icon_not_yet": "Let There Be Light",
+  "item.was-that-you.icon_another_morning": "Another Morning",
+  "item.was-that-you.icon_powerless": "Powerless",
+  "item.was-that-you.icon_not_a_sound": "Not a Sound"
 }

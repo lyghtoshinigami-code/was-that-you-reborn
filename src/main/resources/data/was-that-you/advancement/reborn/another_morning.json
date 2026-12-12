@@ -2,7 +2,7 @@
   "parent": "was-that-you:reborn/root",
   "display": {
     "icon": {
-      "id": "minecraft:sunflower"
+      "id": "was-that-you:icon_another_morning"
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.another_morning"

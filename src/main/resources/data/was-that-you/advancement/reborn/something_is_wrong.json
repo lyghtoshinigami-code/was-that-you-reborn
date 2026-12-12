@@ -2,7 +2,7 @@
   "parent": "was-that-you:reborn/root",
   "display": {
     "icon": {
-      "id": "minecraft:sculk_sensor"
+      "id": "was-that-you:icon_something_is_wrong"
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.something_is_wrong"

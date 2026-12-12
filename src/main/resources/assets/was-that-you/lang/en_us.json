@@ -44,5 +44,11 @@
   "item.was-that-you.listener_spawn_egg": "He Wanted to Be Spawn Egg",
   "advancement.was-that-you.reborn.adaptation": "Adaptation",
   "advancement.was-that-you.reborn.adaptation.description": "What worked yesterday no longer works today.",
-  "entity.was-that-you.other_presence": "Watcher"
+  "entity.was-that-you.other_presence": "Watcher",
+  "item.was-that-you.icon_something_is_wrong": "Something Is Wrong",
+  "item.was-that-you.icon_before_nightfall": "Before Nightfall",
+  "item.was-that-you.icon_not_yet": "Let There Be Light",
+  "item.was-that-you.icon_another_morning": "Another Morning",
+  "item.was-that-you.icon_powerless": "Powerless",
+  "item.was-that-you.icon_not_a_sound": "Not a Sound"
 }

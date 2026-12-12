@@ -2,7 +2,7 @@
   "parent": "was-that-you:reborn/root",
   "display": {
     "icon": {
-      "id": "minecraft:torch"
+      "id": "was-that-you:icon_before_nightfall"
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.before_nightfall"
