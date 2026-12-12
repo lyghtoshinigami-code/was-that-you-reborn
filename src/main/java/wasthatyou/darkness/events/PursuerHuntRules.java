@@ -6,7 +6,8 @@ public final class PursuerHuntRules {
     public static final double SIGHT_RANGE=10.0, ATTACK_RANGE=2.1, REPEL_RANGE=3.2;
     public static final int STEP_HEARING=30, ACTION_HEARING=40, ROAM_RADIUS=48, ROAM_HEIGHT=24;
     public static final double ROAR_RANGE=10.0;
-    public static final double VISION_DOT=0.20;
+    public static final double VISION_DOT=-0.25; // broad peripheral vision, not vision directly behind
+    public static final int HEARING_SAMPLE_TICKS=2;
     public static int hearingRange(boolean step,boolean sprinting){return step&&!sprinting?STEP_HEARING:ACTION_HEARING;}
     public static final int ATTACK_COOLDOWN=24, REPATH_TICKS=10;
     private PursuerHuntRules(){}

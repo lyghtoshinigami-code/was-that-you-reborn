@@ -20,7 +20,7 @@ public final class PursuerPerception {
      * Reject teleport-sized jumps, sneaking, flight and stationary players. */
     public static boolean walkingSample(boolean eligible,boolean sneaking,boolean grounded,double horizontalDistanceSquared){
         return eligible&&!sneaking&&grounded&&Double.isFinite(horizontalDistanceSquared)
-                &&horizontalDistanceSquared>=0.04&&horizontalDistanceSquared<=16.0;
+                &&horizontalDistanceSquared>=0.0025&&horizontalDistanceSquared<=4.0;
     }
     public static boolean canHear(boolean eligible,boolean withinBounds,double distance,double radius){
         return eligible&&withinBounds&&EncounterRules.audible(distance,false,radius);

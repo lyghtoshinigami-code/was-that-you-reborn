@@ -36,6 +36,19 @@ class PursuerPerceptionTest {
         assertFalse(PursuerPerception.walkingSample(true,false,true,25));
         assertFalse(PursuerPerception.walkingSample(true,false,true,Double.NaN));
     }
+    @Test void ordinaryReactionIsPromptAndDoesNotRestart(){
+        var a=new PursuerAttention();
+        assertTrue(a.hearNormal());
+        for(int i=0;i<7;i++){assertFalse(a.hearNormal());a.tick();}
+        assertEquals(PursuerAttention.Phase.TARGET,a.phase());
+        a.tick();assertEquals(PursuerAttention.Phase.PURSUE,a.phase());
+        a.confirmVisualNormal();
+        for(int i=0;i<13;i++)a.tick();
+        assertEquals(PursuerAttention.Phase.PURSUE,a.phase());
+        assertTrue(PursuerPerception.walkingSample(true,false,true,0.01));
+        assertTrue(PursuerPerception.canAcquire(false,true,100,true,-0.2));
+        assertFalse(PursuerPerception.canAcquire(false,true,100,true,-1));
+    }
     @Test void eyesFollowConfirmation(){
         assertEquals(0f,PursuerPerception.eyeIntensity(false,true,false,false,0,0));
         assertTrue(PursuerPerception.eyeIntensity(false,true,false,false,6,0)>0);

@@ -46,8 +46,12 @@ final class PursuerSensors {
         double distance=mob.distanceToSqr(p);
         if(!PursuerPerception.withinSight(distance,PursuerHuntRules.SIGHT_RANGE))return false;
         Vec3 direction=p.position().subtract(mob.position()).multiply(1,0,1);
-        Vec3 forward=mob.getLookAngle().multiply(1,0,1);
-        double dot=direction.lengthSqr()<0.000001?1:direction.normalize().dot(forward.normalize());
+        // Use horizontal head/body rotation, independent of pitch and idle animation.
+        double head=Math.toRadians(mob.getYHeadRot()),body=Math.toRadians(mob.yBodyRot);
+        Vec3 headForward=new Vec3(-Math.sin(head),0,Math.cos(head));
+        Vec3 bodyForward=new Vec3(-Math.sin(body),0,Math.cos(body));
+        Vec3 unit=direction.normalize();
+        double dot=direction.lengthSqr()<0.000001?1:Math.max(unit.dot(headForward),unit.dot(bodyForward));
         return PursuerPerception.canAcquire(false,true,distance,visibleBody(p),dot);
     }
     /** Keep a confirmed target while actually visible. A heard identity alone is not confirmation. */
@@ -77,10 +81,12 @@ final class PursuerSensors {
             if(distance>PursuerHuntRules.ACTION_HEARING)continue;
             UUID id=p.getUUID();present.add(id);
             FootSample prior=footsteps.put(id,new FootSample(position,now));
-            if(prior==null||now-prior.tick()!=5)continue;
+            if(prior==null||now-prior.tick()<1||now-prior.tick()>PursuerHuntRules.HEARING_SAMPLE_TICKS+2)continue;
             Vec3 delta=position.subtract(prior.position());
+            // Server onGround may briefly be false at steps/slabs. Verify physical support as a fallback.
+            boolean supported=p.onGround()||!level.noCollision(p,p.getBoundingBox().move(0,-0.16,0));
             if(Math.abs(delta.y)>1.5||!PursuerPerception.walkingSample(true,p.isShiftKeyDown(),
-                    p.onGround()&&!p.getAbilities().flying&&!p.isPassenger(),delta.horizontalDistanceSqr()))continue;
+                    supported&&!p.getAbilities().flying&&!p.isPassenger(),delta.horizontalDistanceSqr()))continue;
             int range=PursuerHuntRules.hearingRange(true,p.isSprinting());
             if(distance<best&&PursuerPerception.canHear(true,true,distance,range)){
                 nearest=new HeardStep(p,position);best=distance;

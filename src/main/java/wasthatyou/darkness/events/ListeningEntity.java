@@ -192,12 +192,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!inside(source)||player!=null&&(player.isCreative()||player.isSpectator()||!player.isAlive()))return;
         if(focusedPlayer!=null&&visiblePlayer(resolve(focusedPlayer)))return;
         UUID id=player==null?null:player.getUUID();
+        boolean newEvidence=!targetMemory.active(tickCount);
         if(!targetMemory.observe(id,source,tickCount,PursuerTargetMemory.Sense.SOUND))return;
+        if(newEvidence)System.out.println("[WTY PURSUER SENSOR] HEARD distance="+String.format(java.util.Locale.ROOT,"%.1f",position().distanceTo(source)));
         everEngaged=true;heard=source;heardPlayer=id;searchWait=0;uninterested=0;
         // Sound refreshes evidence without interrupting a committed light reaction or attack.
         if(lightMode!=0||attackPose>0)return;
-        boolean first=attention.hear(PursuerAttention.MIN_REACTION+random.nextInt(PursuerAttention.MAX_REACTION-PursuerAttention.MIN_REACTION+1));
+        boolean first=acousticOnly()?attention.hear(PursuerAttention.MIN_REACTION+random.nextInt(PursuerAttention.MAX_REACTION-PursuerAttention.MIN_REACTION+1)):attention.hearNormal();
         if(first){
+            if(!acousticOnly())faceBoundary(source);
             lockedBodyYaw=yBodyRot;
             lockBody();
             entityData.set(TARGET_AGE,0);
@@ -220,10 +223,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         UUID known=evidence==null?null:evidence.player();
         // Previously confirmed identities may be reacquired only with real LOS and range.
         ServerPlayer tracked=evidence!=null&&evidence.sense()==PursuerTargetMemory.Sense.SIGHT?resolve(known):resolve(focusedPlayer);
-        return sensors.visualTarget(tracked,resolve(known),tickCount%5==0,this::eligibleMemoryTarget);
+        return sensors.visualTarget(tracked,resolve(known),true,this::eligibleMemoryTarget);
     }
     private void rememberSight(ServerPlayer p){
+        var old=targetMemory.current(tickCount);
         if(!targetMemory.observe(p.getUUID(),p.position(),tickCount,PursuerTargetMemory.Sense.SIGHT))return;
+        if(old==null||old.sense()!=PursuerTargetMemory.Sense.SIGHT||!p.getUUID().equals(old.player()))
+            System.out.println("[WTY PURSUER SENSOR] SEEN distance="+String.format(java.util.Locale.ROOT,"%.1f",distanceTo(p)));
         everEngaged=true;focusedPlayer=heardPlayer=p.getUUID();heard=p.position();searchWait=0;uninterested=0;
     }
     private boolean lightBlockedMovement;
@@ -290,7 +296,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private void abandon(){
         clearBoundary();targetMemory.clear();attention.clear();heard=null;heardPlayer=focusedPlayer=null;searchWait=0;
         entityData.set(VISUAL_CONFIRMED,false);entityData.set(INVESTIGATING,false);eyeGrace=0;entityData.set(EYE_LEVEL,0);
-        getNavigation().stop();setRunIntent(false);ignoreUntil=tickCount+200;patrolWait=40;
+        getNavigation().stop();setRunIntent(false);ignoreUntil=tickCount+(acousticOnly()?200:20);patrolWait=40;
         if(natural)discard();
     }
     private Path route(Vec3 target){
@@ -533,7 +539,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         checkAdaptation(ownLight);
         // Existing event-based hearing remains authoritative for actions. Supplement footsteps
         // in normal roaming only; the special acoustic encounter keeps its original rules.
-        if(!acousticOnly()&&tickCount>=ignoreUntil&&tickCount%5==0){
+        if(!acousticOnly()&&tickCount>=ignoreUntil&&tickCount%PursuerHuntRules.HEARING_SAMPLE_TICKS==0){
             var step=sensors.walkingSound(this::eligibleMemoryTarget);
             if(step!=null)hear(step.position(),step.player());
         }
@@ -560,7 +566,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             rememberSight(candidate);
             if(tickCount%20==0)PresenceMemory.get((ServerLevel)level()).observe(this,candidate,PresenceRules.mayLearn(PursuerAdaptation.day((ServerLevel)level())));
             if(newlyConfirmed){
-                attention.confirmVisual();lockedBodyYaw=yBodyRot;
+                attention.confirmVisualNormal();lockedBodyYaw=yBodyRot;
                 lockBody();entityData.set(TARGET_AGE,0);visualReactionCooldown=45;
                 updateHeadDirection();return;
             }
