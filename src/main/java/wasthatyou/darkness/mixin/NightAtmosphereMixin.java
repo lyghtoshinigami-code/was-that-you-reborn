@@ -27,6 +27,8 @@ abstract class NightAtmosphereMixin {
         int sky = level.getBrightness(LightLayer.SKY,pos);
         int block = level.getBrightness(LightLayer.BLOCK,pos);
         double density = AtmosphereRules.density(level.getDayTime(),sky,block,DarknessClient.visualExposure());
+        // DEAD SILENCE should be navigable: keep the atmosphere, but reduce the mod's extra fog.
+        if(wasthatyou.darkness.client.EncounterClient.visualEncounter(pos)==2)density=Math.min(density,0.25);
         float start = RenderSystem.getShaderFogStart();
         float end = RenderSystem.getShaderFogEnd();
         // Never replace already stronger fog (e.g. vanilla status effects).

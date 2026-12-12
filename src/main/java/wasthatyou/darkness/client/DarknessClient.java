@@ -97,13 +97,15 @@ public final class DarknessClient implements ClientModInitializer {
         try {
             Files.createDirectories(file.getParent());
             if (!Files.exists(file)) Files.writeString(file,
-                    "# Visual accessibility: full, reduced or off\nvisualMode=full\nterrorSounds=true\nterrorTremor=true\nnightOpen=0.075\nnightCave=0.008\nnightBlackout=0.012\ndeadSilenceVisibility=0.045\n");
+                    "# Visual accessibility: full, reduced or off\nvisualMode=full\nterrorSounds=true\nterrorTremor=true\nnightOpen=0.075\nnightCave=0.008\nnightBlackout=0.012\ndeadSilenceVisibility=0.14\n");
             var properties = new Properties();
             try (var reader = Files.newBufferedReader(file)) { properties.load(reader); }
             nightOpen=readVisual(properties,"nightOpen",0.075);
             nightCave=readVisual(properties,"nightCave",0.008);
             nightBlackout=readVisual(properties,"nightBlackout",0.012);
             nightSilence=readVisual(properties,"deadSilenceVisibility",wasthatyou.darkness.NightVisibility.DEFAULT_SILENCE);
+            // Upgrade the previous shipped default, without overriding other custom settings.
+            if(Math.abs(nightSilence-0.045)<0.000001)nightSilence=wasthatyou.darkness.NightVisibility.DEFAULT_SILENCE;
             String mode = properties.getProperty("visualMode", "full").strip();
             terrorSounds = Boolean.parseBoolean(properties.getProperty("terrorSounds","true"));
             terrorTremor = Boolean.parseBoolean(properties.getProperty("terrorTremor","true"));
@@ -148,6 +150,7 @@ public final class DarknessClient implements ClientModInitializer {
     private static void renderWarning(GuiGraphics g) {
         if (!inActiveWorld() || visualMode.equals("off") || Minecraft.getInstance().options.hideGui) return;
         double severity = PresenceVisuals.current()*(visualMode.equals("reduced")?0.40:1.0);
+        if(EncounterClient.silence())severity*=0.35;
         if(severity<0.003)return;
         int w = g.guiWidth(), h = g.guiHeight();
         int depth = (int)(Math.min(w,h)*(0.20+0.22*severity));

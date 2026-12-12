@@ -17,7 +17,7 @@ class NightVisibilityTest {
     }
     @Test void deadSilenceDefaultBrighterThanOrdinaryCave(){
         assertTrue(NightVisibility.DEFAULT_SILENCE>NightVisibility.DEFAULT_CAVE);
-        assertEquals(0.045,NightVisibility.floor(0,18000,0.075,0.008,2,0.012,NightVisibility.DEFAULT_SILENCE),1e-9);
+        assertEquals(0.14,NightVisibility.floor(0,18000,0.075,0.008,2,0.012,NightVisibility.DEFAULT_SILENCE),1e-9);
     }
     @Test void smoothTransitionAndPixelFloor(){
         assertTrue(floor(15,12500,0)>floor(15,11000,0));
