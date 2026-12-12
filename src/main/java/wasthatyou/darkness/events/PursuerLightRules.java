@@ -22,6 +22,9 @@ public final class PursuerLightRules {
     public static boolean edgeInvaded(int settledLight,int currentLight,int tolerance){
         return currentLight>tolerance||currentLight>=settledLight+2;
     }
+    public static boolean canResumeHunt(boolean evidence,int bodyLight,int targetLight,int tolerance){
+        return evidence&&canAttack(bodyLight,targetLight,tolerance);
+    }
     public static boolean directlyRepelled(int bodyLight,int threshold){return bodyLight>=threshold;}
     public static boolean adaptedTorchCrossing(int previous,int current,int tolerance,boolean moved,boolean torchLight){
         return tolerance>=10&&moved&&previous<=7&&current>7&&current<=10&&torchLight;

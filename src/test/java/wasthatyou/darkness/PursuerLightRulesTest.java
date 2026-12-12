@@ -25,6 +25,14 @@ class PursuerLightRulesTest{
    assertFalse(PursuerLightRules.canMove(9,10,7,12));
    assertFalse(PursuerLightRules.canAttack(8,0,7));
  }
+ @Test void pursuitReleaseDoesNotRequireVisionOrWaitingTimer(){
+   assertTrue(PursuerLightRules.canResumeHunt(true,1,0,7));
+   assertTrue(PursuerLightRules.canResumeHunt(true,7,7,7));
+   assertFalse(PursuerLightRules.canResumeHunt(false,0,0,7));
+   assertFalse(PursuerLightRules.canResumeHunt(true,8,0,7));
+   assertFalse(PursuerLightRules.canResumeHunt(true,1,10,7));
+   assertTrue(PursuerLightRules.canResumeHunt(true,1,10,10));
+ }
  @Test void dimMovingEdge(){
    assertTrue(PursuerLightRules.edgeRank(1,7)<PursuerLightRules.edgeRank(3,7));
    assertTrue(PursuerLightRules.edgeRank(7,7)<PursuerLightRules.edgeRank(0,7));

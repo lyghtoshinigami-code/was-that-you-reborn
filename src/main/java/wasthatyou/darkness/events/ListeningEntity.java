@@ -404,6 +404,31 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         return best;
     }
+    /** The light boundary is interruptible. A safe known destination takes precedence
+     * over an ongoing retreat or wait, but never over the physical LIGHT REPEL. */
+    private boolean resumeFromBoundary(ServerPlayer target,Vec3 anchor){
+        var evidence=targetMemory.current(tickCount);
+        int safe=tolerance(),own=bodyLight(position());
+        int destinationLight=target!=null?playerLight(target):lightAt(anchor);
+        if(!PursuerLightRules.canResumeHunt(evidence!=null,own,destinationLight,safe))return false;
+        boolean inReach=target!=null&&PursuerHuntRules.attack(
+                target.position().subtract(position()).horizontalDistance(),target.getY()-getY(),true);
+        boolean atEvidence=target==null&&position().distanceTo(anchor)<=1.1;
+        routeLightBlocked=false;
+        Path path=inReach||atEvidence?null:route(anchor);
+        if(!inReach&&!atEvidence&&path==null)return false;
+        if(path!=null&&!getNavigation().moveTo(path,PursuerHuntRules.RUN_SPEED))return false;
+        if(path==null)holdPosition();
+        else {setDeltaMovement(0,getDeltaMovement().y,0);setRunIntent(true);}
+        clearBoundary();
+        attention.resumePursuit();
+        entityData.set(TARGET_AGE,-1);
+        entityData.set(INVESTIGATING,target==null);
+        repath=path==null?0:PursuerHuntRules.REPATH_TICKS;
+        routeFailures=0;
+        System.out.println("[WTY PURSUER] LIGHT BOUNDARY -> "+(target==null?"INVESTIGATE":"PURSUE")+" own="+own+" target="+destinationLight);
+        return true;
+    }
     private void boundary(Vec3 anchor){
         var target=senseTarget();
         boolean sees=target!=null;
@@ -415,6 +440,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         boundaryAnchor=anchor;
         entityData.set(VISUAL_CONFIRMED,sees);updateEyes(sees);
+        // Evaluate release BEFORE any retreat/wait branch can return. No arbitrary delay.
+        if(lightMode!=0&&resumeFromBoundary(target,anchor))return;
         if(lightMode==0){
             holdPosition();entityData.set(TARGET_AGE,-1);
             attackPose=0;entityData.set(ATTACK_POSE,0);entityData.set(INVESTIGATING,false);
@@ -448,17 +475,6 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 settledLight=localLight;edgeRetry=20;
             }
             return;
-        }
-        boolean protectedTarget=sees?playerLight(target)>tolerance():lightAt(anchor)>tolerance();
-        clearLightTicks=!protectedTarget&&sees?clearLightTicks+1:0;
-        if(clearLightTicks>=10&&modeAge%20==0){
-            routeLightBlocked=false;
-            var path=route(anchor);
-            if(path!=null){
-                clearBoundary();attention.resumePursuit();repath=PursuerHuntRules.REPATH_TICKS;
-                if(getNavigation().moveTo(path,PursuerHuntRules.RUN_SPEED))setRunIntent(true);
-                return;
-            }
         }
         if(!sees&&!targetMemory.active(tickCount)&&boundaryAge>=PursuerAdaptation.boundaryTicks()){
             lightMode(4);lastBoundaryPosition=position();stalledTicks=0;
