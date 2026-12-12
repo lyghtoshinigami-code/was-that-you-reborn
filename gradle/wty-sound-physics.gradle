@@ -1,38 +1,49 @@
-// Explicit preset application, preserving all unrelated user preferences.
+// Apply the WTY acoustic profile once on development launch; allow explicit reapplication.
+def acousticConfig = layout.projectDirectory.file('run/config/sound_physics_remastered/soundphysics.properties').asFile
+def acousticMarker = new File(acousticConfig.parentFile, '.wty-dread-profile-v1')
+def atmosphereEnabled = providers.gradleProperty('wtyAtmosphereMods').orElse('true').get().toBoolean()
+def acousticProfile = [
+    enabled:'true',
+    attenuation_factor:'0.65',
+    reverb_gain:'1.65',
+    reverb_brightness:'0.72',
+    reverb_distance:'3.0',
+    reverb_attenuation_distance:'0.0',
+    block_absorption:'1.15',
+    default_block_reflectivity:'1.25',
+    default_block_occlusion_factor:'1.25',
+    sound_distance_allowance:'4.0',
+    air_absorption:'1.35',
+    evaluate_ambient_sounds:'true',
+    environment_evaluation_ray_count:'32',
+    environment_evaluation_ray_bounces:'8',
+    sound_direction_evaluation:'true',
+    redirect_non_occluded_sounds:'true',
+    simple_voice_chat_integration:'true',
+    simple_voice_chat_hear_self:'true'
+]
+def applyAcoustics = { File config, File marker, Map profile ->
+    config.parentFile.mkdirs()
+    def props = new Properties()
+    if (config.exists()) {
+        config.withInputStream { props.load(it) }
+        def backup = new File(config.parentFile, 'soundphysics.properties.wty-backup')
+        if (!backup.exists()) java.nio.file.Files.copy(config.toPath(), backup.toPath())
+    }
+    profile.each { key, value -> props.setProperty(key, value) }
+    config.withOutputStream { props.store(it, 'WTY DREAD acoustic profile') }
+    marker.text = 'WTY DREAD v1\n'
+    println '[WTY AUDIO] Dramatic reflections and local voice echo preset applied.'
+}
 tasks.register('wtyDreadAudio') {
     group = 'wty'
-    description = 'Apply the dramatic Sound Physics profile to the local development client.'
-    doLast {
-        def config = layout.projectDirectory.file('run/config/sound_physics_remastered/soundphysics.properties').asFile
-        config.parentFile.mkdirs()
-        def props = new Properties()
-        if (config.exists()) {
-            config.withInputStream { props.load(it) }
-            def backup = new File(config.parentFile, 'soundphysics.properties.wty-backup')
-            if (!backup.exists()) java.nio.file.Files.copy(config.toPath(), backup.toPath())
-        }
-        def profile = [
-            enabled:'true',
-            attenuation_factor:'0.65',
-            reverb_gain:'1.65',
-            reverb_brightness:'0.72',
-            reverb_distance:'3.0',
-            reverb_attenuation_distance:'0.0',
-            block_absorption:'1.15',
-            default_block_reflectivity:'1.25',
-            default_block_occlusion_factor:'1.25',
-            sound_distance_allowance:'4.0',
-            air_absorption:'1.35',
-            evaluate_ambient_sounds:'true',
-            environment_evaluation_ray_count:'32',
-            environment_evaluation_ray_bounces:'8',
-            sound_direction_evaluation:'true',
-            redirect_non_occluded_sounds:'true',
-            simple_voice_chat_integration:'true',
-            simple_voice_chat_hear_self:'true'
-        ]
-        profile.each { key, value -> props.setProperty(key, value) }
-        config.withOutputStream { props.store(it, 'WTY DREAD acoustic profile') }
-        println '[WTY AUDIO] Dramatic reflections and local voice echo preset applied.'
-    }
+    description = 'Explicitly reapply the dramatic Sound Physics profile.'
+    doLast { applyAcoustics(acousticConfig, acousticMarker, acousticProfile) }
 }
+def prepareAcoustics = tasks.register('wtyPrepareDreadAudio') {
+    group = 'wty'
+    description = 'Initialize the Sound Physics profile once, preserving later manual settings.'
+    onlyIf { atmosphereEnabled && (!acousticMarker.exists() || !acousticConfig.exists()) }
+    doLast { applyAcoustics(acousticConfig, acousticMarker, acousticProfile) }
+}
+tasks.named('runClient') { dependsOn(prepareAcoustics) }
