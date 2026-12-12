@@ -78,7 +78,7 @@ public final class BlackoutEvents {
         var search=new net.minecraft.world.phys.AABB(source.x-radius,source.y-radius,source.z-radius,
             source.x+radius,source.y+radius,source.z+radius);
         for(var mob:level.getEntitiesOfClass(ListeningEntity.class,search,m->m.isAlive()&&!m.repelling())){
-            if(EncounterRules.audible(mob.position().distanceTo(source),false,radius))mob.hear(source,player);
+            if(PursuerPerception.canHear(player==null||player.isAlive()&&!player.isCreative()&&!player.isSpectator(),true,mob.position().distanceTo(source),radius))mob.hear(source,player);
         }
     }
     private static ListeningEntity spawn(ServerPlayer p,BlackoutRegion region){

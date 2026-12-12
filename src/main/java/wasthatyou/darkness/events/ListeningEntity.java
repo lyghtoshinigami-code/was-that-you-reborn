@@ -70,6 +70,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Integer> LIGHT_BEHAVIOR=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> EYE_LEVEL=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private final PursuerAttention attention=new PursuerAttention();
+    private final PursuerSensors sensors=new PursuerSensors(this);
     private float lockedBodyYaw;
     private int patrolWait;
     private UUID repulsionOwner,heardPlayer,focusedPlayer;
@@ -185,7 +186,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     void hear(Vec3 source,ServerPlayer player){
         if(transforming()||repelling()||!isAlive()||tickCount<ignoreUntil)return;
         ensureBounds();
-        if(!inside(source))return;
+        if(!inside(source)||player!=null&&(player.isCreative()||player.isSpectator()||!player.isAlive()))return;
         if(lightMode!=0)return; // a new noise cannot restart a committed light reaction
         if(focusedPlayer!=null&&visiblePlayer(resolve(focusedPlayer)))return;
         if(attackPose>0){heard=source;heardPlayer=player==null?null:player.getUUID();return;}
@@ -207,37 +208,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private boolean eligibleTarget(ServerPlayer p){
         return p!=null&&p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&p.serverLevel()==level()&&inside(p.position());
     }
-    private boolean visiblePlayer(ServerPlayer p){
-        if(acousticOnly()||!eligibleTarget(p))return false;
-        return PursuerPerception.confirmVisual(false,true,distanceToSqr(p)<=PursuerHuntRules.SIGHT_RANGE*PursuerHuntRules.SIGHT_RANGE,hasLineOfSight(p));
-    }
-    private final java.util.Map<BlockPos,Integer> lightSamples=new java.util.HashMap<>();
-    private long lightSampleTick=Long.MIN_VALUE;
+    private boolean visiblePlayer(ServerPlayer p){return sensors.track(p,this::eligibleTarget);}
     private boolean lightBlockedMovement;
-    private int lightAt(BlockPos pos){
-        long now=level().getGameTime();
-        if(now!=lightSampleTick){lightSamples.clear();lightSampleTick=now;}
-        return lightSamples.computeIfAbsent(pos.immutable(),this::sampleLight);
-    }
-    private int sampleLight(BlockPos pos){
-        if(!level().hasChunkAt(pos))return DarknessRuntime.safeLightThreshold();
-        int block=wasthatyou.darkness.FunctionalDynamicLight.blockLight((ServerLevel)level(),pos);
-        return DarknessRules.effectiveLight(block,level().getBrightness(LightLayer.SKY,pos),level().getDayTime());
-    }
-    private int lightAt(Vec3 pos){
-        return Math.max(lightAt(BlockPos.containing(pos.x,pos.y,pos.z)),lightAt(BlockPos.containing(pos.x,pos.y+1,pos.z)));
-    }
-    /** Sample the actual width of the creature, not only the path node's center. */
-    private int bodyLight(Vec3 pos){
-        double r=Math.max(0.15,getBbWidth()*0.5-0.04);
-        int value=lightAt(pos);
-        for(double x:new double[]{-r,r})for(double z:new double[]{-r,r})
-            value=Math.max(value,lightAt(pos.add(x,0,z)));
-        return value;
-    }
-    private int playerLight(ServerPlayer p){
-        return Math.max(lightAt(p.blockPosition()),lightAt(BlockPos.containing(p.getEyePosition())));
-    }
+    private int lightAt(BlockPos pos){return sensors.light(pos);}
+    private int lightAt(Vec3 pos){return sensors.light(pos);}
+    private int bodyLight(Vec3 pos){return sensors.bodyLight(pos);}
+    private int playerLight(ServerPlayer p){return sensors.playerLight(p);}
     private boolean permittedSegment(Vec3 from,Vec3 to,int safe,int last){
         int steps=Math.max(1,(int)Math.ceil(from.distanceTo(to)/0.4));
         for(int i=1;i<=steps;i++){
@@ -406,9 +382,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return best;
     }
     private void boundary(Vec3 anchor){
-        var target=resolve(focusedPlayer);
-        if(!visiblePlayer(target))target=resolve(heardPlayer);
-        boolean sees=visiblePlayer(target);
+        var target=sensors.visualTarget(resolve(focusedPlayer),resolve(heardPlayer),tickCount%5==0,this::eligibleTarget);
+        boolean sees=target!=null;
         if(sees){anchor=target.position();heard=anchor;focusedPlayer=target.getUUID();}
         else if(boundaryAnchor!=null)anchor=boundaryAnchor;
         boundaryAnchor=anchor;
@@ -543,19 +518,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         boolean wasTargeting=targeting();
         // Only a previously heard player can be visually confirmed; never scan through walls.
         if(BlackoutEvents.acousticAt((ServerLevel)level(),blockPosition())&&!acousticOnly())acousticOnly(true);
-        ServerPlayer candidate=resolve(focusedPlayer);
-        if(!visiblePlayer(candidate))candidate=resolve(heardPlayer);
-        // An ordinary Pursuer can independently notice a player in its actual field of view.
-        if(!acousticOnly()&&!visiblePlayer(candidate)&&tickCount>=ignoreUntil&&tickCount%5==0){
-            double nearest=Double.POSITIVE_INFINITY;
-            for(ServerPlayer p:((ServerLevel)level()).players()){
-                if(!eligibleTarget(p)||distanceToSqr(p)>=nearest||!visiblePlayer(p))continue;
-                Vec3 dir=p.getEyePosition().subtract(getEyePosition());
-                if(dir.normalize().dot(getLookAngle())<PursuerHuntRules.VISION_DOT)continue;
-                candidate=p;nearest=distanceToSqr(p);
-            }
-        }
-        boolean confirmed=tickCount>=ignoreUntil&&visiblePlayer(candidate);
+        ServerPlayer candidate=tickCount>=ignoreUntil?
+                sensors.visualTarget(resolve(focusedPlayer),resolve(heardPlayer),tickCount%5==0,this::eligibleTarget):null;
+        boolean confirmed=candidate!=null;
         boolean newlyConfirmed=confirmed&&eyeGrace==0&&visualReactionCooldown==0&&!targeting();
         entityData.set(VISUAL_CONFIRMED,confirmed);updateEyes(confirmed);
         if(confirmed){
@@ -585,9 +550,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             patrol();return;
         }
 
-        ServerPlayer target=resolve(focusedPlayer);
-        if(!visiblePlayer(target))target=resolve(heardPlayer);
-        boolean visible=visiblePlayer(target);
+        ServerPlayer target=candidate;
+        boolean visible=confirmed;
         if(visible){
             focusedPlayer=target.getUUID();heard=target.position();
             attention.hear(PursuerAttention.MIN_REACTION);
