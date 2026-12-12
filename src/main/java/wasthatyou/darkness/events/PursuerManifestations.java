@@ -31,6 +31,7 @@ public final class PursuerManifestations {
                     ||p.isSleeping()||p.hasDisconnected()||p.level()!=e.entity().level()
                     ||p.distanceToSqr(e.entity())>(e.entity().repelling()?32*32:PursuerHuntRules.ROAM_RADIUS*PursuerHuntRules.ROAM_RADIUS)||!e.entity().isAlive()||BlackoutEvents.suppresses(p);
             if(end)e.entity().discard();
+            else if(!e.entity().repelling())e.entity().followRegion(p);
             return end;
         });
     }
@@ -72,7 +73,7 @@ public final class PursuerManifestations {
                 if(mob==null)return false;
                 mob.moveTo(pos.x,pos.y,pos.z,(float)Math.toDegrees(Math.atan2(-(p.getX()-pos.x),p.getZ()-pos.z)),0);
                 if(!level.noCollision(mob)||level.containsAnyLiquid(mob.getBoundingBox())||
-                    mob.getBoundingBox().intersects(p.getBoundingBox())){mob.discard();continue;}
+                    mob.getBoundingBox().intersects(p.getBoundingBox())||seenByOtherPlayer(level,p,pos)){mob.discard();continue;}
                 var path=mob.getNavigation().createPath(p.blockPosition(),0);
                 if(cave&&(path==null||!path.canReach())){mob.discard();continue;}
                 if(!cave&&(path==null||path.getNodeCount()<2)){mob.discard();continue;}
@@ -82,6 +83,13 @@ public final class PursuerManifestations {
                 if(level.addFreshEntity(mob)&&ManifestationController.owns(mob)){track(p,mob);mob.setYBodyRot(mob.getYRot());mob.setYHeadRot(mob.getYRot());return true;}
                 mob.discard();
             }
+        }
+        return false;
+    }
+    private static boolean seenByOtherPlayer(net.minecraft.server.level.ServerLevel level,ServerPlayer owner,Vec3 pos){
+        for(var other:level.players())if(other!=owner&&other.isAlive()&&!other.isSpectator()&&other.distanceToSqr(pos)<64*64){
+            Vec3 delta=pos.add(0,1.8,0).subtract(other.getEyePosition());
+            if(delta.normalize().dot(other.getLookAngle())>=0.20&&level.clip(new net.minecraft.world.level.ClipContext(other.getEyePosition(),pos.add(0,1.8,0),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,other)).getType()==net.minecraft.world.phys.HitResult.Type.MISS)return true;
         }
         return false;
     }

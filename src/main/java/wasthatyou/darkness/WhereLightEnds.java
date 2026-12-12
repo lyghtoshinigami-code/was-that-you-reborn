@@ -10,6 +10,6 @@ public final class WhereLightEnds {
     }
     public enum Limit { WAIT_FOR_BODY, PHYSICAL, CAVE_FATAL }
     public static Limit atLimit(boolean surface,boolean physical){
-        return physical?Limit.PHYSICAL:surface?Limit.WAIT_FOR_BODY:Limit.CAVE_FATAL;
+        return physical?Limit.PHYSICAL:Limit.WAIT_FOR_BODY;
     }
 }

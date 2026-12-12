@@ -47,6 +47,10 @@ public final class DarknessClient implements ClientModInitializer {
             TerrorFeedback.accept(active ? audioExposure : 0,active && terrorSounds&&!payload.physical(),
                     payload.band(),payload.tolerance(),payload.safeMin(),payload.partialPresence());
         });
+        ClientPlayNetworking.registerGlobalReceiver(wasthatyou.darkness.PresencePulsePayload.TYPE,(payload,context)->context.client().execute(()->{
+            if(terrorSounds&&inActiveWorld()&&latest!=null&&!latest.physical()&&!EncounterClient.silence())
+                TerrorFeedback.abstractPulse(payload);
+        }));
         ClientPlayNetworking.registerGlobalReceiver(DarknessIntroPayload.TYPE,(payload,context)->{
             if(terrorSounds&&inActiveWorld()&&exposure>0&&(latest==null||!latest.physical()))TerrorFeedback.introduce();
         });

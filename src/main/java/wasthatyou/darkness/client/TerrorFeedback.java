@@ -163,6 +163,14 @@ final class TerrorFeedback {
             break;
         }
     }
+    static void abstractPulse(wasthatyou.darkness.PresencePulsePayload cue){
+        var mc=Minecraft.getInstance();var p=mc.player;
+        if(p==null||!p.isAlive()||p.isSpectator()||p.isCreative()||p.isSleeping()||!Float.isFinite(cue.gain()))return;
+        if(p.position().distanceToSqr(new net.minecraft.world.phys.Vec3(cue.x(),cue.y(),cue.z()))>18*18)return;
+        String key=switch(cue.kind()){case 0->"chain";case 1->"creak";case 2->"stone";default->"rustle";};
+        var sound=spatial(key,Math.max(0,Math.min(0.24f,cue.gain())),0.83f,cue.x(),cue.y(),cue.z());
+        mc.getSoundManager().play(sound);
+    }
     private static SimpleSoundInstance spatial(String key,float volume,float pitch,double x,double y,double z){
         return new SimpleSoundInstance(cueId(key),
             SoundSource.MASTER,volume,pitch,RandomSource.create(),false,0,

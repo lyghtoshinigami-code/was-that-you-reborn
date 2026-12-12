@@ -41,13 +41,14 @@ public final class DarknessRuntime {
         BlackoutEvents.initialize();
         wasthatyou.darkness.events.OtherPresenceEvents.initialize();
         PursuerRepulsion.initialize();
+        PayloadTypeRegistry.playS2C().register(PresencePulsePayload.TYPE,PresencePulsePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DarknessIntroPayload.TYPE,DarknessIntroPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DarknessPayload.TYPE, DarknessPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(LightRepelledPayload.TYPE, LightRepelledPayload.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(DarknessRuntime::update);
-        ServerLifecycleEvents.SERVER_STARTED.register(server-> { balance=DarknessBalanceConfig.load(); PursuerAdaptation.loadOptions(); states.clear();physicalLast.clear();retryAt.clear();surfaceTicks.clear();PursuerManifestations.clear();LightPlacement.clear();tick=0;
+        ServerLifecycleEvents.SERVER_STARTED.register(server-> { balance=DarknessBalanceConfig.load(); PursuerAdaptation.loadOptions(); states.clear();physicalLast.clear();retryAt.clear();surfaceTicks.clear();PursuerManifestations.clear();wasthatyou.darkness.events.Omnipresence.clear();LightPlacement.clear();tick=0;
             System.out.println("[WTY DARKNESS] "+VERSION+" loaded: "+balance); });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> { states.clear();physicalLast.clear();retryAt.clear();surfaceTicks.clear();PursuerManifestations.clear();LightPlacement.clear(); tick = 0; });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> { states.clear();physicalLast.clear();retryAt.clear();surfaceTicks.clear();PursuerManifestations.clear();wasthatyou.darkness.events.Omnipresence.clear();LightPlacement.clear(); tick = 0; });
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) ->
             dispatcher.register(Commands.literal("wtydark")
                 .then(Commands.literal("status").requires(source -> source.hasPermission(2)).executes(ctx -> {
@@ -61,7 +62,7 @@ public final class DarknessRuntime {
                             case DarknessDomain.PERIPHERAL -> "PERIPHERAL"; case DarknessDomain.DISTANT -> "DISTANT";
                             default -> "SAFE";
                         }+" tolerance="+d.tolerance()+
-                        " presence="+d.partialPresence()+" cooldown="+d.cooldown()+
+                        " presence="+d.partialPresence()+" omnipresence="+wasthatyou.darkness.events.Omnipresence.status(p)+" cooldown="+d.cooldown()+
                         " stage=" + DarknessRules.stage(d.exposure()));
                     return 1;
                 }))));
@@ -79,7 +80,7 @@ public final class DarknessRuntime {
         tick++;
         var players = server.getPlayerList().getPlayers();
         states.keySet().retainAll(players);physicalLast.retainAll(players);retryAt.keySet().retainAll(players);surfaceTicks.keySet().retainAll(players);
-        PursuerManifestations.retain(server);LightPlacement.retain(players);
+        PursuerManifestations.retain(server);wasthatyou.darkness.events.Omnipresence.retain(server);LightPlacement.retain(players);
         for (ServerPlayer p : players) {
             var level = p.serverLevel();
             boolean active = level.dimension().equals(Level.OVERWORLD);
@@ -99,6 +100,7 @@ public final class DarknessRuntime {
             var previous=old.domain();
             boolean physical=eligible&&(PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p)||BlackoutEvents.silence(p));
             if(physical){
+                wasthatyou.darkness.events.Omnipresence.tick(p,Math.max(block,solar),0,false,true);
                 boolean first=physicalLast.add(p);retryAt.remove(p);surfaceTicks.remove(p);LightPlacement.clear(p);
                 states.put(p,initial());
                 if(first||tick%5==0)sendPhysical(p,active,Math.max(block,solar),PursuerAdaptation.tolerance(level));
@@ -108,10 +110,14 @@ public final class DarknessRuntime {
                 // A completed physical encounter never releases a queued fatal tick.
                 old=initial();previous=old.domain();states.put(p,old);retryAt.remove(p);
             }
-            if(!eligible)LightPlacement.clear(p);
+            if(!eligible){LightPlacement.clear(p);wasthatyou.darkness.events.Omnipresence.reset(p);}
             // Surface is a quiet, consecutive 10-second trigger, never TRUE DARKNESS.
             int terrain=eligible?level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,feet.getX(),feet.getZ()):Integer.MAX_VALUE;
             boolean surface=eligible&&WhereLightEnds.surface(feet.getY(),terrain,level.getBrightness(LightLayer.SKY,feet));
+            if(eligible&&wasthatyou.darkness.events.Omnipresence.tick(p,Math.max(block,solar),previous.exposure(),surface,false)){
+                states.put(p,initial());physicalLast.add(p);retryAt.remove(p);surfaceTicks.remove(p);LightPlacement.clear(p);
+                DarknessMilestones.introduce(p);sendPhysical(p,active,Math.max(block,solar),PursuerAdaptation.tolerance(level));continue;
+            }
             if(surface){
                 
                 int exposure=WhereLightEnds.surfaceExposure(surfaceTicks.getOrDefault(p,0),Math.max(block,solar),BlackoutEvents.suppresses(p));
@@ -160,7 +166,7 @@ public final class DarknessRuntime {
             boolean waiting=false;
             if(transition.fatal()){
                 boolean spawned=false;
-                if(!BlackoutEvents.suppresses(p)){
+                if(!BlackoutEvents.suppresses(p)&&tick>=retryAt.getOrDefault(p,0)){
                     spawned=PursuerManifestations.spawn(p,true);
                     retryAt.put(p,tick+WhereLightEnds.RETRY_TICKS);
                 }

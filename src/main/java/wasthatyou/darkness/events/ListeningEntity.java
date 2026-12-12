@@ -247,6 +247,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     public boolean investigating(){return entityData.get(INVESTIGATING);}
     @Override protected void registerGoals(){} // acoustic/visual state machine owns navigation
     void bind(BlackoutRegion region){bounds=region;}
+    /** Natural body territory follows the encounter owner, not a live pursuit target. */
+    void followRegion(ServerPlayer owner){
+        if(!natural||acousticOnly()||comparisonPreview()||repelling()||transforming()||lightRoaring())return;
+        var at=owner.blockPosition();
+        if(bounds!=null&&Math.abs(at.getX()-bounds.x())<=16&&Math.abs(at.getY()-bounds.y())<=16&&Math.abs(at.getZ()-bounds.z())<=16)return;
+        var next=new BlackoutRegion(at.getX(),at.getY(),at.getZ(),PursuerHuntRules.ROAM_RADIUS,PursuerHuntRules.ROAM_HEIGHT);
+        var here=blockPosition();
+        if(next.contains(here.getX(),here.getY(),here.getZ())){bounds=next;repath=0;}
+    }
     private boolean inside(Vec3 pos){return bounds!=null&&bounds.contains(Mth.floor(pos.x),Mth.floor(pos.y),Mth.floor(pos.z));}
     private void ensureBounds(){
         if(bounds==null){var pos=blockPosition();bounds=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),PursuerHuntRules.ROAM_RADIUS,PursuerHuntRules.ROAM_HEIGHT);}
