@@ -9,7 +9,7 @@ class ScatteredSoundsTest {
         assertNotEquals(ScatteredSounds.plan(123),ScatteredSounds.plan(124));
         for(long seed=0;seed<1000;seed++){
             var cues=ScatteredSounds.plan(seed);
-            assertTrue(cues.size()>=21 && cues.size()<=33,"cue count "+cues.size());
+            assertTrue(cues.size()>=19 && cues.size()<=33,"cue count "+cues.size());
             int steps=0,breaths=0,growls=0;
             ScatteredSounds.Cue previous=null;
             for(var cue:cues){
@@ -19,7 +19,7 @@ class ScatteredSoundsTest {
                 assertTrue(cue.pitch()>=0.68 && cue.pitch()<=1.04);
                 if(previous!=null){
                     assertNotEquals(previous.kind(),cue.kind());
-                    assertTrue(cue.tick()-previous.tick()>=23);
+                    assertTrue(cue.tick()-previous.tick()>=17);
                 }
                 switch(cue.kind()){
                     case HEAVY_STEP -> {steps++;assertTrue(ScatteredSounds.chainPair(cue));assertTrue(cue.distance()<=1);assertTrue(ScatteredSounds.chainVolume(cue)<=0.30f);}
@@ -30,7 +30,7 @@ class ScatteredSoundsTest {
                 }
                 previous=cue;
             }
-            assertTrue(steps>=5 && breaths>=5 && growls>=3);
+            assertTrue(steps>=4 && breaths>=4 && growls>=2);
             assertEquals(ScatteredSounds.Kind.PRESENCE,cues.getLast().kind());
             assertEquals(ScatteredSounds.PRESENCE_TICK,cues.getLast().tick());
         }

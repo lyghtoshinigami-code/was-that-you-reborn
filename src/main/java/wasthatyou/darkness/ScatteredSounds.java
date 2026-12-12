@@ -55,7 +55,7 @@ public final class ScatteredSounds {
             }
             result.add(new Cue(tick,kind,angle,distance,height,pitch,volume));
             last=kind;
-            tick+=Math.max(23,(int)(34-6*progress)+r.nextInt(9)-4);
+            tick+=Math.max(17,(int)(25-4*progress)+r.nextInt(7)-3);
         }
         result.add(new Cue(PRESENCE_TICK,Kind.PRESENCE,r.nextDouble()*Math.PI*2,
                 0.18+r.nextDouble()*0.12,0,0.80f,0.57f));

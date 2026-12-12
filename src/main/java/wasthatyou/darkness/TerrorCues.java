@@ -15,9 +15,9 @@ public final class TerrorCues {
     }
     public static Schedule schedule(long seed){
         var r=new Random(seed);
-        return new Schedule(100+r.nextInt(81),250+r.nextInt(111),430+r.nextInt(121));
+        return new Schedule(80+r.nextInt(61),190+r.nextInt(81),320+r.nextInt(91));
     }
-    public static int lateCue(long seed){return 620+new Random(seed).nextInt(101);}
+    public static int lateCue(long seed){return 460+new Random(seed).nextInt(81);}
     private static double unit(double x){return Math.max(0,Math.min(1,x));}
     private static double smooth(double x){x=unit(x);return x*x*(3-2*x);}
     public static final int CLIMAX_START=DarknessRules.FATAL_TICKS-200;
@@ -35,7 +35,7 @@ public final class TerrorCues {
         double p=unit(exposure/DarknessRules.FATAL_TICKS);
         return 0.01+0.99*Math.pow(1-p,2.25);
     }
-    public static double tremor(double exposure){return smooth((exposure-60)/570);}
+    public static double tremor(double exposure){return smooth((exposure-60)/(HUSH_TICK-60.0));}
     public static int heartbeatInterval(int exposure){
         return (int)Math.round(30-21*unit((exposure-HEART_START)/(double)(HUSH_TICK-HEART_START)));
     }

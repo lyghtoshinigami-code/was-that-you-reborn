@@ -167,3 +167,5 @@ apply from: 'gradle/wty-darkness-audio.gradle'
      }
  }
  tasks.named('processResources') { dependsOn('verifyPursuerAssets') }
+
+apply from: 'gradle/wty-sound-physics.gradle'
