@@ -10,19 +10,22 @@ class PursuerPerceptionTest {
         assertTrue(PursuerPerception.confirmVisual(false,true,true,true));
     }
     @Test void independentVisionAndHearing(){
-        assertTrue(PursuerPerception.canAcquire(false,true,100,true,0.20));
-        assertFalse(PursuerPerception.canAcquire(false,true,100.01,true,1));
+        assertTrue(PursuerPerception.canAcquire(false,true,625,true,0.20));
+        assertFalse(PursuerPerception.canAcquire(false,true,625.01,true,1));
         assertFalse(PursuerPerception.canAcquire(false,true,25,true,-1));
         assertFalse(PursuerPerception.canAcquire(false,true,25,false,1));
         assertFalse(PursuerPerception.canAcquire(true,true,25,true,1));
         assertFalse(PursuerPerception.canAcquire(false,false,25,true,1));
         assertTrue(PursuerPerception.canTrack(false,true,25,true));
         assertFalse(PursuerPerception.canTrack(false,true,25,false));
-        assertFalse(PursuerPerception.canTrack(false,true,101,true));
+        assertTrue(PursuerPerception.canTrack(false,true,625,true));
+        assertFalse(PursuerPerception.canTrack(false,true,625.01,true));
         assertTrue(PursuerPerception.canHear(true,true,30,30));
         assertFalse(PursuerPerception.canHear(true,true,30.01,30));
         assertTrue(PursuerPerception.canHear(true,true,40,40));
         assertFalse(PursuerPerception.canHear(true,true,40.01,40));
+        assertTrue(PursuerPerception.canHear(true,true,50,50));
+        assertFalse(PursuerPerception.canHear(true,true,50.01,50));
         assertFalse(PursuerPerception.canHear(false,true,1,40));
         assertFalse(PursuerPerception.canHear(true,false,1,40));
         assertFalse(PursuerPerception.canTrack(false,true,Double.NaN,true));
