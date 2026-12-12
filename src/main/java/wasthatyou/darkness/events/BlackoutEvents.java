@@ -51,6 +51,7 @@ public final class BlackoutEvents {
         ServerTickEvents.END_SERVER_TICK.register(BlackoutEvents::tick);
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("wtydark")
             .then(Commands.literal("spawn").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException())?1:0))
+            .then(Commands.literal("compare").requires(s->s.hasPermission(2)).executes(c->PursuerComparison.spawn(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("spawn_v9").requires(s->s.hasPermission(2)).executes(c->spawnV9Preview(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("transform").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true)?1:0))
             .then(Commands.literal("blackout").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.BLACKOUT,true)?1:0))
@@ -80,7 +81,7 @@ public final class BlackoutEvents {
         // Ordinary game sounds and the existing DEAD SILENCE voice path share this dispatch.
         var search=new net.minecraft.world.phys.AABB(source.x-radius,source.y-radius,source.z-radius,
             source.x+radius,source.y+radius,source.z+radius);
-        for(var mob:level.getEntitiesOfClass(ListeningEntity.class,search,m->m.isAlive()&&!m.repelling())){
+        for(var mob:level.getEntitiesOfClass(ListeningEntity.class,search,m->m.isAlive()&&!m.repelling()&&!m.comparisonPreview())){
             if(PursuerPerception.canHear(player==null||player.isAlive()&&!player.isCreative()&&!player.isSpectator(),true,mob.position().distanceTo(source),radius))mob.hear(source,player);
         }
     }

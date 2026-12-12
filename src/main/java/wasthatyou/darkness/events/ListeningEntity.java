@@ -43,6 +43,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers){
         controllers.add(new AnimationController<ListeningEntity>(this,"presence",3,state->{
             state.getController().transitionLength(repelling()?0:3);
+            if(comparisonPreview())return state.setAndContinue(IDLE);
             if(transforming())return state.setAndContinue(MORPH);
             if(repelling())return state.setAndContinue(REPEL);
             if(lightRoaring())return state.setAndContinue(v9Preview()?IDLE:ROAR);
@@ -55,6 +56,17 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(investigating())return state.setAndContinue(v9Preview()?IDLE:INVESTIGATE);
             return state.setAndContinue(v9Preview()?IDLE:tickCount%164<68?LISTEN:IDLE);
         }));
+    }
+    private static final EntityDataAccessor<Boolean> COMPARISON_PREVIEW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
+    public boolean comparisonPreview(){return entityData.get(COMPARISON_PREVIEW);}
+    void prepareComparison(boolean v9,float yaw){
+        v9Preview(v9);markTemporary();
+        entityData.set(COMPARISON_PREVIEW,true);
+        entityData.set(EYE_LEVEL,20);
+        lockedBodyYaw=yaw;
+        setYRot(yaw);setYBodyRot(yaw);setYHeadRot(yaw);
+        setNoAi(true);setInvulnerable(true);setNoGravity(true);
+        setDeltaMovement(Vec3.ZERO);
     }
     private static final EntityDataAccessor<Boolean> V9_PREVIEW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     public boolean v9Preview(){return entityData.get(V9_PREVIEW);}
@@ -103,7 +115,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(V9_PREVIEW,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     void acousticOnly(boolean value){entityData.set(ACOUSTIC_ONLY,value);if(value){entityData.set(VISUAL_CONFIRMED,false);entityData.set(EYE_LEVEL,0);eyeGrace=0;focusedPlayer=null;}}
     public boolean visualConfirmed(){return entityData.get(VISUAL_CONFIRMED);}
@@ -196,6 +208,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             &&eligibleMemoryTarget(player)&&PursuerPerception.canHear(true,true,position().distanceTo(player.position()),PursuerHuntRules.ACTION_HEARING);
     }
     void hear(Vec3 source,ServerPlayer player){
+        if(comparisonPreview())return;
         if(transforming()||repelling()||!isAlive()||tickCount<ignoreUntil)return;
         ensureBounds();
         if(!inside(source)||player!=null&&(player.isCreative()||player.isSpectator()||!player.isAlive()))return;
@@ -259,6 +272,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     // Vanilla steering and momentum can skip nodes. Enforce the same rule on actual movement.
     @Override public void move(MoverType type,Vec3 movement){
+        if(!level().isClientSide&&comparisonPreview())return;
         if(!level().isClientSide&&lightMode==3&&!repelling()&&!transforming())return;
         if(!level().isClientSide&&type==MoverType.SELF&&lightMode==2){super.move(type,new Vec3(0,movement.y,0));return;}
         if(!level().isClientSide&&type==MoverType.SELF&&bounds!=null&&!repelling()&&!transforming()
@@ -564,6 +578,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     @Override public void tick(){
         boolean server=!level().isClientSide;
+        if(comparisonPreview()){
+            if(server&&!ManifestationController.ownsComparison(this)){discard();return;}
+            if(server){setDeltaMovement(Vec3.ZERO);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);}
+            super.tick();
+            if(server){setDeltaMovement(Vec3.ZERO);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);clearFire();}
+            return;
+        }
         if(server&&!transforming()&&!repelling()){
             if(lightMode==2||lightMode==3)holdPosition();
             else if(targeting())lockBody();
