@@ -46,7 +46,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(comparisonPreview())return state.setAndContinue(IDLE);
             if(transforming())return state.setAndContinue(MORPH);
             if(repelling())return state.setAndContinue(REPEL);
-            if(lightRoaring())return state.setAndContinue(v9Preview()?IDLE:ROAR);
+            if(lightRoaring())return state.setAndContinue(ROAR);
             if(lightFleeing()&&entityData.get(LOCOMOTION)>0)return state.setAndContinue(RUN);
             if(entityData.get(LIGHT_BEHAVIOR)>0)return state.setAndContinue(IDLE);
             if(entityData.get(ATTACK_POSE)>0)return state.setAndContinue(v9Preview()?IDLE:ATTACK);
@@ -102,7 +102,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private net.minecraft.world.InteractionHand roarHand;
     private boolean leaveAfterFlee,runIntent,routeLightBlocked;
     private int routeFailures,stalledTicks,settledLight,edgeRetry,failedLightEscapes;
-    private static final int CORNERED_ROAR_TICKS=64; // 61 authored ticks plus controller transition
+    private static final int CORNERED_ROAR_TICKS=64; // original authored duration plus transition
+    private static final int V9_CORNERED_ROAR_TICKS=75; // V9.6: 3.6 seconds (72 ticks) plus transition
     private Vec3 lastBoundaryPosition;
     private Vec3 boundaryAnchor;
     private Vec3 previousLightPosition;
@@ -391,7 +392,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private void tickCorneredExit(ServerLevel server){
         holdPosition();setDeltaMovement(Vec3.ZERO);clearFire();
-        if(++modeAge>=CORNERED_ROAR_TICKS){
+        if(++modeAge>=(v9Preview()?V9_CORNERED_ROAR_TICKS:CORNERED_ROAR_TICKS)){
             server.sendParticles(ParticleTypes.SMOKE,getX(),getY()+1,getZ(),20,0.55,0.75,0.55,0.025);
             discard();
         }

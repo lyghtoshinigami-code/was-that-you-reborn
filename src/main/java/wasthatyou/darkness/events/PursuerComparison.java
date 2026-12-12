@@ -10,7 +10,7 @@ final class PursuerComparison {
     private PursuerComparison(){}
     static boolean spawn(ServerPlayer p){
         if(!PursuerV9Assets.available()){
-            p.sendSystemMessage(Component.literal("Instale os assets V9.3 antes de comparar."));
+            p.sendSystemMessage(Component.literal("Instale os assets V9.6 antes de comparar."));
             return false;
         }
         if(!ManifestationController.free()||BlackoutEvents.eventActive()){
@@ -42,7 +42,7 @@ final class PursuerComparison {
             a.prepareComparison(false,yaw+180);b.prepareComparison(true,yaw+180);
             if(level.addFreshEntity(a)&&ManifestationController.ownsComparison(a)
                     &&level.addFreshEntity(b)&&ManifestationController.ownsComparison(b)){
-                p.sendSystemMessage(Component.literal("Original à esquerda | V9.3 à direita. /wtydark stop para remover."));
+                p.sendSystemMessage(Component.literal("Original à esquerda | V9.6 à direita. /wtydark stop para remover."));
                 return true;
             }
             a.discard();b.discard();return false;

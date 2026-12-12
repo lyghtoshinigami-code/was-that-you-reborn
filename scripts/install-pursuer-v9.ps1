@@ -13,19 +13,21 @@ $temp = $null
 try {
     $folder = $null
     if (Test-Path -LiteralPath $resolved -PathType Container) {
-        $candidates = @(Get-ChildItem -LiteralPath $resolved -Recurse -File -Filter 'pursuer.geo.json')
-        foreach ($candidate in $candidates) {
-            $ok = $true
-            foreach ($name in $map.Keys) {
-                if (!(Test-Path -LiteralPath (Join-Path $candidate.DirectoryName $name) -PathType Leaf)) { $ok = $false; break }
+        # Prefer the new archive over extracted or zipped V9.3 assets.
+        $zip = Get-ChildItem -LiteralPath $resolved -Recurse -File -Filter 'Pursuer_V9.6*.zip' |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($zip) { $resolved = $zip.FullName }
+        else {
+            foreach ($candidate in @(Get-ChildItem -LiteralPath $resolved -Recurse -File -Filter 'pursuer.animation.json')) {
+                $anim = Get-Content -LiteralPath $candidate.FullName -Raw | ConvertFrom-Json
+                if ($anim.animations.'animation.pursuer.roar'.animation_length -ne 3.6) { continue }
+                $ok = $true
+                foreach ($name in $map.Keys) {
+                    if (!(Test-Path -LiteralPath (Join-Path $candidate.DirectoryName $name) -PathType Leaf)) { $ok = $false; break }
+                }
+                if ($ok) { $folder = $candidate.DirectoryName; break }
             }
-            if ($ok) { $folder = $candidate.DirectoryName; break }
-        }
-        if (!$folder) {
-            $zip = Get-ChildItem -LiteralPath $resolved -Recurse -File -Filter 'Pursuer_V9*.zip' |
-                Sort-Object LastWriteTime -Descending | Select-Object -First 1
-            if (!$zip) { throw 'Nenhum pacote Pursuer V9 encontrado. Informe o ZIP original diretamente.' }
-            $resolved = $zip.FullName
+            if (!$folder) { throw 'Pacote V9.6 nao encontrado. Informe o ZIP Pursuer_V9.6_Rugido diretamente.' }
         }
     }
     if (!$folder) {
@@ -34,20 +36,22 @@ try {
         $folder = $temp
     }
     foreach ($name in $map.Keys) {
-        $inputPath = Join-Path $folder $name
-        if (!(Test-Path -LiteralPath $inputPath -PathType Leaf)) { throw "Asset ausente: $name" }
+        if (!(Test-Path -LiteralPath (Join-Path $folder $name) -PathType Leaf)) { throw "Asset ausente: $name" }
     }
     $geometry = Get-Content -LiteralPath (Join-Path $folder 'pursuer.geo.json') -Raw | ConvertFrom-Json
     $animation = Get-Content -LiteralPath (Join-Path $folder 'pursuer.animation.json') -Raw | ConvertFrom-Json
-    if (!$geometry.'minecraft:geometry' -or !$animation.animations.'animation.pursuer.true_darkness_stalk') {
-        throw 'O pacote nao corresponde ao V9.3 esperado.'
+    if (!$geometry.'minecraft:geometry' -or !$animation.animations.'animation.pursuer.true_darkness_stalk' -or $animation.animations.'animation.pursuer.roar'.animation_length -ne 3.6) {
+        throw 'O pacote nao corresponde ao V9.6 com rugido de 3.6 segundos.'
     }
     foreach ($name in $map.Keys) {
         $output = Join-Path $dest $map[$name]
         New-Item -ItemType Directory -Path (Split-Path -Parent $output) -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $folder $name) -Destination $output -Force
     }
-    Write-Host '[WTY] V9.3 instalado separadamente. Modelo original preservado.'
+    $marker = Join-Path $dest 'pursuer/v9_6.marker'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $marker) -Force | Out-Null
+    Set-Content -LiteralPath $marker -Value 'V9.6 Feral Rage' -Encoding ASCII
+    Write-Host '[WTY] V9.6 instalado no slot V9. Modelo original preservado.'
 } finally {
     if ($temp -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Recurse -Force }
 }
