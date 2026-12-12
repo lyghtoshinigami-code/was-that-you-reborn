@@ -4,7 +4,7 @@ package wasthatyou.darkness.events;
 public final class PursuerHuntRules {
     public static final double RUN_SPEED=2.05, PATROL_SPEED=0.75;
     public static final double SIGHT_RANGE=20.0, ATTACK_RANGE=2.1, REPEL_RANGE=3.2;
-    public static final int ATTACK_COOLDOWN=16, REPATH_TICKS=4;
+    public static final int ATTACK_COOLDOWN=24, REPATH_TICKS=10;
     private PursuerHuntRules(){}
     public static float modelYaw(float relativeYaw,float progress){
         float t=Math.max(0,Math.min(1,progress));

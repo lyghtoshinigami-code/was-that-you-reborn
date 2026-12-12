@@ -3,7 +3,8 @@ package wasthatyou.darkness;
 /** Pure encounter handoff: exposure is unchanged until a real entity takes over. */
 public final class WhereLightEnds {
     private WhereLightEnds(){}
-    public static final int RETRY_TICKS=20;
+    public static final int RETRY_TICKS=20,SURFACE_TICKS=200;
+    public static int surfaceExposure(int old,int light,boolean suppressed){return suppressed||light>0?0:Math.min(SURFACE_TICKS,Math.max(0,old)+1);}
     public static boolean surface(int feetY,int terrainY,int sky){
         return feetY>=terrainY-1||sky>=8;
     }

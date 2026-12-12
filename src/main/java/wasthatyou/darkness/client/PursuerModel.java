@@ -35,7 +35,7 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
     }
     @Override public void setCustomAnimations(ListeningEntity entity,long instanceId,AnimationState<ListeningEntity> state){
         super.setCustomAnimations(entity,instanceId,state);
-        if(!entity.targeting()||entity.repelling())return;
+        if(!entity.targeting()||!entity.visualConfirmed()||entity.repelling()||entity.transforming())return;
         var processor=getAnimationProcessor();
         for(int i=0;i<FIXED.length;i++){
             var bone=processor.getBone(FIXED[i]);

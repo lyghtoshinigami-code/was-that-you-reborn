@@ -53,7 +53,7 @@ public final class PursuerManifestations {
         Vec3 eye=p.getEyePosition(),look=p.getLookAngle();
         double start=level.random.nextDouble()*Math.PI*2;
         // Search a bounded annulus, without loading chunks or teleporting a failed body.
-        for(int radius:new int[]{5,7,9})for(int i=0;i<12;i++){
+        for(int radius:(cave?new int[]{5,7,9}:new int[]{3,4,5,7,9}))for(int i=0;i<12;i++){
             double a=start+i*Math.PI/6;
             var base=p.blockPosition().offset((int)Math.round(Math.cos(a)*radius),0,(int)Math.round(Math.sin(a)*radius));
             for(int dy:new int[]{0,1,-1,2,-2}){
@@ -62,7 +62,7 @@ public final class PursuerManifestations {
                     !level.getBlockState(q.below()).isSolidRender(level,q.below()))continue;
                 Vec3 pos=Vec3.atBottomCenterOf(q);
                 Vec3 direction=pos.add(0,1.4,0).subtract(eye);
-                if(direction.lengthSqr()<16||direction.normalize().dot(look)>0.25)continue;
+                if(direction.lengthSqr()<9||direction.normalize().dot(look)>0.20)continue;
                 int block=wasthatyou.darkness.FunctionalDynamicLight.blockLight(level,q);
                 int sky=level.getBrightness(LightLayer.SKY,q);
                 if(DarknessRules.effectiveLight(block,sky,level.getDayTime())>0)continue;
@@ -74,11 +74,12 @@ public final class PursuerManifestations {
                 if(!level.noCollision(mob)||level.containsAnyLiquid(mob.getBoundingBox())||
                     mob.getBoundingBox().intersects(p.getBoundingBox())){mob.discard();continue;}
                 var path=mob.getNavigation().createPath(p.blockPosition(),0);
-                if(path==null||!path.canReach()){mob.discard();continue;}
+                if(cave&&(path==null||!path.canReach())){mob.discard();continue;}
+                if(!cave&&(path==null||path.getNodeCount()<2)){mob.discard();continue;}
                 // Route validation is not a sensory sample: do not give the AI the live target position.
                 mob.bind(new BlackoutRegion(p.blockPosition().getX(),p.blockPosition().getY(),p.blockPosition().getZ(),24,10));
                 mob.markTemporary();mob.markNatural();
-                if(level.addFreshEntity(mob)&&ManifestationController.owns(mob)){track(p,mob);return true;}
+                if(level.addFreshEntity(mob)&&ManifestationController.owns(mob)){track(p,mob);mob.setYBodyRot(mob.getYRot());mob.setYHeadRot(mob.getYRot());return true;}
                 mob.discard();
             }
         }
