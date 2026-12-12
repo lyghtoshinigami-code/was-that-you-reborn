@@ -9,7 +9,7 @@ final class PursuerV9Assets {
             "animations/entity/pursuer_v9.animation.json",
             "textures/entity/pursuer_v9.png",
             "textures/entity/pursuer_v9_emissive.png",
-            "pursuer/v9_6.marker"
+            "pursuer/v9_7.marker"
         })if(PursuerV9Assets.class.getResource("/assets/was-that-you/"+path)==null)return false;
         return true;
     }

@@ -107,7 +107,7 @@ public final class BlackoutEvents {
     private static boolean spawnPreview(ServerPlayer p){return spawnPreview(p,false);}
     private static boolean spawnV9Preview(ServerPlayer p){
         if(!PursuerV9Assets.available()){
-            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("V9.6 ausente. Instale os quatro assets com scripts/install-pursuer-v9.ps1 e reinicie."));
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("V9.7 ausente. Instale os quatro assets com scripts/install-pursuer-v9.ps1 e reinicie."));
             return false;
         }
         if(!ManifestationController.free()||eventActive()){

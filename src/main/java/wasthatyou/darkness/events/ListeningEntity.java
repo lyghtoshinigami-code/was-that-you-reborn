@@ -103,7 +103,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private boolean leaveAfterFlee,runIntent,routeLightBlocked;
     private int routeFailures,stalledTicks,settledLight,edgeRetry,failedLightEscapes;
     private static final int CORNERED_ROAR_TICKS=64; // original authored duration plus transition
-    private static final int V9_CORNERED_ROAR_TICKS=75; // V9.6: 3.6 seconds (72 ticks) plus transition
+    private static final int V9_CORNERED_ROAR_TICKS=75; // V9.7: 3.6 seconds (72 ticks) plus transition
     private Vec3 lastBoundaryPosition;
     private Vec3 boundaryAnchor;
     private Vec3 previousLightPosition;
