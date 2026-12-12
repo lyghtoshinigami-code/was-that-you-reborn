@@ -138,17 +138,20 @@ public final class DarknessRuntime {
             // Only a verified new light placement in the final ten seconds activates LIGHT REPEL.
             boolean mayRepel=eligible&&!BlackoutEvents.suppresses(p)&&solar<balance.safeMin();
             int placedLight=eligible?Math.max(level.getBrightness(LightLayer.BLOCK,feet),level.getBrightness(LightLayer.BLOCK,eyes)):0;
-            if(!mayRepel||block<balance.safeMin())portableRepel.remove(p);
+            int repelLight=DarknessRules.CAVE_REPEL_LIGHT;
+            if(mayRepel&&previous.exposure()>=300)
+                wasthatyou.darkness.events.ManifestationController.requestHumanoidExit();
+            if(!mayRepel)portableRepel.remove(p);
             else if(DarknessRules.lateExposure(previous.exposure())&&!previous.resolved()
-                    &&previous.band()!=DarknessDomain.SAFE&&placedLight<balance.safeMin()){
-                // Holding a strong block can enter SAFE before the placement packet arrives.
-                // Preserve the late opportunity for one second, never a fatal deadline.
-                portableRepel.put(p,new RepelOpportunity(previous.exposure(),tick+20));
+                    &&previous.band()!=DarknessDomain.SAFE&&block>=repelLight&&placedLight<repelLight
+                    &&!portableRepel.containsKey(p)){
+                // Selecting a torch before placing it must not erase the authored rescue.
+                portableRepel.put(p,new RepelOpportunity(previous.exposure(),tick+40));
             }
             var opportunity=portableRepel.get(p);
             if(opportunity!=null&&tick>opportunity.expires()){portableRepel.remove(p);opportunity=null;}
-            boolean direct=DarknessRules.lateExposure(previous.exposure())&&!previous.resolved()&&previous.band()!=DarknessDomain.SAFE;
-            boolean ownPlacement=mayRepel&&(direct||opportunity!=null)&&LightPlacement.qualifies(p,balance.safeMin(),block,solar);
+            boolean direct=DarknessRules.lateExposure(previous.exposure())&&!previous.resolved();
+            boolean ownPlacement=mayRepel&&(direct||opportunity!=null)&&LightPlacement.qualifies(p,repelLight,block,solar);
             var transition=DarknessDomain.step(previous,eligible,block,solar,
                     (PursuerAdaptation.day(level)-1)*24000L,balance,RANDOM,ownPlacement);
             var next=transition.state();

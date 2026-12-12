@@ -105,6 +105,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     public int repulsionAge(){return entityData.get(REPEL_AGE);}
     public boolean repelling(){return repulsionAge()>=0;}
     public boolean localRepelSound(){return entityData.get(LOCAL_REPEL_SOUND);}
+    void compactRepelPreview(){
+        var scale=getAttribute(Attributes.SCALE);
+        if(scale!=null){scale.setBaseValue(0.65);refreshDimensions();}
+    }
     void beginRepulsion(ServerPlayer owner){beginRepulsion(owner,true);}
     private void beginRepulsion(ServerPlayer owner,boolean localSound){
         if(repelling()||transforming())return;

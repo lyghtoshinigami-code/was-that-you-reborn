@@ -38,7 +38,7 @@ public final class LightPlacement {
         int emitted=a.level().getBlockState(a.source()).getLightEmission();
         if(emitted<=a.oldEmission())return;
         if(emitted>=threshold)physicalSources.put(p,a);
-        int caveThreshold=DarknessRuntime.safeLightThreshold();
+        int caveThreshold=DarknessRules.CAVE_REPEL_LIGHT;
         if(emitted-Math.min(a.source().distManhattan(a.feet()),a.source().distManhattan(a.eyes()))<caveThreshold)return;
         pending.put(p,a);
     }
@@ -46,16 +46,16 @@ public final class LightPlacement {
         var a=pending.get(p);
         if(a==null)return false;
         var l=p.serverLevel();
-        if(a.level()!=l||l.getGameTime()-a.tick()>8||!p.blockPosition().equals(a.feet())
-                ||!BlockPos.containing(p.getEyePosition()).equals(a.eyes())||!l.hasChunkAt(a.source())){
+        var feet=p.blockPosition();var eyes=BlockPos.containing(p.getEyePosition());
+        if(a.level()!=l||l.getGameTime()-a.tick()>20||feet.distManhattan(a.feet())>2||!l.hasChunkAt(a.source())){
             pending.remove(p);return false;
         }
-        int actual=blockLight(l,a.feet(),a.eyes());
+        int actual=blockLight(l,feet,eyes);
         if(actual<threshold)return false; // wait for real placed-block propagation, not portable light
         if(solar>=threshold||actual<=a.before()){pending.remove(p);return false;}
         int emitted=l.getBlockState(a.source()).getLightEmission();
         if(emitted<=a.oldEmission()){pending.remove(p);return false;}
-        if(!reaches(l,a.source(),a.feet(),a.eyes(),emitted,threshold))return false;
+        if(!reaches(l,a.source(),feet,eyes,emitted,threshold))return false;
         pending.remove(p);
         return true;
     }

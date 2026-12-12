@@ -50,7 +50,10 @@ class DarknessDomainTest {
         assertFalse(placed(dark(399),14).repel());
         assertTrue(placed(dark(400),14).repel());
         assertTrue(placed(dark(599),12).repel());
-        assertFalse(placed(dark(400),10).repel());
+        assertTrue(placed(dark(400),10).repel());
+        assertTrue(placed(dark(400),4).repel());
+        assertFalse(placed(dark(399),10).repel());
+        assertFalse(step(dark(400),10,0).repel());
         assertFalse(step(dark(400),12,0).repel());
         assertFalse(placed(dark(550),3).repel());
         var back=step(repel.state(),0,0);

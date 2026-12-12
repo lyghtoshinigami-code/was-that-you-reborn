@@ -4,6 +4,8 @@ package wasthatyou.darkness;
 public final class DarknessRules {
     public static final int FATAL_TICKS = 30 * 20;
     public static final int REPEL_START_TICKS = FATAL_TICKS - 10 * 20;
+    // The scripted cave recoil is distinct from direct light on a roaming body.
+    public static final int CAVE_REPEL_LIGHT=4;
     private DarknessRules() {}
 
     public static double daylight(long dayTime) {

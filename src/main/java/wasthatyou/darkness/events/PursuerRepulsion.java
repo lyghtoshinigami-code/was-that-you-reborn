@@ -33,6 +33,7 @@ public final class PursuerRepulsion {
         if(BlackoutEvents.eventActive()||PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p))return false;
         // A busy manifestation controller forbids a second body, but not the audio fallback.
         ListeningEntity entity=ManifestationController.free()?spawnInFront(p):null;
+        if(entity==null)System.out.println("[WTY LIGHT REPEL] no frontal body; occupied="+ManifestationController.form());
         if(entity!=null)PursuerManifestations.track(p,entity);
         if(entity==null&&ServerPlayNetworking.canSend(p,LightRepelledPayload.TYPE))
             ServerPlayNetworking.send(p,new LightRepelledPayload(previousExposure,entity==null?null:entity.position().add(0,1.6,0)));
@@ -43,25 +44,30 @@ public final class PursuerRepulsion {
         double yaw=Math.toRadians(p.getYRot());
         Vec3 forward=new Vec3(-Math.sin(yaw),0,Math.cos(yaw));
         Vec3 side=new Vec3(forward.z,0,-forward.x);
-        // Never spawn inside a wall or behind the player just to force a manifestation.
-        for(double distance:new double[]{3.0,2.4,3.8,4.5}){
-            for(double offset:new double[]{0,-0.65,0.65}){
+        // Full-size first, compact only when the ordinary body cannot fit a two-block tunnel.
+        for(boolean compact:new boolean[]{false,true})
+        for(double distance:new double[]{3.0,2.4,1.8,3.8,4.5,1.4}){
+            for(double offset:new double[]{0,-0.35,0.35,-0.75,0.75}){
                 Vec3 point=p.position().add(forward.scale(distance)).add(side.scale(offset));
                 for(int dy:new int[]{0,-1,1}){
                     BlockPos q=BlockPos.containing(point.x,p.getY()+dy,point.z);
                     if(!level.hasChunkAt(q)||!level.getBlockState(q.below()).isSolidRender(level,q.below()))continue;
                     var mob=EncounterEntities.LISTENER.create(level);
                     if(mob==null)return null;
-                    double x=q.getX()+0.5,y=q.getY(),z=q.getZ()+0.5;
+                    if(compact)mob.compactRepelPreview();
+                    double x=point.x,y=q.getY(),z=point.z;
                     float facing=(float)Math.toDegrees(Math.atan2(-(p.getX()-x),p.getZ()-z));
                     mob.moveTo(x,y,z,facing,0);
                     mob.setYBodyRot(facing);mob.setYHeadRot(facing);
-                    var visible=level.clip(new ClipContext(p.getEyePosition(),new Vec3(x,y+1.55,z),
+                    var visible=level.clip(new ClipContext(p.getEyePosition(),new Vec3(x,y+(compact?1.1:1.55),z),
                         ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p));
                     if(visible.getType()!=HitResult.Type.MISS||!level.noCollision(mob)||level.containsAnyLiquid(mob.getBoundingBox())||
                         mob.getBoundingBox().intersects(p.getBoundingBox())){mob.discard();continue;}
                     mob.beginRepulsion(p);
-                    if(level.addFreshEntity(mob)&&ManifestationController.owns(mob))return mob;
+                    if(level.addFreshEntity(mob)&&ManifestationController.owns(mob)){
+                        System.out.println("[WTY LIGHT REPEL] frontal body at "+mob.blockPosition()+" compact="+compact);
+                        return mob;
+                    }
                     mob.discard();
                 }
             }

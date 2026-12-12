@@ -59,8 +59,8 @@ public final class DarknessDomain {
         int exposure=recover(old.exposure(),true,band,solar,b);
         boolean reachedSafe=!old.resolved()&&old.started()&&old.exposure()>0
                 &&old.band()!=SAFE&&band==SAFE;
-        boolean repel=reachedSafe&&ownPlacement&&DarknessRules.lateExposure(old.exposure())
-                &&block>=b.safeMin()&&solar<b.solarClearMin();
+        boolean repel=!old.resolved()&&ownPlacement&&DarknessRules.lateExposure(old.exposure())
+                &&block>=DarknessRules.CAVE_REPEL_LIGHT&&solar<b.solarClearMin();
         boolean escape=reachedSafe&&!repel;
         int cooldown=Math.max(0,old.cooldown()-1),window=Math.max(0,old.window()-1);
         boolean carry=exposure>0&&old.carryUsed();
@@ -77,7 +77,7 @@ public final class DarknessDomain {
             }
         }
         var state=new State(exposure,light,band,tolerance,window,cooldown,
-                exposure>0&&(old.resolved()||reachedSafe),exposure>0&&(old.started()||exposure>=30),carry);
+                exposure>0&&(old.resolved()||reachedSafe||repel),exposure>0&&(old.started()||exposure>=30),carry);
         return new Transition(state,repel,band==DARK&&exposure>=DarknessRules.FATAL_TICKS,escape);
     }
 }
