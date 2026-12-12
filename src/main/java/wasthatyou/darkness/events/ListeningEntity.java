@@ -531,6 +531,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             beginRepulsion(null,true);return;
         }
         checkAdaptation(ownLight);
+        // Existing event-based hearing remains authoritative for actions. Supplement footsteps
+        // in normal roaming only; the special acoustic encounter keeps its original rules.
+        if(!acousticOnly()&&tickCount>=ignoreUntil&&tickCount%5==0){
+            var step=sensors.walkingSound(this::eligibleMemoryTarget);
+            if(step!=null)hear(step.position(),step.player());
+        }
         if(lightMode!=0||ownLight>safe||lightBlockedMovement){boundary(boundaryAnchor!=null?boundaryAnchor:heard==null?position():heard);return;}
         if(lightBlockedMovement){getNavigation().stop();setRunIntent(false);repath=0;}
         if(attackDelay>0)attackDelay--;

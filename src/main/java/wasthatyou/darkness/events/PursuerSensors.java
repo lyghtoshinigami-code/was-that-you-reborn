@@ -2,6 +2,10 @@ package wasthatyou.darkness.events;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
+import java.util.HashSet;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -17,19 +21,34 @@ final class PursuerSensors {
     private final ListeningEntity mob;
     private final Map<BlockPos,Integer> samples=new HashMap<>();
     private long sampleTick=Long.MIN_VALUE;
+    private record FootSample(Vec3 position,long tick){}
+    private final Map<UUID,FootSample> footsteps=new HashMap<>();
+    record HeardStep(ServerPlayer player,Vec3 position){}
     PursuerSensors(ListeningEntity mob){this.mob=mob;}
 
+    private boolean clearRay(Vec3 end){
+        return mob.level().clip(new ClipContext(mob.getEyePosition(),end,ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,mob)).getType()==HitResult.Type.MISS;
+    }
+    private boolean visibleBody(ServerPlayer p){
+        // Head and torso samples avoid losing sight when only the eye ray clips a block.
+        return mob.hasLineOfSight(p)||clearRay(p.position().add(0,p.getBbHeight()*0.75,0))
+                ||clearRay(p.position().add(0,p.getBbHeight()*0.45,0));
+    }
     boolean track(ServerPlayer p,Predicate<ServerPlayer> eligible){
-        return p!=null&&!mob.acousticOnly()&&eligible.test(p)
-            &&PursuerPerception.canTrack(false,true,mob.distanceToSqr(p),mob.hasLineOfSight(p));
+        if(p==null||mob.acousticOnly()||!eligible.test(p))return false;
+        double distance=mob.distanceToSqr(p);
+        return PursuerPerception.withinSight(distance,PursuerHuntRules.SIGHT_RANGE)
+            &&PursuerPerception.canTrack(false,true,distance,visibleBody(p));
     }
     boolean acquire(ServerPlayer p,Predicate<ServerPlayer> eligible){
         if(p==null||mob.acousticOnly()||!eligible.test(p))return false;
         double distance=mob.distanceToSqr(p);
         if(!PursuerPerception.withinSight(distance,PursuerHuntRules.SIGHT_RANGE))return false;
-        Vec3 direction=p.getEyePosition().subtract(mob.getEyePosition());
-        double dot=direction.lengthSqr()<0.000001?1:direction.normalize().dot(mob.getLookAngle());
-        return PursuerPerception.canAcquire(false,true,distance,mob.hasLineOfSight(p),dot);
+        Vec3 direction=p.position().subtract(mob.position()).multiply(1,0,1);
+        Vec3 forward=mob.getLookAngle().multiply(1,0,1);
+        double dot=direction.lengthSqr()<0.000001?1:direction.normalize().dot(forward.normalize());
+        return PursuerPerception.canAcquire(false,true,distance,visibleBody(p),dot);
     }
     /** Keep a confirmed target while actually visible. A heard identity alone is not confirmation. */
     ServerPlayer visualTarget(ServerPlayer tracked,ServerPlayer heard,boolean scan,Predicate<ServerPlayer> eligible){
@@ -43,6 +62,32 @@ final class PursuerSensors {
             if(d<nearest&&acquire(p,eligible)){nearest=d;best=p;}
         }
         return best;
+    }
+    /** Backup for ordinary game footsteps, using sampled displacement only.
+     * Never samples voice, never updates memory unless the walking sample is audible. */
+    HeardStep walkingSound(Predicate<ServerPlayer> eligible){
+        if(!(mob.level() instanceof ServerLevel level))return null;
+        long now=level.getGameTime();
+        var present=new HashSet<UUID>();
+        HeardStep nearest=null;double best=Double.POSITIVE_INFINITY;
+        for(ServerPlayer p:level.players()){
+            if(!eligible.test(p))continue;
+            Vec3 position=p.position();
+            double distance=mob.position().distanceTo(position);
+            if(distance>PursuerHuntRules.ACTION_HEARING)continue;
+            UUID id=p.getUUID();present.add(id);
+            FootSample prior=footsteps.put(id,new FootSample(position,now));
+            if(prior==null||now-prior.tick()!=5)continue;
+            Vec3 delta=position.subtract(prior.position());
+            if(Math.abs(delta.y)>1.5||!PursuerPerception.walkingSample(true,p.isShiftKeyDown(),
+                    p.onGround()&&!p.getAbilities().flying&&!p.isPassenger(),delta.horizontalDistanceSqr()))continue;
+            int range=PursuerHuntRules.hearingRange(true,p.isSprinting());
+            if(distance<best&&PursuerPerception.canHear(true,true,distance,range)){
+                nearest=new HeardStep(p,position);best=distance;
+            }
+        }
+        footsteps.keySet().retainAll(present);
+        return nearest;
     }
     int light(BlockPos pos){
         long now=mob.level().getGameTime();

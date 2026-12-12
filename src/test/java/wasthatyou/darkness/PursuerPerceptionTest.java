@@ -27,6 +27,15 @@ class PursuerPerceptionTest {
         assertFalse(PursuerPerception.canHear(true,false,1,40));
         assertFalse(PursuerPerception.canTrack(false,true,Double.NaN,true));
     }
+    @Test void walkingFallbackOnlyUsesActualMovement(){
+        assertTrue(PursuerPerception.walkingSample(true,false,true,0.25));
+        assertFalse(PursuerPerception.walkingSample(true,false,true,0));
+        assertFalse(PursuerPerception.walkingSample(true,true,true,0.25));
+        assertFalse(PursuerPerception.walkingSample(true,false,false,0.25));
+        assertFalse(PursuerPerception.walkingSample(false,false,true,0.25));
+        assertFalse(PursuerPerception.walkingSample(true,false,true,25));
+        assertFalse(PursuerPerception.walkingSample(true,false,true,Double.NaN));
+    }
     @Test void eyesFollowConfirmation(){
         assertEquals(0f,PursuerPerception.eyeIntensity(false,true,false,false,0,0));
         assertTrue(PursuerPerception.eyeIntensity(false,true,false,false,6,0)>0);
