@@ -51,6 +51,8 @@ public final class BlackoutEvents {
         ServerTickEvents.END_SERVER_TICK.register(BlackoutEvents::tick);
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("wtydark")
             .then(Commands.literal("spawn").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException())?1:0))
+            .then(Commands.literal("spawn_legacy").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),false,false)?1:0))
+            .then(Commands.literal("transform_legacy").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true,false)?1:0))
             .then(Commands.literal("compare").requires(s->s.hasPermission(2)).executes(c->PursuerComparison.spawn(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("spawn_v9").requires(s->s.hasPermission(2)).executes(c->spawnV9Preview(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("transform").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true)?1:0))
@@ -116,7 +118,7 @@ public final class BlackoutEvents {
         }
         return spawnPreview(p,false,true);
     }
-    private static boolean spawnPreview(ServerPlayer p,boolean morph){return spawnPreview(p,morph,false);}
+    private static boolean spawnPreview(ServerPlayer p,boolean morph){return spawnPreview(p,morph,true);}
     private static boolean spawnPreview(ServerPlayer p,boolean morph,boolean v9){
         if(!ManifestationController.free()||eventActive())return false;
         var level=p.serverLevel();

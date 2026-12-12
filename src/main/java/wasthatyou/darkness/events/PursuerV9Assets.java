@@ -1,6 +1,6 @@
 package wasthatyou.darkness.events;
 
-/** Optional preview resources; original model is always the default. */
+/** Required main-model resources; legacy model remains available for comparison. */
 final class PursuerV9Assets {
     private PursuerV9Assets(){}
     static boolean available(){

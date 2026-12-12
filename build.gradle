@@ -166,6 +166,14 @@ apply from: 'gradle/wty-darkness-audio.gradle'
          if (!absent.isEmpty()) throw new GradleException("Pursuer V5.1 assets missing: " + absent + ". Extract REBORN_Pursuer_Transformation_Assets.zip into the project root.")
      }
  }
- tasks.named('processResources') { dependsOn('verifyPursuerAssets') }
+ tasks.register('verifyPursuerV9Assets') {
+     doLast {
+         def missing = ['geo/entity/pursuer_v9.geo.json','animations/entity/pursuer_v9.animation.json','textures/entity/pursuer_v9.png','textures/entity/pursuer_v9_emissive.png','pursuer/v9_7.marker'].findAll {
+             !layout.projectDirectory.file("src/main/resources/assets/was-that-you/"+it).asFile.isFile()
+         }
+         if(!missing.isEmpty()) throw new GradleException("V9.7 principal ausente: "+missing+". Execute scripts/install-pursuer-v9.ps1 antes de iniciar.")
+     }
+ }
+ tasks.named('processResources') { dependsOn('verifyPursuerAssets','verifyPursuerV9Assets') }
 
 apply from: 'gradle/wty-sound-physics.gradle'

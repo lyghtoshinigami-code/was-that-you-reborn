@@ -60,7 +60,7 @@ final class PursuerAudio {
             }
             int ticks=old.movingTicks()+1;
             if(old.running()!=running)ticks=Math.min(ticks,PursuerPresentation.stepInterval(running));
-            int interval=PursuerPresentation.stepInterval(running);
+            int interval=mob.v9Preview()?(running?9:mob.stalking()?14:11):PursuerPresentation.stepInterval(running);
             if(ticks>=interval){
                 play(mc,mob,running);
                 ticks=0;
@@ -72,7 +72,7 @@ final class PursuerAudio {
     private static void play(Minecraft mc,ListeningEntity mob,boolean running){
         String ns=mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","v4.marker")).isPresent()?"wty_darkness_audio":"was-that-you";
         float pitch=(running?1.01f:0.76f)+mc.level.random.nextFloat()*0.05f;
-        float gain=running?0.69f:0.62f;
+        float gain=running?0.69f:mob.stalking()?0.35f:0.62f;
         emit(mc,mob,ResourceLocation.fromNamespaceAndPath(ns,"darkness.scatter.heavy_step"),gain,pitch);
         emit(mc,mob,ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.scatter.heavy_chain"),gain*0.16f,pitch*0.95f);
     }
