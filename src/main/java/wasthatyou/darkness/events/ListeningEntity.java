@@ -133,7 +133,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Boolean> ACOUSTIC_ONLY=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> SILENCE_INTRO=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     public boolean silenceIntro(){return entityData.get(SILENCE_INTRO)>0;}
+    // Only the freshly spawned event owner receives the acoustic noise stream.
     void beginSilenceIntro(){
+        entityData.set(ACOUSTIC_ONLY,true);
         entityData.set(SILENCE_INTRO,EncounterRules.SILENCE_INTRO_TICKS);
         holdPosition();lockedBodyYaw=yBodyRot;
     }
@@ -192,7 +194,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
-    void acousticOnly(boolean value){entityData.set(ACOUSTIC_ONLY,value);if(value){entityData.set(VISUAL_CONFIRMED,false);entityData.set(EYE_LEVEL,0);eyeGrace=0;focusedPlayer=null;}}
+    public boolean restingPose(){
+        return entityData.get(LOCOMOTION)==0&&entityData.get(LIGHT_BEHAVIOR)==0
+            &&uprightStage()==0&&!silenceIntro()&&!targeting()&&!visualConfirmed();
+    }
     public boolean visualConfirmed(){return entityData.get(VISUAL_CONFIRMED);}
     public float eyeIntensity(float partialTick){
         return acousticOnly()||repelling()||transforming()?0:entityData.get(EYE_LEVEL)/20f;
@@ -400,6 +405,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private void clearHuntEvidence(){
         targetMemory.clear();attention.clear();heard=null;heardPlayer=null;resetSearch();
+        entityData.set(INVESTIGATING,false);
         entityData.set(TARGET_AGE,-1);acousticPriority=0;repath=0;nextHuntRoute=0;
         acousticSearchSince=-1;roamIndex=0;roamGoal=null;roamRetry=0;routeFailures=0;
         getNavigation().stop();setRunIntent(false);
@@ -409,6 +415,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         // The heard entity must still occupy the sampled area and be physically reachable.
         return eligibleAcoustic(source)&&sample!=null&&DeadSilenceHearing.freshForStrike(sampleAge)
             &&source.getBoundingBox().inflate(0.9).contains(sample.add(0,0.5,0))
+            &&(v9Preview()||getBoundingBox().inflate(0.22).intersects(source.getBoundingBox()))
             &&swipeReach(source,false)
             &&PursuerLightRules.canAttack(bodyLight(position()),bodyLight(source.position()),tolerance());
     }
@@ -478,10 +485,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             pendingAttack=source.getUUID();
             faceBoundary(sample);lockedBodyYaw=yBodyRot;
             roamGoal=null;acousticSearchSince=-1;
-            beginSwipe();return;
+            beginSwipe();
+            if(!v9Preview())resolveStrike();
+            return;
         }
         // During recovery or after a source vanishes, circle rather than swipe empty space.
-        boolean atSound=position().subtract(sample).horizontalDistance()<=2.8&&Math.abs(sample.y-getY())<=1.6&&clearStrikeRay(sample.add(0,0.5,0));
+        boolean atSound=position().subtract(sample).horizontalDistance()<=(v9Preview()?2.8:0.9)&&Math.abs(sample.y-getY())<=1.6&&clearStrikeRay(sample.add(0,0.5,0));
         if(atSound||acousticSearchSince>=0){acousticSearch(sample);return;}
         if(evidence.player()!=null&&!eligibleAcoustic(source)&&tickCount-acousticSampleTick>12){acousticSearch(sample);return;}
         roamGoal=null;
@@ -512,9 +521,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         everEngaged=true;heard=source;heardPlayer=id;resetSearch();uninterested=0;
         // Sound refreshes evidence without interrupting a committed light reaction or attack.
         if(lightMode!=0||attackPose>0)return;
-        boolean first=acousticOnly()?attention.hear(PursuerAttention.MIN_REACTION+random.nextInt(PursuerAttention.MAX_REACTION-PursuerAttention.MIN_REACTION+1)):attention.hearNormal();
+        boolean first=attention.hearNormal();
         if(first){
-            if(!acousticOnly())faceBoundary(source);
+            faceBoundary(source);
             lockedBodyYaw=yBodyRot;
             lockBody();
             entityData.set(TARGET_AGE,0);
@@ -543,7 +552,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         UUID known=evidence==null?null:evidence.player();
         // Previously confirmed identities may be reacquired only with real LOS and range.
         ServerPlayer tracked=known!=null?resolve(known):resolve(focusedPlayer);
-        return sensors.visualTarget(tracked,resolve(known),true,acousticOnly()?this::eligibleMemoryTarget:this::eligibleTarget);
+        return sensors.visualTarget(tracked,resolve(known),true,this::eligibleTarget);
     }
     private void rememberSight(ServerPlayer p){
         var old=targetMemory.current(tickCount);
@@ -1065,30 +1074,24 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         updateRoamMotion();
         if(acousticOnly()){tickAcousticHunt();return;}
         boolean wasTargeting=targeting();
-        // Only a previously heard player can be visually confirmed; never scan through walls.
-        if(BlackoutEvents.acousticAt((ServerLevel)level(),blockPosition())&&!acousticOnly())acousticOnly(true);
         ServerPlayer candidate=tickCount>=ignoreUntil?senseTarget():null;
         boolean confirmed=candidate!=null;
-        boolean newlyConfirmed=confirmed&&eyeGrace==0&&visualReactionCooldown==0&&!targeting()&&attention.phase()==PursuerAttention.Phase.PATROL;
+        boolean allowReaction=eyeGrace==0&&visualReactionCooldown==0&&!wasTargeting;
         entityData.set(VISUAL_CONFIRMED,confirmed);updateEyes(confirmed);
         if(confirmed){
             rememberSight(candidate);
             if(tickCount%20==0)PresenceMemory.get((ServerLevel)level()).observe(this,candidate,PresenceRules.mayLearn(PursuerAdaptation.day((ServerLevel)level())));
-            if(newlyConfirmed){
-                attention.confirmVisualNormal();faceBoundary(candidate.position());lockedBodyYaw=yBodyRot;
-                lockBody();entityData.set(TARGET_AGE,0);visualReactionCooldown=45;
-                updateHeadDirection();return;
-            }
-            if(attention.phase()==PursuerAttention.Phase.PATROL)attention.resumePursuit();else attention.hearNormal();
         }else focusedPlayer=null;
-        attention.tick();
-        if(!confirmed&&targetMemory.active(tickCount)&&attention.phase()==PursuerAttention.Phase.PATROL)
-            attention.resumePursuit();
-        if(attention.phase()==PursuerAttention.Phase.TARGET){
+        var phase=attention.decideNormal(targetMemory.active(tickCount),confirmed,allowReaction);
+        entityData.set(INVESTIGATING,!confirmed&&phase!=PursuerAttention.Phase.PATROL);
+        if(phase==PursuerAttention.Phase.TARGET){
+            if(!wasTargeting){
+                faceBoundary(heard);lockedBodyYaw=yBodyRot;visualReactionCooldown=45;
+            }
             lockBody();entityData.set(TARGET_AGE,attention.targetAge());updateHeadDirection();return;
         }
         if(wasTargeting){entityData.set(TARGET_AGE,-1);setNoAi(false);repath=0;}
-        if(!targetMemory.active(tickCount)){
+        if(phase==PursuerAttention.Phase.PATROL){
             if(everEngaged||heard!=null){
                 // Expired evidence ends the hunt, not the manifestation.
                 clearHuntEvidence();focusedPlayer=null;everEngaged=false;
@@ -1103,15 +1106,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         heard=evidence.position();heardPlayer=evidence.player();
         if(heard==null){patrol();return;}
 
-        ServerPlayer target=candidate;
-        boolean visible=confirmed;
-        if(visible){
-            rememberSight(target);safe=tolerance();
-            attention.hear(PursuerAttention.MIN_REACTION);
-            double distance=distanceTo(target);
+        if(confirmed){
+            ServerPlayer target=candidate;
+            safe=tolerance();
             int targetLight=playerLight(target);
             getLookControl().setLookAt(target,30,30);
-            if(targetLight>safe&&acousticOnly()){boundary(heard);return;}
             double horizontal=target.position().subtract(position()).horizontalDistance();
             boolean inReach=v9Preview()?swipeReach(target,false):PursuerHuntRules.attack(horizontal,target.getY()-getY(),true);
             if(inReach&&PursuerLightRules.canAttack(ownLight,targetLight,safe)){
@@ -1127,13 +1126,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         // Lost visual contact: investigate the last actual sample, not the live position through a wall.
         double distance=position().distanceTo(heard);
         getLookControl().setLookAt(heard.x,heard.y,heard.z,25,25);
-        if(bodyLight(heard)>safe&&acousticOnly()){boundary(heard);return;}
-        if(!acousticOnly()&&(distance<=1.1||searchAnchor!=null)){
-            searchAroundEvidence(heard);
-        }else if(distance>1.1){
-            pursueOrWait(heard);
-        }else{
-            searchAroundEvidence(heard);
-        }
+        if(distance<=1.1||searchAnchor!=null)searchAroundEvidence(heard);
+        else pursueOrWait(heard);
     }
 }

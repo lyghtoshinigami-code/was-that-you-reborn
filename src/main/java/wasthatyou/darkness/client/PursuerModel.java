@@ -6,6 +6,7 @@ import software.bernie.geckolib.model.DefaultedEntityGeoModel;
 import software.bernie.geckolib.animation.AnimationState;
 import wasthatyou.darkness.events.ListeningEntity;
 import wasthatyou.darkness.events.PursuerHuntRules;
+import wasthatyou.darkness.events.PursuerPresentation;
 
 /** Preserve authored V5.1 bone tracks; only steer the visual target head. */
 final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
@@ -26,7 +27,14 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
         super.setCustomAnimations(entity,instanceId,state);
         if(entity.v9Preview()&&!entity.repelling()&&!entity.transforming()&&!entity.comparisonPreview()){
             if(entity.attackPoseTicks()>0)return; // Authored attack_swipe owns the full rig.
-            if(entity.targeting()){
+            if(entity.restingPose()){
+                var head=getAnimationProcessor().getBone("head");
+                if(head!=null){
+                    float tilt=PursuerPresentation.restingTilt(entity.tickCount,state.getPartialTick(),entity.investigating());
+                    head.setRotZ(head.getRotZ()+tilt);
+                    if(entity.investigating())head.setRotX(head.getRotX()-0.12f);
+                }
+            }else if(entity.targeting()){
                 var head=getAnimationProcessor().getBone("head");
                 if(head!=null){head.setRotZ(head.getRotZ()+0.18f);head.setRotX(head.getRotX()-0.12f);}
             }

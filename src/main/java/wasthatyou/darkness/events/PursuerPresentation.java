@@ -15,5 +15,13 @@ public final class PursuerPresentation {
         if(age<36||age>=END_TICK)return 0;
         return age%2==0?(age<RECOIL_TICKS?4:9):0;
     }
+    /** V1 listening cadence with a smooth return to the authored idle pose. */
+    public static float restingTilt(int tick,float partial,boolean investigating){
+        float age=Math.floorMod(tick,164)+partial;
+        if(investigating)return 0.09f*(float)Math.sin((tick+partial)*0.15);
+        if(age>=68)return 0;
+        float wave=(float)Math.sin(Math.PI*age/68);
+        return 0.16f*wave*wave;
+    }
     public static int stepInterval(boolean running){return running?10:15;}
 }

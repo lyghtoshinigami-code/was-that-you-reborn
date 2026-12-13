@@ -8,7 +8,7 @@ class NightVisibilityTest {
         assertEquals(0.008,floor(0,18000,0),1e-9);
         assertTrue(floor(7,18000,0)<floor(15,18000,0));
         assertEquals(0,DarknessRules.effectiveLight(0,15,18000));
-        assertEquals(800,DarknessRules.FATAL_TICKS);
+        assertEquals(30 * 20,DarknessRules.FATAL_TICKS);
     }
     @Test void encountersOverrideAmbientAndDaylight(){
         assertEquals(0.012,NightVisibility.cap(0,15,6000,floor(15,6000,1),1),1e-9);

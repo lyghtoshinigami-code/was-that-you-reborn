@@ -28,6 +28,18 @@ public final class PursuerAttention {
     }
     public void clear(){memory=0;reaction=0;age=0;}
     public void resumePursuit(){memory=MEMORY;reaction=0;age=0;}
+    /** Ordinary attention follows actual evidence even when other modes paused its clock. */
+    public Phase decideNormal(boolean evidence,boolean visible,boolean allowReaction){
+        if(!evidence){clear();return Phase.PATROL;}
+        if(phase()==Phase.PATROL){
+            if(visible&&allowReaction)confirmVisualNormal();
+            else resumePursuit();
+        }else{
+            hearNormal();
+            tick();
+        }
+        return phase();
+    }
     public void tick(){
         if(memory>0)memory--;
         if(reaction>0){reaction--;age++;}

@@ -68,10 +68,6 @@ public final class BlackoutEvents {
         var pos=p.blockPosition();
         return p.serverLevel()==e.level()&&e.region().contains(pos.getX(),pos.getY(),pos.getZ());
     }
-    static boolean acousticAt(ServerLevel level,BlockPos pos){
-        var e=active;
-        return e!=null&&e.kind()==EncounterRules.DEAD_SILENCE&&e.level()==level&&e.region().contains(pos.getX(),pos.getY(),pos.getZ());
-    }
     public static boolean physicalFor(ServerPlayer p){
         var e=active;
         return e!=null&&e.entity()!=null&&e.entity().isAlive()&&inside(e,p);
@@ -122,7 +118,7 @@ public final class BlackoutEvents {
                 if(mob==null)return null;
                 mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,0,0);
                 if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
-                mob.bind(region);mob.acousticOnly(true);mob.markTemporary();mob.beginSilenceIntro();
+                mob.bind(region);mob.markTemporary();mob.beginSilenceIntro();
                 if(l.addFreshEntity(mob)&&ManifestationController.owns(mob))return mob;
                 mob.discard();
             }
