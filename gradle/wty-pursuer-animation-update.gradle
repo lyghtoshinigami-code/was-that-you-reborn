@@ -16,22 +16,32 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
     @Internal abstract RegularFileProperty getMarkerFile()
     @Internal abstract RegularFileProperty getRunMarkerFile()
 
-    private static File newest(File folder, String clip) {
-        if (!folder.isDirectory()) return null
-        def pattern = java.util.regex.Pattern.compile(
-            '^' + java.util.regex.Pattern.quote(clip) + '\\.animation(?:\\s*\\(\\d+\\))?\\.json$',
-            java.util.regex.Pattern.CASE_INSENSITIVE)
-        List<File> matches = []
-        folder.eachFileRecurse(groovy.io.FileType.FILES) { File f ->
-            if (pattern.matcher(f.name).matches()) matches.add(f)
-        }
-        return matches.sort { a, b -> b.lastModified() <=> a.lastModified() ?: a.absolutePath <=> b.absolutePath }.find()
-    }
-
     private static String clipDigest(Object clip) {
         if (clip == null) return ''
         return java.security.MessageDigest.getInstance('SHA-256')
             .digest(JsonOutput.toJson(clip).getBytes('UTF-8')).encodeHex().toString()
+    }
+
+    // The authored 30-clip library is local, just like the V9.7 geometry.
+    private static boolean expandedLibrary(Object data, Set<String> bones) {
+        def expected = [idle:4.8, idle_to_walk:1.55, walk:2.12, walk_to_run:1.12,
+            idle_to_run:0.92, run:0.88, light_repel:2.4, light_repel_true_darkness:2.8,
+            true_darkness_stalk:2.8, roar:3.6, stand_up:1.55, stand_idle:3.2,
+            stand_down:1.25, attack_swipe:1.6, attack_bite:1.25, attack_pounce:1.45,
+            attack_shield_breaker:1.8, attack_shield_combo:2.9, silent_idle:5.6,
+            silent_walk:3.4, silent_listen:2.6, silent_sound_detected:0.78, silent_run:1.84,
+            silent_lost_target:3.5, silent_investigate:4.8, run_swipe_left:0.88,
+            run_swipe_right:0.88, run_lunge:0.88, tower_hook:2.2, tower_grab:3.6]
+        if (!(data?.animations instanceof Map)) return false
+        for (def entry : expected.entrySet()) {
+            def clip = data.animations['animation.pursuer.' + entry.key]
+            if (!(clip instanceof Map) || clip.animation_length != entry.value ||
+                !(clip.bones instanceof Map) || clip.bones.isEmpty() ||
+                !bones.containsAll(clip.bones.keySet())) return false
+        }
+        for (String name : ['idle','walk','run','true_darkness_stalk','stand_idle','silent_idle','silent_walk','silent_run'])
+            if (data.animations['animation.pursuer.' + name].loop != true) return false
+        return true
     }
 
     @TaskAction void updateClips() {
@@ -39,73 +49,37 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         File geometry = geometryFile.get().asFile
         File marker = markerFile.get().asFile
         File runMarker = runMarkerFile.get().asFile
-        if (!library.isFile() || !geometry.isFile()) {
-            throw new GradleException('O modelo base V9.7 ainda precisa estar instalado.')
-        }
+        if (!geometry.isFile()) throw new GradleException('Instale a geometria original V9.7 antes do build.')
         def parser = new JsonSlurper()
-        def data = parser.parse(library)
-        boolean hasWalkAttack = marker.isFile() &&
-            data.animations?.get('animation.pursuer.attack_swipe')?.animation_length == 1.6 &&
-            data.animations?.get('animation.pursuer.walk')?.loop == true
-        def installedRun = data.animations?.get('animation.pursuer.run')
-        boolean hasRun = installedRun?.animation_length == 0.88 && installedRun?.loop == true &&
-            runMarker.isFile() && runMarker.getText('US-ASCII').trim() == clipDigest(installedRun)
-
-        File folder = sourceFolder.get().asFile
-        File walk = hasWalkAttack ? null : newest(folder, 'walk')
-        File attack = hasWalkAttack ? null : newest(folder, 'attack_swipe')
-        File run = hasRun ? null : newest(folder, 'run')
-        if ((!hasWalkAttack && (walk == null || attack == null)) || (!hasRun && run == null)) {
-            throw new GradleException('Animacoes avulsas necessarias nao encontradas em ' + folder +
-                '. Coloque os JSONs walk, attack_swipe e/ou run nessa pasta (sufixos de download aceitos).')
-        }
         def geo = parser.parse(geometry)
         Set<String> bones = geo['minecraft:geometry'].collectMany { it.bones.collect { bone -> bone.name } } as Set
-        if (data.animations?.get('animation.pursuer.roar')?.animation_length != 3.6 ||
-                !data.animations?.get('animation.pursuer.stand_up') ||
-                !data.animations?.get('animation.pursuer.stand_idle') ||
-                !data.animations?.get('animation.pursuer.stand_down')) {
-            throw new GradleException('A biblioteca instalada nao corresponde ao V9.7 Upright.')
-        }
-        def replacement = hasWalkAttack ? data.animations['animation.pursuer.walk'] : parser.parse(walk).animations?.get('animation.pursuer.walk')
-        def swipe = hasWalkAttack ? data.animations['animation.pursuer.attack_swipe'] : parser.parse(attack).animations?.get('animation.pursuer.attack_swipe')
-        def runClip = hasRun ? installedRun : parser.parse(run).animations?.get('animation.pursuer.run')
-        if (replacement == null || replacement.animation_length != 2.12 || replacement.loop != true ||
-                swipe == null || swipe.animation_length != 1.6 || swipe.loop == true ||
-                runClip == null || runClip.animation_length != 0.88 || runClip.loop != true) {
-            throw new GradleException('Walk, Attack Swipe ou Run nao correspondem aos clipes esperados.')
-        }
-        // Validate the installed library even when the import markers are present.
-        def required = ['idle', 'true_darkness_stalk', 'roar', 'light_repel',
-                        'light_repel_true_darkness', 'stand_up', 'stand_idle', 'stand_down']
-        for (String name : required) {
-            def tracks = data.animations?.get('animation.pursuer.' + name)?.bones
-            if (!(tracks instanceof Map) || tracks.isEmpty() || !bones.containsAll(tracks.keySet())) {
-                throw new GradleException('V9.7: clipe ausente ou ossos incompatíveis em ' + name)
+        File folder = sourceFolder.get().asFile
+        List<File> candidates = []
+        if (folder.isDirectory()) {
+            folder.eachFileRecurse(groovy.io.FileType.FILES) { File f ->
+                if (f.name ==~ /(?i)pursuer(?:_v9)?\.animation(?:\s*\(\d+\))?\.json/) candidates.add(f)
             }
         }
-        for (def clip : [replacement, swipe, runClip]) {
-            if (!(clip.bones instanceof Map) || clip.bones.isEmpty() || !bones.containsAll(clip.bones.keySet())) {
-                throw new GradleException('Animacao com ossos incompativeis com a geometria V9.7.')
+        candidates.sort { a,b -> b.lastModified() <=> a.lastModified() ?: a.absolutePath <=> b.absolutePath }
+        File source = candidates.find { File f ->
+            try { expandedLibrary(parser.parse(f), bones) } catch (Exception ignored) { false }
+        }
+        if (source != null) {
+            if (!library.isFile() || !java.util.Arrays.equals(source.bytes, library.bytes)) {
+                library.parentFile.mkdirs()
+                File tmp = File.createTempFile('wty-v9-expanded-', '.tmp', library.parentFile)
+                try {
+                    Files.copy(source.toPath(), tmp.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    Files.move(tmp.toPath(), library.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                } finally { Files.deleteIfExists(tmp.toPath()) }
+                logger.lifecycle('[WTY] Biblioteca Pursuer de 30 clipes importada: ' + source.name)
             }
         }
-        if (hasWalkAttack && hasRun) return
-        data.animations['animation.pursuer.walk'] = replacement
-        data.animations['animation.pursuer.attack_swipe'] = swipe
-        data.animations['animation.pursuer.run'] = runClip
-        File tmp = File.createTempFile('wty-v9-', '.tmp', library.parentFile)
-        try {
-            tmp.setText(JsonOutput.toJson(data), 'UTF-8')
-            Files.move(tmp.toPath(), library.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(tmp.toPath())
-        }
+        if (!library.isFile() || !expandedLibrary(parser.parse(library), bones))
+            throw new GradleException('Biblioteca Pursuer de 30 clipes ausente ou incompativel. Coloque pursuer.animation (1).json em ' + folder + ' (ou use -PwtyPursuerAnimationDir=...).')
         marker.parentFile.mkdirs()
         marker.setText('V9.7 Walk Attack Swipe\n', 'US-ASCII')
-        runMarker.parentFile.mkdirs()
-        // Digest of the installed representation, also detects a later reinstall of the older pack.
         runMarker.setText(clipDigest(parser.parse(library).animations['animation.pursuer.run']) + '\n', 'US-ASCII')
-        logger.lifecycle('[WTY] V9.7 Walk + Attack Swipe + Run atualizadas automaticamente de ' + folder)
     }
 }
 def localAnimations = providers.gradleProperty('wtyPursuerAnimationDir')

@@ -25,7 +25,7 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
     }
     @Override public void setCustomAnimations(ListeningEntity entity,long instanceId,AnimationState<ListeningEntity> state){
         super.setCustomAnimations(entity,instanceId,state);
-        if(entity.v9Preview()&&!entity.repelling()&&!entity.transforming()&&!entity.comparisonPreview()){
+        if(entity.v9Preview()&&!entity.acousticOnly()&&!entity.repelling()&&!entity.transforming()&&!entity.comparisonPreview()){
             if(entity.attackPoseTicks()>0)return; // Authored attack_swipe owns the full rig.
             if(entity.restingPose()){
                 var head=getAnimationProcessor().getBone("head");

@@ -40,6 +40,35 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final RawAnimation REPEL=RawAnimation.begin().thenPlayAndHold("animation.pursuer.light_repel");
     private static final RawAnimation MORPH=RawAnimation.begin().thenPlayAndHold("animation.pursuer.transform");
     private static final RawAnimation V9_SWIPE=RawAnimation.begin().thenPlayAndHold("animation.pursuer.attack_swipe");
+    private static final RawAnimation V9_SILENT_IDLE=RawAnimation.begin().thenLoop("animation.pursuer.silent_idle");
+    private static final RawAnimation V9_SILENT_WALK=RawAnimation.begin().thenLoop("animation.pursuer.silent_walk");
+    private static final RawAnimation V9_SILENT_RUN=RawAnimation.begin().thenLoop("animation.pursuer.silent_run");
+    private static final RawAnimation V9_SILENT_INVESTIGATE=RawAnimation.begin().thenPlayAndHold("animation.pursuer.silent_investigate");
+    private enum AdvancedAttack {
+        NONE("",0,0,0), BITE("attack_bite",25,12,0), POUNCE("attack_pounce",29,19,0),
+        BREAKER("attack_shield_breaker",36,18,0), COMBO("attack_shield_combo",58,18,41),
+        LEFT("run_swipe_left",18,13,0), RIGHT("run_swipe_right",18,13,0),
+        LUNGE("run_lunge",18,16,0), GAP("run_lunge",18,0,0),
+        HOOK("tower_hook",44,16,26), GRAB("tower_grab",72,26,0), BOOST("run_lunge",18,0,0);
+        final RawAnimation clip;
+        final int duration,impact,second;
+        AdvancedAttack(String name,int duration,int impact,int second){
+            this.clip=name.isEmpty()?null:RawAnimation.begin().thenPlayAndHold("animation.pursuer."+name);
+            this.duration=duration;this.impact=impact;this.second=second;
+        }
+        boolean tower(){return this==HOOK||this==GRAB;}
+        boolean runningSwipe(){return this==LEFT||this==RIGHT;}
+        boolean traversal(){return this==GAP||this==BOOST;}
+        boolean mobile(){return runningSwipe()||traversal()||this==LUNGE||this==POUNCE;}
+    }
+    private static final AdvancedAttack[] ADVANCED_VALUES=AdvancedAttack.values();
+    private static final EntityDataAccessor<Integer> ADVANCED_ATTACK=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
+    private AdvancedAttack advancedAttack(){int id=entityData.get(ADVANCED_ATTACK);return id>=0&&id<ADVANCED_VALUES.length?ADVANCED_VALUES[id]:AdvancedAttack.NONE;}
+    private int advancedSequence,nextAdvanceProbe,nextGapProbe,nextBoostProbe;
+    private Vec3 leapFrom,leapTo;
+    private int leapFlight,leapAge;
+    private double leapHeight;
+    private boolean authoredMotion;
     // 1.6 s authored clip, impact during the forward swipe at 0.65 s.
     private static final int V9_SWIPE_TICKS=PursuerHuntRules.SWIPE_TICKS;
     private static final RawAnimation V9_STALK=RawAnimation.begin().thenLoop("animation.pursuer.true_darkness_stalk");
@@ -60,7 +89,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(lightFleeing()&&entityData.get(LOCOMOTION)>0)return state.setAndContinue(RUN);
             if(entityData.get(LIGHT_BEHAVIOR)>0)return state.setAndContinue(IDLE);
             if(v9Preview()&&uprightStage()>0)return state.setAndContinue(uprightStage()==1?V9_STAND_UP:uprightStage()==2?V9_STAND_IDLE:V9_STAND_DOWN);
-            if(entityData.get(ATTACK_POSE)>0)return state.setAndContinue(v9Preview()?V9_SWIPE:ATTACK);
+            if(entityData.get(ATTACK_POSE)>0){
+                var style=advancedAttack();
+                return state.setAndContinue(v9Preview()&&style!=AdvancedAttack.NONE?style.clip:v9Preview()?V9_SWIPE:ATTACK);
+            }
+            if(v9Preview()&&acousticOnly()){
+                int silentMotion=entityData.get(LOCOMOTION);
+                if(silentMotion>0)return state.setAndContinue(silentMotion==2?V9_SILENT_RUN:V9_SILENT_WALK);
+                return state.setAndContinue(investigating()?V9_SILENT_INVESTIGATE:V9_SILENT_IDLE);
+            }
             if(targeting())return state.setAndContinue(v9Preview()?IDLE:visualConfirmed()?TARGET:LISTEN);
             int locomotion=entityData.get(LOCOMOTION);
             if(locomotion>0)return state.setAndContinue(locomotion==2?RUN:stalking()?V9_STALK:WALK);
@@ -207,7 +244,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0).add(Attributes.STEP_HEIGHT,0.6);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(ADVANCED_ATTACK,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     public boolean restingPose(){
         return entityData.get(LOCOMOTION)==0&&entityData.get(LIGHT_BEHAVIOR)==0
@@ -264,6 +301,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         getNavigation().stop();setRunIntent(false);
         setNoAi(true);setInvulnerable(true);setNoGravity(true);setDeltaMovement(Vec3.ZERO);
         cancelStrike();entityData.set(LOCOMOTION,0);
+    }
+    @Override public void addAdditionalSaveData(net.minecraft.nbt.CompoundTag tag){
+        super.addAdditionalSaveData(tag);
+        if(leapFrom!=null)tag.putBoolean("NoGravity",false);
     }
     @Override public boolean shouldBeSaved(){return !temporary&&!repelling()&&!transforming()&&!lightRoaring()&&super.shouldBeSaved();}
     @Override public boolean isPushable(){return false;}
@@ -418,6 +459,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             &&clearStrikeRay(point);
     }
     private void cancelStrike(){
+        leapRoamGoal=null;clearTowerGrip();endAuthoredLeap();entityData.set(ADVANCED_ATTACK,0);
         pendingAttack=null;strikeSoundPosition=null;
         attackPose=0;entityData.set(ATTACK_POSE,0);
     }
@@ -439,6 +481,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private boolean roam(Vec3 anchor){
         setRunIntent(false);
+        if(roamGoal!=null&&roamStall<8&&tryRouteLeap(roamGoal,true))return true;
         if(!getNavigation().isDone()&&roamGoal!=null&&roamStall<8&&darkPath(getNavigation().getPath(),2))return true;
         getNavigation().stop();roamGoal=null;
         if(tickCount<roamRetry)return false;
@@ -459,6 +502,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             }else destination=DefaultRandomPos.getPos(this,7,3);
             if(destination==null||!inside(destination)||position().distanceToSqr(destination)<2.25
                     ||!nightPatrol()&&PursuerHuntRules.avoidPatrol(bodyLight(destination),tolerance()))continue;
+            if(tryRouteLeap(destination,true)){roamGoal=destination;roamStall=0;return true;}
             Path path=route(destination);
             if(path!=null&&getNavigation().moveTo(path,PursuerHuntRules.PATROL_SPEED)){
                 roamGoal=destination;roamStall=0;return true;
@@ -611,6 +655,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return false;
     }
     private void startStrike(LivingEntity target){
+        if(v9Preview()&&!acousticOnly()&&!nightPatrol()&&target instanceof ServerPlayer p){
+            AdvancedAttack style=AdvancedAttack.NONE;
+            if(p.isBlocking())style=(advancedSequence&1)==0?AdvancedAttack.BREAKER:AdvancedAttack.COMBO;
+            // Running swipes start before contact so their authored impact meets the target.
+            else if(strikePoint(p).subtract(position()).horizontalDistance()<=1.35)style=AdvancedAttack.BITE;
+            if(style!=AdvancedAttack.NONE){beginAdvanced(style,p,p.position());return;}
+        }
         pendingAttack=v9Preview()?target.getUUID():null;
         strikeSoundPosition=null;
         if(!v9Preview())target.hurt(damageSources().mobAttack(this),4.0f);
@@ -618,6 +669,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         beginSwipe();
     }
     private void beginSwipe(){
+        entityData.set(ADVANCED_ATTACK,0);
         holdPosition();
         attackPose=v9Preview()?V9_SWIPE_TICKS:16;entityData.set(ATTACK_POSE,attackPose);
         attackDelay=v9Preview()?Math.max(V9_SWIPE_TICKS+4,PursuerHuntRules.ATTACK_COOLDOWN):PursuerHuntRules.ATTACK_COOLDOWN;
@@ -635,6 +687,550 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!(target instanceof ServerPlayer p)||!eligibleTarget(p)||!PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance()))return;
         if(v9Preview()?swipeReach(p,true):PursuerHuntRules.attack(p.position().subtract(position()).horizontalDistance(),p.getY()-getY(),visiblePlayer(p)))
             p.hurt(damageSources().mobAttack(this),4.0f);
+    }
+    // Authored combat is restricted to ordinary V9 pursuit. No observer or legacy authority changes.
+    private void beginAdvanced(AdvancedAttack style,ServerPlayer victim,Vec3 facing){
+        clearTowerGrip();holdPosition();lowerPosture();faceBoundary(facing);lockedBodyYaw=yBodyRot;
+        pendingAttack=victim==null?null:victim.getUUID();strikeSoundPosition=null;
+        advancedSequence++;entityData.set(ADVANCED_ATTACK,style.ordinal());
+        attackPose=style.duration;entityData.set(ATTACK_POSE,attackPose);
+        if(style.mobile()){
+            attackDelay=0; // An active clip is the only attack gate while running.
+            setRunIntent(true);
+        }else attackDelay=Math.max(style.duration+8,PursuerHuntRules.ATTACK_COOLDOWN);
+        System.out.println("[WTY PURSUER] ADVANCED "+style+" duration="+style.duration);
+    }
+    private static final double[][] HOOK_HAND={
+        {-1.4623,0.3463,2.3662,-1.4066,0.2537,2.9400,-1.5611,0.2627,3.0013,-1.6979,0.2441,2.9085},
+        {-1.4623,0.3463,2.3662,-1.4089,0.4448,2.9444,-1.5631,0.4812,2.9952,-1.7002,0.4352,2.9129},
+        {-1.4623,0.3463,2.3662,-1.4074,0.5989,2.8929,-1.5608,0.6541,2.9276,-1.6987,0.5893,2.8614},
+        {-1.4623,0.3463,2.3662,-1.4046,0.6926,2.8300,-1.5573,0.7574,2.8504,-1.6959,0.6830,2.7985},
+        {-1.4623,0.3463,2.3662,-1.4032,0.7237,2.8014,-1.5556,0.7914,2.8159,-1.6945,0.7141,2.7700},
+        {-1.4641,0.3377,2.3658,-1.4032,0.6887,2.8249,-1.5594,0.7532,2.8440,-1.7010,0.6773,2.7933},
+        {-1.4790,0.3333,2.3853,-1.4048,0.6080,2.8973,-1.5703,0.6643,2.9290,-1.7207,0.5945,2.8673},
+        {-1.5215,0.3899,2.4330,-1.4138,0.5306,2.9977,-1.5903,0.5748,3.0482,-1.7559,0.5213,2.9743},
+        {-1.5989,0.6053,2.4570,-1.4603,0.5315,3.0336,-1.6483,0.5573,3.1019,-1.8313,0.5382,3.0164},
+        {-1.7158,0.9609,2.4726,-1.5732,0.6696,2.9799,-1.7725,0.6801,3.0563,-1.9686,0.7078,2.9710},
+        {-1.8210,1.3492,2.5316,-1.6915,0.9207,2.9385,-1.8935,0.9390,3.0318,-2.0966,1.0167,2.9711},
+        {-1.8486,2.1797,2.8358,-1.7356,1.7838,3.2825,-1.9413,1.8353,3.3807,-2.1480,1.9308,3.3164},
+        {-1.6651,3.3902,2.9598,-1.4857,3.1931,3.5081,-1.7014,3.2633,3.5974,-1.9290,3.3146,3.5161},
+        {-1.4488,4.4414,2.6870,-1.1766,4.4715,3.2329,-1.3964,4.5496,3.3265,-1.6443,4.5461,3.2675},
+        {-1.3377,5.0656,2.2809,-1.0140,5.2374,2.7696,-1.2318,5.3244,2.8680,-1.4865,5.2934,2.8398},
+        {-1.1732,5.2959,2.1229,-0.8187,5.4715,2.5865,-1.0265,5.5629,2.6967,-1.2808,5.5349,2.6854},
+        {-0.9412,5.5232,1.9637,-0.5439,5.6858,2.3942,-0.7355,5.7812,2.5226,-0.9878,5.7601,2.5342},
+        {-0.7499,5.6860,1.8271,-0.3153,5.8239,2.2269,-0.4900,5.9200,2.3730,-0.7385,5.9055,2.4050},
+        {-0.6321,5.6919,1.8621,-0.1784,5.7793,2.2530,-0.3413,5.8673,2.4137,-0.5866,5.8583,2.4549},
+        {-0.4232,5.3874,2.1929,0.0487,5.3641,2.5698,-0.0997,5.4298,2.7520,-0.3421,5.4301,2.8028},
+        {-0.1865,4.9218,2.5007,0.2924,4.7732,2.8370,0.1589,4.8103,3.0364,-0.0792,4.8217,3.0992},
+        {-0.2934,4.7685,2.5980,0.1564,4.5505,2.9332,0.0174,4.5682,3.1278,-0.2199,4.5846,3.1799},
+        {-0.7065,4.8524,2.5618,-0.3415,4.5503,2.9238,-0.5013,4.5506,3.0914,-0.7340,4.5797,3.1072},
+        {-1.1013,4.8263,2.5291,-0.8247,4.4239,2.8585,-0.9990,4.3987,2.9930,-1.2190,4.4422,2.9811},
+        {-1.5048,4.1507,2.7812,-1.2975,3.6185,2.8826,-1.4774,3.5431,2.9601,-1.6803,3.6044,2.9481},
+        {-1.9398,2.9132,2.8113,-1.7317,2.4540,2.5453,-1.9007,2.3524,2.5311,-2.0908,2.4091,2.5455},
+        {-2.1396,2.0086,2.5031,-1.8899,1.7292,2.0801,-2.0425,1.6351,2.0113,-2.2309,1.6669,2.0364},
+        {-2.1577,1.6291,2.3337,-1.8794,1.3439,1.9274,-2.0324,1.2462,1.8524,-2.2271,1.2770,1.8668},
+        {-2.1237,1.3990,2.2538,-1.8437,1.0018,1.9400,-2.0130,0.8978,1.8827,-2.2163,0.9457,1.8775},
+        {-2.0805,1.2554,2.2143,-1.8227,0.7509,2.0539,-2.0132,0.6473,2.0272,-2.2235,0.7094,1.9975},
+        {-2.0339,1.1212,2.1947,-1.7847,0.5787,2.1883,-1.9884,0.4781,2.1862,-2.2045,0.5378,2.1328},
+        {-1.9698,0.9407,2.1760,-1.7197,0.4143,2.3315,-1.9296,0.3150,2.3420,-2.1464,0.3568,2.2590},
+        {-1.8687,0.7618,2.1785,-1.6594,0.3207,2.5386,-1.8734,0.2313,2.5558,-2.0767,0.2405,2.4369},
+        {-1.7486,0.6279,2.2078,-1.6307,0.3525,2.7340,-1.8471,0.2909,2.7555,-2.0281,0.2632,2.6187},
+        {-1.6413,0.5332,2.2420,-1.5952,0.4659,2.8366,-1.8078,0.4434,2.8610,-1.9733,0.3859,2.7340},
+        {-1.5691,0.4665,2.2848,-1.5471,0.5860,2.8654,-1.7491,0.5975,2.8881,-1.9071,0.5213,2.7841},
+        {-1.5316,0.4137,2.3273,-1.5075,0.6492,2.8654,-1.6988,0.6816,2.8840,-1.8530,0.5980,2.8004},
+        {-1.5180,0.3658,2.3498,-1.4871,0.6425,2.8656,-1.6713,0.6839,2.8834,-1.8234,0.6002,2.8093},
+        {-1.5069,0.3307,2.3554,-1.4695,0.6194,2.8636,-1.6474,0.6660,2.8831,-1.7973,0.5848,2.8136},
+        {-1.4944,0.3124,2.3519,-1.4512,0.5909,2.8659,-1.6233,0.6400,2.8895,-1.7708,0.5633,2.8210},
+        {-1.4828,0.3087,2.3461,-1.4350,0.5568,2.8765,-1.6018,0.6057,2.9065,-1.7467,0.5353,2.8359},
+        {-1.4741,0.3135,2.3459,-1.4230,0.5131,2.8976,-1.5851,0.5589,2.9355,-1.7274,0.4964,2.8606},
+        {-1.4679,0.3238,2.3514,-1.4150,0.4536,2.9242,-1.5733,0.4925,2.9708,-1.7130,0.4405,2.8900},
+        {-1.4640,0.3365,2.3596,-1.4101,0.3702,2.9448,-1.5658,0.3973,2.9998,-1.7036,0.3595,2.9124},
+        {-1.4623,0.3463,2.3662,-1.4066,0.2537,2.9400,-1.5611,0.2627,3.0013,-1.6979,0.2441,2.9085}
+    };
+    private static final double[][] GRAB_HAND={
+        {-1.4623,0.3463,2.3662,-1.4066,0.2537,2.9400,-1.5611,0.2627,3.0013,-1.6979,0.2441,2.9085},
+        {-1.4623,0.3463,2.3662,-1.4079,0.3238,2.9499,-1.5624,0.3433,3.0086,-1.6992,0.3142,2.9185},
+        {-1.4623,0.3463,2.3662,-1.4086,0.3838,2.9508,-1.5630,0.4119,3.0060,-1.6999,0.3743,2.9193},
+        {-1.4623,0.3463,2.3662,-1.4089,0.4254,2.9472,-1.5631,0.4591,2.9996,-1.7001,0.4158,2.9157},
+        {-1.4623,0.3463,2.3662,-1.4089,0.4408,2.9450,-1.5631,0.4766,2.9962,-1.7001,0.4312,2.9135},
+        {-1.4641,0.3377,2.3658,-1.4053,0.4069,2.9486,-1.5629,0.4387,3.0015,-1.7032,0.3956,2.9170},
+        {-1.4790,0.3333,2.3853,-1.4013,0.3353,2.9721,-1.5667,0.3573,3.0301,-1.7166,0.3218,2.9421},
+        {-1.5215,0.3899,2.4330,-1.4110,0.2823,3.0074,-1.5856,0.2919,3.0736,-1.7502,0.2731,2.9840},
+        {-1.5989,0.6053,2.4570,-1.4672,0.3302,2.9706,-1.6522,0.3238,3.0414,-1.8316,0.3368,2.9533},
+        {-1.7158,0.9609,2.4726,-1.5931,0.5309,2.8719,-1.7893,0.5151,2.9406,-1.9780,0.5684,2.8626},
+        {-1.8210,1.3492,2.5316,-1.7328,0.8313,2.8236,-1.9338,0.8288,2.9045,-2.1249,0.9247,2.8542},
+        {-1.8486,2.1797,2.8358,-1.7849,1.7011,3.1965,-1.9899,1.7331,3.2859,-2.1823,1.8431,3.2280},
+        {-1.6651,3.3902,2.9598,-1.5252,3.0995,3.4710,-1.7370,3.1513,3.5590,-1.9516,3.2163,3.4774},
+        {-1.4488,4.4414,2.6870,-1.2023,4.3867,3.2376,-1.4155,4.4503,3.3347,-1.6531,4.4579,3.2697},
+        {-1.3377,5.0656,2.2809,-1.0296,5.1719,2.7922,-1.2402,5.2484,2.8953,-1.4869,5.2251,2.8592},
+        {-1.1730,5.2956,2.1229,-0.8309,5.4215,2.6065,-1.0327,5.5050,2.7198,-1.2807,5.4829,2.7016},
+        {-0.9333,5.4981,1.9839,-0.5501,5.6222,2.4355,-0.7380,5.7155,2.5619,-0.9862,5.7023,2.5640},
+        {-0.7254,5.5445,2.0146,-0.3160,5.6291,2.4510,-0.4925,5.7205,2.5924,-0.7396,5.7153,2.6070},
+        {-0.5485,5.4713,2.2117,-0.1231,5.4918,2.6398,-0.2937,5.5568,2.8004,-0.5392,5.5456,2.8235},
+        {-0.3174,5.2122,2.4889,0.1188,5.1659,2.9035,-0.0483,5.1948,3.0769,-0.2922,5.1723,3.1031},
+        {-0.1359,4.8991,2.6778,0.3035,4.8346,3.0861,0.1360,4.8336,3.2610,-0.1054,4.7930,3.2836},
+        {-0.1200,4.8689,2.6749,0.2838,4.6707,3.0482,0.1414,4.6353,3.2063,-0.0752,4.6102,3.2157},
+        {-0.2158,5.0664,2.4673,0.0412,4.6517,2.6988,-0.0570,4.5946,2.8198,-0.2152,4.6332,2.8312},
+        {-0.3455,5.2706,2.1547,-0.1931,4.8160,2.3703,-0.2841,4.7726,2.4858,-0.4143,4.8417,2.4991},
+        {-0.4089,5.3643,1.9748,-0.2943,4.9076,2.2069,-0.3878,4.8755,2.3233,-0.5113,4.9550,2.3336},
+        {-0.4097,5.2632,1.9468,-0.3454,4.7948,2.1752,-0.4401,4.7732,2.2930,-0.5534,4.8665,2.3057},
+        {-0.4128,4.9820,1.9248,-0.4081,4.5131,2.1615,-0.4966,4.5093,2.2862,-0.5924,4.6201,2.3039},
+        {-0.4163,4.5877,1.9061,-0.4467,4.1244,2.1525,-0.5237,4.1333,2.2846,-0.6037,4.2553,2.3081},
+        {-0.4190,4.1542,1.8916,-0.4688,3.6895,2.1327,-0.5355,3.7020,2.2704,-0.6039,3.8297,2.3015},
+        {-0.4206,3.7519,1.8798,-0.4869,3.2793,2.1016,-0.5491,3.2891,2.2419,-0.6103,3.4186,2.2808},
+        {-0.4212,3.4498,1.8706,-0.4989,2.9703,2.0739,-0.5627,2.9763,2.2139,-0.6222,3.1057,2.2570},
+        {-0.4214,3.3159,1.8651,-0.4926,2.8357,2.0696,-0.5607,2.8412,2.2077,-0.6249,2.9694,2.2483},
+        {-0.4151,3.2941,1.8629,-0.4715,2.8181,2.0817,-0.5431,2.8253,2.2181,-0.6135,2.9521,2.2529},
+        {-0.3999,3.2798,1.8618,-0.4481,2.8072,2.0899,-0.5215,2.8157,2.2254,-0.5952,2.9416,2.2568},
+        {-0.3819,3.2693,1.8614,-0.4241,2.7987,2.0949,-0.4981,2.8079,2.2301,-0.5737,2.9332,2.2598},
+        {-0.3669,3.2595,1.8613,-0.4037,2.7895,2.0974,-0.4776,2.7988,2.2328,-0.5546,2.9235,2.2620},
+        {-0.3606,3.2470,1.8615,-0.3922,2.7768,2.0981,-0.4659,2.7856,2.2338,-0.5440,2.9098,2.2633},
+        {-0.3605,3.2273,1.8950,-0.3838,2.7526,2.1247,-0.4588,2.7584,2.2604,-0.5401,2.8809,2.2913},
+        {-0.3601,3.2043,1.9658,-0.3702,2.7217,2.1816,-0.4478,2.7218,2.3168,-0.5342,2.8412,2.3503},
+        {-0.3596,3.1873,2.0281,-0.3567,2.6989,2.2327,-0.4358,2.6942,2.3676,-0.5267,2.8106,2.4034},
+        {-0.3637,3.1856,2.0380,-0.3538,2.6970,2.2423,-0.4322,2.6914,2.3777,-0.5244,2.8067,2.4141},
+        {-0.4006,3.2030,1.9953,-0.3816,2.7205,2.2130,-0.4587,2.7176,2.3493,-0.5523,2.8325,2.3833},
+        {-0.4500,3.2380,1.9300,-0.4220,2.7667,2.1701,-0.4981,2.7690,2.3069,-0.5932,2.8840,2.3362},
+        {-0.4806,3.2887,1.8715,-0.4492,2.8308,2.1359,-0.5243,2.8402,2.2731,-0.6195,2.9562,2.2969},
+        {-0.4125,3.4816,1.8326,-0.3778,3.0512,2.1388,-0.4483,3.0743,2.2764,-0.5413,3.1931,2.2917},
+        {-0.1971,3.9482,1.7947,-0.1451,3.5723,2.1621,-0.2098,3.6149,2.2967,-0.3028,3.7332,2.2968},
+        {0.0452,4.4499,1.7626,0.1191,4.1075,2.1563,0.0534,4.1553,2.2874,-0.0452,4.2670,2.2791},
+        {0.1877,4.7407,1.7467,0.2695,4.3971,2.1368,0.2010,4.4401,2.2675,0.0990,4.5476,2.2592},
+        {-0.2058,4.6963,2.0314,-0.1884,4.2922,2.3685,-0.2868,4.3101,2.4856,-0.3918,4.4147,2.4720},
+        {-1.2680,4.4703,2.4968,-1.1224,4.0042,2.7027,-1.2444,3.9327,2.7706,-1.3853,3.9828,2.7410},
+        {-2.5780,3.8436,2.0889,-2.4475,3.6589,2.6202,-2.6198,3.5478,2.6464,-2.7616,3.4699,2.5146},
+        {-3.4803,2.9543,1.2951,-3.7329,2.8728,1.8367,-3.9188,2.7612,1.7295,-3.9669,2.6488,1.5165},
+        {-3.6901,2.3434,0.8508,-3.8560,2.0151,1.3276,-4.0344,1.9203,1.1972,-4.0917,1.8911,0.9617},
+        {-3.5750,1.6422,0.2369,-3.4221,1.1658,0.5685,-3.5781,1.0327,0.4485,-3.6942,1.0404,0.2373},
+        {-3.2077,1.0415,-0.2011,-2.8191,0.6498,0.0313,-2.9195,0.4757,-0.0909,-3.0585,0.4534,-0.2836},
+        {-2.8467,0.6244,-0.3570,-2.3553,0.3569,-0.1445,-2.4042,0.1642,-0.2694,-2.5360,0.1070,-0.4596},
+        {-2.7460,0.3963,-0.0135,-2.2516,0.1104,0.1661,-2.3029,-0.0702,0.0258,-2.4377,-0.1102,-0.1659},
+        {-2.6882,0.5316,0.8962,-2.2767,0.0997,0.9501,-2.4103,-0.0463,0.8261,-2.5904,-0.0303,0.6729},
+        {-2.3729,0.9773,1.8138,-2.0874,0.4503,1.8202,-2.2862,0.3387,1.7750,-2.4982,0.3912,1.6859},
+        {-2.0339,1.1212,2.1947,-1.7827,0.5771,2.2205,-1.9910,0.4770,2.2230,-2.2106,0.5348,2.1644},
+        {-1.8812,0.9794,2.2469,-1.6167,0.4495,2.3476,-1.8200,0.3446,2.3587,-2.0377,0.3873,2.2895},
+        {-1.7585,0.7958,2.2616,-1.5103,0.3091,2.5137,-1.7095,0.2059,2.5279,-1.9139,0.2254,2.4291},
+        {-1.6581,0.6442,2.2728,-1.4804,0.2483,2.6895,-1.6798,0.1638,2.7106,-1.8636,0.1595,2.5890},
+        {-1.5862,0.5323,2.2822,-1.4795,0.2677,2.8105,-1.6786,0.2153,2.8432,-1.8476,0.1916,2.7193},
+        {-1.5450,0.4531,2.3079,-1.4745,0.3202,2.8870,-1.6681,0.2980,2.9282,-1.8289,0.2604,2.8133},
+        {-1.5249,0.3938,2.3391,-1.4656,0.3429,2.9304,-1.6522,0.3393,2.9754,-1.8081,0.2954,2.8694},
+        {-1.5128,0.3470,2.3539,-1.4562,0.3312,2.9460,-1.6366,0.3372,2.9932,-1.7891,0.2926,2.8927},
+        {-1.5001,0.3181,2.3540,-1.4444,0.3177,2.9448,-1.6186,0.3300,2.9942,-1.7674,0.2871,2.8977},
+        {-1.4867,0.3083,2.3476,-1.4311,0.3071,2.9368,-1.5994,0.3230,2.9888,-1.7448,0.2835,2.8948},
+        {-1.4763,0.3109,2.3449,-1.4207,0.3003,2.9324,-1.5837,0.3177,2.9870,-1.7260,0.2823,2.8945},
+        {-1.4690,0.3208,2.3495,-1.4134,0.2942,2.9348,-1.5722,0.3113,2.9918,-1.7119,0.2805,2.9001},
+        {-1.4644,0.3346,2.3583,-1.4089,0.2824,2.9399,-1.5649,0.2970,2.9992,-1.7027,0.2715,2.9073},
+        {-1.4623,0.3463,2.3662,-1.4066,0.2537,2.9400,-1.5611,0.2627,3.0013,-1.6979,0.2441,2.9085}
+    };
+    // Baked at 20 Hz from the V9.7 rig and the supplied tower clips.
+    // Local samples are palm + three digit tips, not a body-radius attack.
+    private Vec3 towerGripOffset;
+    private boolean towerGrip;
+    private static final double HAND_RADIUS=0.38;
+    private double[][] handTrack(AdvancedAttack style){return style==AdvancedAttack.HOOK?HOOK_HAND:GRAB_HAND;}
+    private Vec3 towerHand(AdvancedAttack style,int age,int point,float yaw){
+        double[][] samples=handTrack(style);
+        double[] row=samples[Mth.clamp(age,0,samples.length-1)];
+        int i=point*3;double angle=Math.toRadians(yaw),c=Math.cos(angle),s=Math.sin(angle);
+        return position().add(row[i]*c-row[i+2]*s,row[i+1],row[i]*s+row[i+2]*c);
+    }
+    private boolean handContact(ServerPlayer p,AdvancedAttack style,int age,float yaw){
+        var box=p.getBoundingBox();
+        for(int i=0;i<4;i++){
+            Vec3 hand=towerHand(style,age,i,yaw);
+            Vec3 contact=new Vec3(Mth.clamp(hand.x,box.minX,box.maxX),Mth.clamp(hand.y,box.minY,box.maxY),Mth.clamp(hand.z,box.minZ,box.maxZ));
+            if(hand.distanceToSqr(contact)>HAND_RADIUS*HAND_RADIUS||!level().hasChunkAt(BlockPos.containing(hand)))continue;
+            if(level().clip(new net.minecraft.world.level.ClipContext(hand,contact,net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()==net.minecraft.world.phys.HitResult.Type.MISS)return true;
+        }
+        return false;
+    }
+    private Float towerAim(ServerPlayer p,boolean facing){
+        if(!eligibleTarget(p))return null;
+        Vec3 delta=p.position().subtract(position());
+        if(delta.y<1.75||delta.y>6.5||delta.horizontalDistance()>4.0)return null;
+        AdvancedAttack style=delta.y>2.8?AdvancedAttack.GRAB:AdvancedAttack.HOOK;
+        float base=facing?lockedBodyYaw:(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        int last=style==AdvancedAttack.HOOK?24:30;
+        // Preview contact only to decide whether to attempt; actual hit is verified every tick.
+        for(float offset:facing?new float[]{0}:new float[]{0,-15,15,-30,30,-45,45}){
+            float yaw=base+offset;
+            for(int age=10;age<=last;age++)if(handContact(p,style,age,yaw))return yaw;
+        }
+        return null;
+    }
+    private boolean towerReach(ServerPlayer p,boolean facing){return towerAim(p,facing)!=null;}
+    private void clearTowerGrip(){towerGrip=false;towerGripOffset=null;}
+    private void tickTowerGrip(AdvancedAttack style,int age){
+        if(!(resolveLiving(pendingAttack) instanceof ServerPlayer p)||!eligibleTarget(p)
+                ||!PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance())){
+            clearTowerGrip();pendingAttack=null;return;
+        }
+        int contactEnd=style==AdvancedAttack.HOOK?24:30;
+        int release=style==AdvancedAttack.HOOK?26:51;
+        Vec3 palm=towerHand(style,age,0,lockedBodyYaw);
+        if(!towerGrip){
+            if(age>=10&&age<=contactEnd&&handContact(p,style,age,lockedBodyYaw)){
+                towerGrip=true;towerGripOffset=p.position().subtract(palm);
+                p.hurt(damageSources().mobAttack(this),4.0f);
+                System.out.println("[WTY PURSUER] HAND_CONTACT "+style+" age="+age);
+            }else return;
+        }
+        if(age>=release){
+            clearTowerGrip();pendingAttack=null;
+            authoredImpulse(p,style==AdvancedAttack.HOOK?1.25:1.45,0.48);
+            System.out.println("[WTY PURSUER] HAND_RELEASE "+style+" age="+age);return;
+        }
+        Vec3 desired=palm.add(towerGripOffset),from=p.position();
+        double distance=desired.distanceTo(from);
+        // No movement through blocks, unloaded chunks or unexpectedly large corrections.
+        if(distance>2.0){clearTowerGrip();pendingAttack=null;return;}
+        int steps=Math.max(1,(int)Math.ceil(distance/0.2));
+        for(int i=1;i<=steps;i++){
+            Vec3 at=from.lerp(desired,i/(double)steps);
+            var box=p.getBoundingBox().move(at.subtract(from));
+            if(!inside(at)||!level().hasChunkAt(BlockPos.containing(at))||!level().noCollision(p,box)){
+                clearTowerGrip();pendingAttack=null;
+                System.out.println("[WTY PURSUER] HAND_RELEASE blocked");return;
+            }
+        }
+        p.setDeltaMovement(Vec3.ZERO);p.fallDistance=0;
+        p.connection.teleport(desired.x,desired.y,desired.z,p.getYRot(),p.getXRot());
+        p.hurtMarked=true;
+    }
+    // A second contact never inherits permission from the first. The player can escape.
+    private boolean hookReleaseReach(ServerPlayer p){
+        Vec3 delta=p.position().subtract(position());
+        if(delta.horizontalDistance()>3.5||delta.y< -0.5||delta.y>4.25)return false;
+        Vec3 shoulder=position().add(0,2.65,0);
+        var box=p.getBoundingBox();
+        Vec3 contact=new Vec3(Mth.clamp(getX(),box.minX,box.maxX),Mth.clamp(getY()+2.65,box.minY,box.maxY),Mth.clamp(getZ(),box.minZ,box.maxZ));
+        return shoulder.distanceToSqr(contact)<=3.5*3.5&&level().clip(new net.minecraft.world.level.ClipContext(shoulder,contact,
+            net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()==net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+    private void authoredImpulse(ServerPlayer p,double horizontal,double vertical){
+        Vec3 away=new Vec3(p.getX()-getX(),0,p.getZ()-getZ());
+        if(away.horizontalDistanceSqr()<0.001){
+            double yaw=Math.toRadians(lockedBodyYaw);
+            away=new Vec3(-Math.sin(yaw),0,Math.cos(yaw));
+        }
+        away=away.normalize();
+        p.push(away.x*horizontal,vertical,away.z*horizontal);
+        p.hurtMarked=true;
+    }
+    private void advancedImpact(AdvancedAttack style,boolean last){
+        var target=resolveLiving(pendingAttack);
+        if(last)pendingAttack=null;
+        if(!(target instanceof ServerPlayer p)||!eligibleTarget(p)||!PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance())){
+            if(!last)pendingAttack=null;
+            return;
+        }
+        // HOOK uses a confirmed first contact, then a separate release. No teleport or forced mount.
+        if(style==AdvancedAttack.HOOK&&last){
+            if(!hookReleaseReach(p))return;
+            authoredImpulse(p,1.25,0.48);
+            System.out.println("[WTY PURSUER] TOWER_HOOK_RELEASE");
+            return;
+        }
+        if(style.tower()? !towerReach(p,true): !swipeReach(p,true)){
+            if(!last)pendingAttack=null;
+            return;
+        }
+        if((style==AdvancedAttack.BREAKER||style==AdvancedAttack.COMBO&&!last)&&p.isBlocking()){
+            p.stopUsingItem();p.getCooldowns().addCooldown(net.minecraft.world.item.Items.SHIELD,60);
+            System.out.println("[WTY PURSUER] SHIELD_DISABLED");
+        }
+        boolean hit=p.hurt(damageSources().mobAttack(this),style==AdvancedAttack.COMBO?2.0f:4.0f);
+        if(style==AdvancedAttack.COMBO&&last&&hit){
+            authoredImpulse(p,0.15,0.95);
+            System.out.println("[WTY PURSUER] SHIELD_COMBO_LAUNCH");
+        }
+        if(style==AdvancedAttack.HOOK&&!last&&!hit)pendingAttack=null;
+        if(hit&&style.tower()){
+            Vec3 pull=new Vec3(getX()-p.getX(),0,getZ()-p.getZ()).normalize().scale(0.40);
+            p.push(pull.x,0,pull.z);p.hurtMarked=true;
+            if(style==AdvancedAttack.HOOK)System.out.println("[WTY PURSUER] TOWER_HOOK_CONTACT");
+        }
+        System.out.println("[WTY PURSUER] ADVANCED_IMPACT "+style+" hit="+hit);
+    }
+    // Navigation-owned leap destination: no player reference or combat cooldown.
+    private Vec3 leapRoamGoal;
+    private boolean tryRouteLeap(Vec3 goal,boolean roaming){
+        if(goal==null||!mobilityReady()||targeting()||uprightStage()!=0)return false;
+        if(!inside(goal)||!level().hasChunkAt(BlockPos.containing(goal)))return false;
+        if(!tryGapLeap(goal)&&!tryForwardBurst(goal))return false;
+        leapRoamGoal=roaming?goal:null;
+        System.out.println("[WTY PURSUER] ROUTE_LEAP mode="+(roaming?"ROAM":"NAVIGATE"));
+        return true;
+    }
+    private boolean mobilityReady(){
+        return v9Preview()&&!acousticOnly()&&!nightPatrol()&&!comparisonPreview()&&!repelling()&&!transforming()
+            &&!silenceIntro()&&lightMode==0&&attackPose==0&&onGround()&&!isInWater()&&!isInLava();
+    }
+    private boolean advancedReady(){return mobilityReady()&&attackDelay==0;}
+    private boolean mobilePose(){return attackPose>0&&advancedAttack().mobile();}
+    private boolean runningSegment(Vec3 from,Vec3 to){
+        if(!stableLanding(to)||!permittedSegment(from,to,tolerance(),bodyLight(from)))return false;
+        int steps=Math.max(1,(int)Math.ceil(from.distanceTo(to)/0.25));
+        for(int i=1;i<=steps;i++)if(!stableLanding(from.lerp(to,i/(double)steps)))return false;
+        return true;
+    }
+    private boolean advanceRunningSwipe(){
+        // Track only a target the existing sensor still confirms; never steer through walls.
+        if(pendingAttack!=null&&resolveLiving(pendingAttack) instanceof ServerPlayer p&&visiblePlayer(p)){
+            Vec3 delta=p.position().subtract(position());
+            if(delta.horizontalDistanceSqr()>0.16){
+                float desired=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+                lockedBodyYaw+=Mth.clamp(Mth.wrapDegrees(desired-lockedBodyYaw),-25f,25f);
+                setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);
+            }
+        }
+        double yaw=Math.toRadians(lockedBodyYaw);
+        double speed=PursuerHuntRules.v9Step(true);
+        Vec3 from=position(),next=from.add(-Math.sin(yaw)*speed,0,Math.cos(yaw)*speed);
+        if(!runningSegment(from,next)){cancelStrike();return false;}
+        authoredMotion=true;
+        try{move(MoverType.SELF,next.subtract(from));}finally{authoredMotion=false;}
+        if(position().distanceToSqr(next)>0.01){cancelStrike();return false;}
+        setRunIntent(true);entityData.set(LOCOMOTION,2);setDeltaMovement(Vec3.ZERO);
+        return true;
+    }
+    private boolean loadedBody(Vec3 at){
+        var box=getBoundingBox().move(at.subtract(position()));
+        for(double x:new double[]{box.minX,box.maxX-0.0001})for(double z:new double[]{box.minZ,box.maxZ-0.0001})
+            if(!level().hasChunkAt(BlockPos.containing(x,at.y,z)))return false;
+        return inside(at);
+    }
+    private boolean solidFloor(Vec3 at){
+        BlockPos below=BlockPos.containing(at.x,at.y-0.08,at.z);
+        return level().hasChunkAt(below)&&level().getBlockState(below).isSolidRender(level(),below);
+    }
+    private boolean stableLanding(Vec3 at){
+        if(!loadedBody(at)||Math.abs(at.y-Math.rint(at.y))>0.12)return false;
+        double half=getBbWidth()*0.5-0.05;
+        if(!solidFloor(at))return false;
+        for(double x:new double[]{-half,half})for(double z:new double[]{-half,half})
+            if(!solidFloor(at.add(x,0,z)))return false;
+        return bodyLight(at)<=tolerance()&&level().noCollision(this,getBoundingBox().move(at.subtract(position())))
+            &&level().getFluidState(BlockPos.containing(at)).isEmpty();
+    }
+    private Vec3 arcPoint(Vec3 from,Vec3 to,double height,double t){
+        return from.lerp(to,t).add(0,4*height*t*(1-t),0);
+    }
+    private boolean clearLeap(Vec3 end,double height){
+        Vec3 from=position();
+        if(!stableLanding(from)||!stableLanding(end))return false;
+        int steps=Math.max(18,(int)Math.ceil(from.distanceTo(end)*4));
+        Vec3 prior=from;
+        for(int i=1;i<=steps;i++){
+            Vec3 next=arcPoint(from,end,height,i/(double)steps);
+            if(!loadedBody(next)||!level().noCollision(this,getBoundingBox().move(next.subtract(from)))
+                    ||!permittedSegment(prior,next,tolerance(),bodyLight(prior)))return false;
+            prior=next;
+        }
+        return true;
+    }
+    private void beginAuthoredLeap(AdvancedAttack style,ServerPlayer target,Vec3 landing,double height,int flight){
+        beginAdvanced(style,target,landing);
+        leapFrom=position();leapTo=landing;leapHeight=height;leapFlight=flight;leapAge=0;
+        setNoGravity(true);setDeltaMovement(Vec3.ZERO);
+    }
+    private void endAuthoredLeap(){
+        if(leapFrom==null)return;
+        leapFrom=null;leapTo=null;leapFlight=0;leapAge=0;
+        if(!repelling()&&!transforming()&&!lightRoaring())setNoGravity(false);
+        setDeltaMovement(Vec3.ZERO);fallDistance=0;
+    }
+    private boolean advanceAuthoredLeap(){
+        if(leapFrom==null)return true;
+        Vec3 next=arcPoint(leapFrom,leapTo,leapHeight,Math.min(1.0,(++leapAge)/(double)leapFlight));
+        Vec3 here=position();
+        if(!loadedBody(next)||!permittedSegment(here,next,tolerance(),bodyLight(here))
+                ||!level().noCollision(this,getBoundingBox().move(next.subtract(here)))){
+            cancelStrike();return false;
+        }
+        authoredMotion=true;
+        try{move(MoverType.SELF,next.subtract(here));}finally{authoredMotion=false;}
+        setDeltaMovement(Vec3.ZERO);fallDistance=0;
+        if(position().distanceToSqr(next)>0.04){cancelStrike();return false;}
+        if(leapAge>=leapFlight){
+            if(!stableLanding(position())){cancelStrike();return false;}
+            endAuthoredLeap();
+            if(level() instanceof ServerLevel server){
+                BlockPos floor=BlockPos.containing(getX(),getY()-0.08,getZ());
+                BlockState block=server.getBlockState(floor);
+                if(!block.isAir())server.sendParticles(new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK,block),
+                    getX(),getY()+0.12,getZ(),28,0.62,0.10,0.62,0.12);
+                server.sendParticles(ParticleTypes.POOF,getX(),getY()+0.10,getZ(),8,0.45,0.05,0.45,0.06);
+            }
+        }
+        return true;
+    }
+    private void finishMobilePose(){
+        Vec3 resumeRoam=leapRoamGoal;leapRoamGoal=null;
+        endAuthoredLeap();pendingAttack=null;strikeSoundPosition=null;
+        attackPose=0;entityData.set(ATTACK_POSE,0);entityData.set(ADVANCED_ATTACK,0);
+        attackDelay=0;entityData.set(TARGET_AGE,-1);
+        repath=0;nextHuntRoute=tickCount;roamGoal=null;
+        if(resumeRoam!=null&&!targetMemory.active(tickCount)){
+            // A patrol leap does not invent a hunt or a target.
+            setRunIntent(false);roamStall=0;roamRetry=tickCount;
+            if(position().distanceToSqr(resumeRoam)>2.25){
+                Path path=route(resumeRoam);
+                if(path!=null&&getNavigation().moveTo(path,PursuerHuntRules.PATROL_SPEED))roamGoal=resumeRoam;
+            }
+            return;
+        }
+        attention.resumePursuit();
+        visualReactionCooldown=Math.max(visualReactionCooldown,20);setRunIntent(true);
+        if(targetMemory.active(tickCount)&&heard!=null&&navigate(heard,PursuerHuntRules.RUN_SPEED))setRunIntent(true);
+    }
+    private boolean tryAdvancedPursuit(ServerPlayer target){
+        if(!mobilityReady()||!eligibleTarget(target))return false;
+        // A blocking target in actual melee reach is the one stationary combo exception.
+        // Normal pursuit, leap traversal and running swipes retain V3 behaviour.
+        if(advancedReady()&&target.isBlocking()&&swipeReach(target,false)
+                &&PursuerLightRules.canAttack(bodyLight(position()),playerLight(target),tolerance())){
+            if(!turnForStrike(target.position()))return true;
+            beginAdvanced(AdvancedAttack.COMBO,target,target.position());return true;
+        }
+        // Combat selects attacks only; traversal is evaluated by navigation.
+        if(!PursuerLightRules.canAttack(bodyLight(position()),playerLight(target),tolerance()))return false;
+        Float aim=advancedReady()?towerAim(target,false):null;
+        if(aim!=null){
+            beginAdvanced(target.getY()-getY()>2.8?AdvancedAttack.GRAB:AdvancedAttack.HOOK,target,target.position());
+            lockedBodyYaw=aim;setYRot(aim);setYBodyRot(aim);setYHeadRot(aim);return true;
+        }
+        // Flat advances are handled by tryRouteLeap.
+        Vec3 delta=target.position().subtract(position());
+        double distance=delta.horizontalDistance();
+        if(distance<0.15||distance>6.8||Math.abs(delta.y)>0.8)return false;
+        Vec3 direction=new Vec3(delta.x,0,delta.z).normalize();
+        if(distance>=2.5&&distance<3.6&&advancedSequence%4==3){
+            Vec3 landing=position().add(direction.scale(Math.max(1.0,distance-1.2)));
+            if(runningSegment(position(),landing)&&clearLeap(landing,1.0)){
+                beginAuthoredLeap(AdvancedAttack.LUNGE,target,landing,1.0,10);return true;
+            }
+        }
+        // Do not demand an entire straight runway: revalidate the actual next step.
+        if(!runningSegment(position(),position().add(direction.scale(RUN_STEP))))return false;
+        beginAdvanced((advancedSequence&1)==0?AdvancedAttack.LEFT:AdvancedAttack.RIGHT,target,target.position());
+        return true;
+    }
+    private record LeapShortcut(Vec3 landing,double height,int flight,double span){}
+    private static final double RUN_STEP=PursuerHuntRules.v9Step(true);
+    private boolean blockedGround(Vec3 at){
+        return !solidFloor(at)||!level().noCollision(this,getBoundingBox().move(at.subtract(position())));
+    }
+    private LeapShortcut probeShortcut(Vec3 destination,Vec3 direction){
+        Vec3 from=position();double first=-1,last=-1;boolean bank=false;
+        for(int sample=1;sample<=46;sample++){
+            double d=sample*0.25;
+            if(first<0&&d>3.75)return null;
+            Vec3 at=from.add(direction.scale(d));
+            if(!loadedBody(at))return null;
+            if(!solidFloor(at)){
+                if(bank)return null;
+                if(first<0)first=d;
+                last=d;
+                if(last-first+0.25>7.0)return null;
+                continue;
+            }
+            if(first<0)continue;
+            bank=true;
+            if(!stableLanding(at))continue;
+            if(at.distanceTo(destination)>=from.distanceTo(destination)-0.35)return null;
+            int flight=Mth.clamp((int)Math.ceil(d/0.62),8,18);
+            for(double height:new double[]{1.45,1.9,2.4})
+                if(clearLeap(at,height))return new LeapShortcut(at,height,flight,last-first+0.25);
+            if(d-last>getBbWidth()*0.5+1.5)return null;
+        }
+        return null;
+    }
+    private double shortcutSaving(LeapShortcut leap,Path path,Vec3 destination){
+        double best=Double.NEGATIVE_INFINITY;
+        Vec3 start=position(),previous=start;
+        double walked=0;
+        if(path!=null){
+            int first=path.getNextNodeIndex(),end=Math.min(path.getNodeCount(),first+64);
+            for(int i=first;i<end;i++){
+                Vec3 node=path.getEntityPosAtNode(this,i);
+                walked+=previous.distanceTo(node);previous=node;
+                double join=leap.landing.distanceTo(node);
+                if(join<=7.0&&Math.abs(leap.landing.y-node.y)<=0.12&&runningSegment(leap.landing,node))
+                    best=Math.max(best,walked/RUN_STEP-(leap.flight+join/RUN_STEP));
+            }
+            if(best>0)return best;
+            // A short local detour can have no node within the initial join radius.
+            // Compare the same destination only if the onward leg is actually supported.
+            double remaining=leap.landing.distanceTo(previous);
+            if(path.canReach()&&end==path.getNodeCount()&&remaining<=12.0
+                    &&Math.abs(previous.y-leap.landing.y)<=0.12&&runningSegment(leap.landing,previous))
+                return Math.max(best,walked/RUN_STEP-(leap.flight+remaining/RUN_STEP));
+            if(Double.isFinite(best))return best;
+            // If the route immediately turns away from a verified crossing, prefer the
+            // locally useful crossing. This is a bounded heuristic, not global A* optimality.
+            if(first+1<end){
+                Vec3 step=path.getEntityPosAtNode(this,first+1).subtract(start);
+                Vec3 crossing=leap.landing.subtract(start);
+                if(step.horizontalDistanceSqr()>0.01&&step.normalize().dot(crossing.normalize())<0.45
+                        &&crossing.horizontalDistance()>=2.0)return 1.0;
+            }
+            if(path.canReach()||previous.distanceTo(destination)<=leap.landing.distanceTo(destination))return best;
+        }
+        double progress=start.distanceTo(destination)-leap.landing.distanceTo(destination);
+        if(progress>=1.5)return Math.max(best,1.0+progress/RUN_STEP);
+        return best;
+    }
+    private boolean tryGapLeap(Vec3 destination){
+        if(!mobilityReady()||tickCount<nextGapProbe)return false;
+        nextGapProbe=tickCount+2;
+        if(!stableLanding(position()))return false;
+        Vec3 toward=destination.subtract(position());
+        if(toward.horizontalDistance()<1.5)return false;
+        Vec3 direction=new Vec3(toward.x,0,toward.z).normalize();
+        // Prefer direct and cardinal crossings; include small angular variations.
+        Vec3[] probes={direction,new Vec3(Math.signum(toward.x),0,0),new Vec3(0,0,Math.signum(toward.z)),
+            direction.yRot(0.30f),direction.yRot(-0.30f)};
+        java.util.ArrayList<LeapShortcut> candidates=new java.util.ArrayList<>(5);
+        for(Vec3 dir:probes){
+            if(dir.horizontalDistanceSqr()<0.5)continue;
+            var candidate=probeShortcut(destination,dir);
+            if(candidate!=null)candidates.add(candidate);
+        }
+        if(candidates.isEmpty())return false;
+        Path ordinary=huntRoute(destination);
+        LeapShortcut best=null;double saving=0.0;
+        for(var candidate:candidates){
+            double score=shortcutSaving(candidate,ordinary,destination);
+            if(score>saving){saving=score;best=candidate;}
+        }
+        if(best==null)return false;
+        beginAuthoredLeap(AdvancedAttack.GAP,null,best.landing,best.height,best.flight);
+        nextGapProbe=tickCount+best.flight;nextBoostProbe=tickCount+best.flight;
+        System.out.println("[WTY PURSUER] SHORTCUT span="+best.span+" routePreference="+saving);
+        return true;
+    }
+    private boolean tryForwardBurst(Vec3 destination){
+        if(!mobilityReady()||tickCount<nextBoostProbe)return false;
+        nextBoostProbe=tickCount+4;
+        Vec3 toward=destination.subtract(position());
+        double distance=toward.horizontalDistance();
+        // The remaining route length only prevents overshooting its waypoint.
+        // No visibility, player proximity, attack cooldown or target is required.
+        if(distance<2.25)return false;
+        Vec3 dir=new Vec3(toward.x,0,toward.z).normalize();
+        double maxTravel=Math.min(7.0,distance-0.35);
+        for(double travel=maxTravel;travel>=1.8;travel-=0.75){
+            Vec3 landing=position().add(dir.scale(travel));
+            if(!runningSegment(position(),landing)||!clearLeap(landing,1.25))continue;
+            int flight=Mth.clamp((int)Math.ceil(travel/0.62),6,14);
+            beginAuthoredLeap(AdvancedAttack.BOOST,null,landing,1.25,flight);
+            nextBoostProbe=tickCount+flight+1;
+            System.out.println("[WTY PURSUER] FORWARD_BURST travel="+travel+" flight="+flight);
+            return true;
+        }
+        return false;
     }
     private boolean lightBlockedMovement;
     private int lightAt(BlockPos pos){return sensors.light(pos);}
@@ -676,7 +1272,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!level().isClientSide&&comparisonPreview())return;
         if(!level().isClientSide&&lightMode==3&&!repelling()&&!transforming())return;
         if(!level().isClientSide&&type==MoverType.SELF&&lightMode==2){super.move(type,new Vec3(0,movement.y,0));return;}
-        if(!level().isClientSide&&type==MoverType.SELF&&v9Preview()&&!repelling()&&!transforming())
+        if(!level().isClientSide&&type==MoverType.SELF&&mobilePose()&&!authoredMotion)
+            movement=new Vec3(0,leapFrom!=null?0:movement.y,0);
+        if(!level().isClientSide&&type==MoverType.SELF&&v9Preview()&&!authoredMotion&&!repelling()&&!transforming())
             movement=v9Stride(movement);
         if(!level().isClientSide&&type==MoverType.SELF&&bounds!=null&&!repelling()&&!transforming()
                 &&movement.horizontalDistanceSqr()>0.000001){
@@ -1004,6 +1602,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         roamGoal=null;routeFailures=0;return true;
     }
     private void pursueOrWait(Vec3 destination){
+        // Evaluate the jump before committing to a detour, even when a walking route exists.
+        if(tryRouteLeap(destination,false))return;
         if(tickCount<nextHuntRoute){roam(destination);return;}
         if(navigate(destination,PursuerHuntRules.RUN_SPEED)){setRunIntent(true);return;}
         // On a blocked approach, walk around the last evidence instead of staring at a wall.
@@ -1020,7 +1620,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             targeting()?"TARGET":evidence==null?"PATROL":visualConfirmed()?"PURSUE":"INVESTIGATE";
         return state+" acoustic="+acousticOnly()+" stalk="+stalking()+" light="+bodyLight(position())+"/"+tolerance()
             +" evidence="+(evidence==null?"-":evidence.sense()+"@"+(tickCount-evidence.tick()))
-            +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone();
+            +" attack="+advancedAttack()+" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone();
     }
     // Operator probes use the normal checks and never read microphone data.
     boolean diagnose(ServerPlayer player,String action){
@@ -1109,10 +1709,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(server&&!transforming()&&!repelling()){
             if(lightMode==2||lightMode==3||uprightStage()>0||silenceIntro())holdPosition();
             else if(targeting())lockBody();
-            else if(attackPose>0){lockBody();holdPosition();}
+            else if(attackPose>0&&!mobilePose()){lockBody();holdPosition();}
             else if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath(),2))getNavigation().stop();
         }
-        if(server){lightBlockedMovement=false;setSprinting(false);if(lightMode==3)setDeltaMovement(Vec3.ZERO);}
+        if(server){lightBlockedMovement=false;setSprinting(false);if(lightMode==3||mobilePose())setDeltaMovement(Vec3.ZERO);}
         Vec3 before=position();
         super.tick();
         if(!server)return;
@@ -1156,14 +1756,34 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(step!=null)hearWorldSound(step.position(),step.player());
         }
         safe=tolerance();
-        if(lightMode!=0||ownLight>safe){boundary(boundaryAnchor!=null?boundaryAnchor:heard==null?position():heard);return;}
+        if(lightMode!=0||ownLight>safe){
+            if(towerGrip||advancedAttack()!=AdvancedAttack.NONE||leapFrom!=null)cancelStrike();
+            boundary(boundaryAnchor!=null?boundaryAnchor:heard==null?position():heard);return;
+        }
         if(lightBlockedMovement){getNavigation().stop();setRunIntent(false);repath=0;}
         if(attackDelay>0)attackDelay--;
         if(attackPose>0){
             attackPose--;entityData.set(ATTACK_POSE,attackPose);
-            holdPosition();
-            lockBody();
-            if(v9Preview()&&PursuerHuntRules.impact(attackPose)&&pendingAttack!=null)resolveStrike();
+            var style=advancedAttack();
+            if(!style.mobile()){holdPosition();lockBody();}
+            if(style!=AdvancedAttack.NONE){
+                boolean inFlight=leapFrom!=null;
+                if(!advanceAuthoredLeap())return;
+                if(style.runningSwipe()&&!advanceRunningSwipe())return;
+                int age=style.duration-attackPose;
+                if(style.runningSwipe()){
+                    // One validated contact per clip; no separate cooldown and no stationary wind-down.
+                    if(age>=3&&pendingAttack!=null&&resolveLiving(pendingAttack) instanceof ServerPlayer p
+                            &&visiblePlayer(p)&&swipeReach(p,true))advancedImpact(style,true);
+                }else if(style.tower())tickTowerGrip(style,age);
+                else if(pendingAttack!=null&&(age==style.impact||style.second>0&&age==style.second))
+                    advancedImpact(style,style.second==0||age==style.second);
+                if(style.mobile()&&(attackPose==0||inFlight&&leapFrom==null)){
+                    if(style==AdvancedAttack.LUNGE&&inFlight&&leapFrom==null&&pendingAttack!=null)advancedImpact(style,true);
+                    finishMobilePose();return;
+                }
+                if(attackPose==0){clearTowerGrip();endAuthoredLeap();pendingAttack=null;entityData.set(ADVANCED_ATTACK,0);}
+            }else if(v9Preview()&&PursuerHuntRules.impact(attackPose)&&pendingAttack!=null)resolveStrike();
             if(acousticOnly()){selectAcousticNoise();entityData.set(VISUAL_CONFIRMED,false);updateEyes(false);return;}
             var seen=senseTarget();
             boolean stillVisible=seen!=null;
@@ -1213,14 +1833,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             getLookControl().setLookAt(target,30,30);
             double horizontal=target.position().subtract(position()).horizontalDistance();
             boolean inReach=v9Preview()?swipeReach(target,false):PursuerHuntRules.attack(horizontal,target.getY()-getY(),true);
-            if(inReach&&PursuerLightRules.canAttack(ownLight,targetLight,safe)){
-                holdPosition();
-                if(attackDelay==0&&turnForStrike(target.position())){
-                    startStrike(target);
-                }
-            }else{
-                pursueOrWait(heard);
-            }
+            if(v9Preview()){
+                // Ordinary pursuit never falls back to a stationary swipe or bite.
+                if(!tryRouteLeap(heard,false)&&!tryAdvancedPursuit(target))pursueOrWait(heard);
+            }else if(inReach&&PursuerLightRules.canAttack(ownLight,targetLight,safe)){
+                if(attackDelay==0&&turnForStrike(target.position()))startStrike(target);
+                else holdPosition();
+            }else pursueOrWait(heard);
             return;
         }
         // Lost visual contact: investigate the last actual sample, not the live position through a wall.
