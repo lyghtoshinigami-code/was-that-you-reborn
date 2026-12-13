@@ -14,7 +14,7 @@ public interface ToolPort {
             Objects.requireNonNull(version);
             Objects.requireNonNull(tool);
             if (revision <= 0 || capabilities.isEmpty() || capabilities.size() > Capability.values().length)
-                throw new IllegalArgumentException("Invalid manifesto");
+                throw new IllegalArgumentException("Invalid manifest");
             capabilities = Set.copyOf(capabilities);
             for (var capability : capabilities) {
                 if (tool != capability.tool) throw new IllegalArgumentException("Foreign capability");
@@ -22,6 +22,7 @@ public interface ToolPort {
         }
     }
 
+    /** Revision zero is reserved for a missing manifest or a foreign session. */
     record Snapshot(Version version, Context context, long tick, int revision,
                     Capability capability, Optional<Capability.Refusal> refusal) {
         public Snapshot {
@@ -29,7 +30,9 @@ public interface ToolPort {
             Objects.requireNonNull(context);
             Objects.requireNonNull(capability);
             Objects.requireNonNull(refusal);
-            if (tick < 0 || revision <= 0) throw new IllegalArgumentException("Invalid snapshot");
+            if (tick < 0 || revision < 0 || (revision == 0 && refusal.filter(r ->
+                    r == Capability.Refusal.NOT_INTEGRATED || r == Capability.Refusal.INVALID_SCOPE).isEmpty()))
+                throw new IllegalArgumentException("Invalid snapshot");
         }
 
         public boolean ready() { return refusal.isEmpty(); }

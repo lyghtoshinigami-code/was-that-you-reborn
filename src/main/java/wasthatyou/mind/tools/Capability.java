@@ -56,7 +56,7 @@ public enum Capability {
                        MODE_CHANGED, STALE, SESSION_ENDED }
     public enum Failure { UNREACHABLE, NO_COVERAGE, LOCAL_VETO, UNAVAILABLE }
     public enum Refusal { NOT_INTEGRATED, UNSUPPORTED, INVALID_SCOPE, WRONG_REVISION, STALE,
-                          BUSY, DENIED, BUDGET, NO_ROUTE }
+                          BUSY, CLOSING, DENIED, BUDGET, NO_ROUTE }
 
     public final Tool tool;
     public final String id;

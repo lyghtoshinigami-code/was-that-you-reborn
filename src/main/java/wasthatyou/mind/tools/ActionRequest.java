@@ -27,6 +27,8 @@ public record ActionRequest(Version version, long sequence, Intent intent, int m
             var sample = investigation.sample();
             if (intent.trigger().kind() != Stimulus.Kind.EVIDENCE_ADMITTED
                     || sample.id() != intent.trigger().cause()
+                    || intent.trigger().validity().start() < sample.acquiredAt()
+                    || intent.trigger().validity().end() > sample.report().validity().end()
                     || !sample.permits(intent.context(), Observation.Purpose.INVESTIGATE, window.start())
                     || sample.report().origin().source() != Observation.Source.PURSUER_SOUND
                     || window.end() > sample.report().validity().end()

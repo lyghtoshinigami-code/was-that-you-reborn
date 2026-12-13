@@ -80,6 +80,8 @@ public final class Execution {
             if (outcome instanceof Failure failure && !capability.failures().contains(failure.reason()))
                 throw new IllegalArgumentException("Undeclared failure");
             observations = Set.copyOf(observations);
+            if (observations.stream().map(ObservationRef::sequence).distinct().count() != observations.size())
+                throw new IllegalArgumentException("Conflicting observation references");
             for (var ref : observations) {
                 if (!capability.evidenceTypes.contains(ref.kind()))
                     throw new IllegalArgumentException("Undeclared observation");

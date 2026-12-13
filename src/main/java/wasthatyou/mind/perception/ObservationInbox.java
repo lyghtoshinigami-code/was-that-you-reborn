@@ -62,8 +62,9 @@ public final class ObservationInbox implements AutoCloseable {
     }
 
     public Function<Observation, Code> input(Origin origin) {
+        Objects.requireNonNull(origin);
         if (!sequences.containsKey(origin)) {
-            diagnostics.record(now(), Stage.INPUT, Code.UNBOUND, 0, pending);
+            record(now(), origin, Stage.INPUT, Code.UNBOUND, 0);
             throw new IllegalArgumentException("Unbound sensor");
         }
         return report -> offer(origin, report);
@@ -91,8 +92,12 @@ public final class ObservationInbox implements AutoCloseable {
             pending++;
             code = Code.QUEUED;
         }
-        diagnostics.record(tick, Stage.INPUT, code, report.sequence(), pending);
+        record(tick, bound, Stage.INPUT, code, code == Code.WRONG_SCOPE ? 0 : report.sequence());
         return code;
+    }
+
+    private void record(long tick, Origin origin, Stage stage, Code code, long correlation) {
+        diagnostics.record(tick, origin.context().mode(), stage, origin.source().ordinal(), code, correlation, pending);
     }
 
     public int pending() { return pending; }
@@ -118,12 +123,12 @@ public final class ObservationInbox implements AutoCloseable {
         var admitted = new ArrayList<Evidence>(batch.size());
         for (var report : batch) {
             if (!report.validity().contains(tick)) {
-                diagnostics.record(tick, Stage.ADMISSION, Code.STALE, report.sequence(), pending);
+                record(tick, report.origin(), Stage.ADMISSION, Code.STALE, report.sequence());
                 continue;
             }
             nextId = Math.incrementExact(nextId);
             admitted.add(new Evidence(nextId, report, tick));
-            diagnostics.record(tick, Stage.ADMISSION, Code.ADMITTED, nextId, pending);
+            record(tick, report.origin(), Stage.ADMISSION, Code.ADMITTED, nextId);
         }
         return List.copyOf(admitted);
     }

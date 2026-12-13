@@ -2,6 +2,7 @@ package wasthatyou.mind.evolution;
 
 import java.util.Objects;
 import java.util.Set;
+import wasthatyou.mind.domain.Cell;
 import wasthatyou.mind.domain.Context;
 import wasthatyou.mind.domain.Version;
 import wasthatyou.mind.domain.Window;
@@ -21,12 +22,15 @@ public final class Experience {
     public enum Coverage { COMPLETE, PARTIAL, NONE }
 
     public record Hypothesis(Version version, long id, Context context, Claim predicted,
-                             Window testWindow, Set<Evidence> basis) {
+                             Cell region, Window testWindow, Coverage minimum, Set<Evidence> basis) {
         public Hypothesis {
             Objects.requireNonNull(version);
             Objects.requireNonNull(context);
             Objects.requireNonNull(predicted);
+            Objects.requireNonNull(region);
             Objects.requireNonNull(testWindow);
+            Objects.requireNonNull(minimum);
+            if (minimum == Coverage.NONE) throw new IllegalArgumentException("Missing coverage requirement");
             if (context.mode() == Context.Mode.DEAD_SILENCE && predicted != Claim.SOUND_AT)
                 throw new IllegalArgumentException("Incompatible prediction");
             if (id <= 0 || basis.isEmpty() || basis.size() > 8)
@@ -48,7 +52,8 @@ public final class Experience {
             if (alternatives.size() > 8) throw new IllegalArgumentException("Too many alternatives");
             alternatives = Set.copyOf(alternatives);
             var request = result.acceptance().request();
-            if (request.capability().resource == Capability.Resource.CHANNEL
+            if (alternatives.stream().anyMatch(c -> c.resource == Capability.Resource.CHANNEL
+                    || c.resource == Capability.Resource.NO_GRANT || !c.allowedModes().contains(prediction.context().mode()))
                     || !request.context().equals(prediction.context())
                     || !alternatives.contains(request.capability())
                     || !prediction.testWindow().contains(result.acceptance().at()))
@@ -57,7 +62,7 @@ public final class Experience {
     }
 
     /** A terminal alone cannot confirm a prediction. Negative evidence needs full coverage. */
-    public record Reflection(Version version, Episode episode, Coverage coverage, Verdict verdict,
+    public record Reflection(Version version, Episode episode, long reviewedAt, Coverage coverage, Verdict verdict,
                              Set<Evidence> followUp) {
         public Reflection {
             Objects.requireNonNull(version);
@@ -67,14 +72,19 @@ public final class Experience {
             if (followUp.size() > 8) throw new IllegalArgumentException("Too many observations");
             followUp = Set.copyOf(followUp);
             var prediction = episode.prediction();
+            if (reviewedAt < episode.result().at()) throw new IllegalArgumentException("Missing terminal");
+            if (coverage == Coverage.COMPLETE && reviewedAt < prediction.testWindow().end())
+                throw new IllegalArgumentException("Observation period still open");
             for (var evidence : followUp) {
                 long observed = evidence.report().validity().start();
                 if (!prediction.context().equals(evidence.context()) || observed < episode.result().acceptance().at()
+                        || !prediction.region().equals(evidence.report().cell()) || evidence.acquiredAt() > reviewedAt
                         || !prediction.testWindow().contains(observed)
                         || prediction.basis().stream().anyMatch(parent -> parent.id() == evidence.id()))
                     throw new IllegalArgumentException("Invalid follow-up");
             }
             if (verdict == Verdict.CONFIRMED && (coverage == Coverage.NONE
+                    || prediction.minimum() == Coverage.COMPLETE && coverage != Coverage.COMPLETE
                     || followUp.stream().noneMatch(e -> e.report().origin().source().claim == prediction.predicted())))
                 throw new IllegalArgumentException("Missing independent observation");
             if (verdict == Verdict.REFUTED && (coverage != Coverage.COMPLETE

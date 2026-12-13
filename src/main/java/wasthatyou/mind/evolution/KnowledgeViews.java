@@ -44,7 +44,7 @@ public interface KnowledgeViews {
         }
     }
 
-    record BehaviorChange(Capability previous, Capability preferred, long supportingEpisode) {
+    record BehaviorChange(Capability previous, Capability preferred, long supportingEpisode, long tickDelta) {
         public BehaviorChange {
             if (previous == preferred || previous.effect != preferred.effect || supportingEpisode <= 0)
                 throw new IllegalArgumentException("Incomparable alternatives");

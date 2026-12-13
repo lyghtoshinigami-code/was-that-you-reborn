@@ -13,6 +13,7 @@ import wasthatyou.mind.perception.ObservationInbox;
 
 /** Composition boundary for one opening of a save. The caller owns the lifecycle and thread. */
 public final class MindSession implements AutoCloseable {
+    private final long owner = Thread.currentThread().threadId();
     private final Context.Session scope;
     private final LogicalClock clock;
     private final Diagnostics diagnostics;
@@ -26,10 +27,15 @@ public final class MindSession implements AutoCloseable {
         this.clock = Objects.requireNonNull(clock);
         diagnostics = new Diagnostics(trace);
         inbox = new ObservationInbox(scope, this::now, sources, diagnostics);
-        tools = new ToolRegistry(scope, this::now, diagnostics);
+        tools = new ToolRegistry(scope, this::now, diagnostics, inbox::pending);
+    }
+
+    private void checkOwner() {
+        if (owner != Thread.currentThread().threadId()) throw new IllegalStateException("Foreign session thread");
     }
 
     private long now() {
+        checkOwner();
         if (closed) throw new IllegalStateException("Session closed");
         long tick = clock.tick();
         if (tick < 0 || tick < lastTick) throw new IllegalStateException("Invalid logical clock");
@@ -39,12 +45,16 @@ public final class MindSession implements AutoCloseable {
 
     public Context.Session scope() { return scope; }
     public ToolRegistry tools() { return tools; }
-    public Function<Observation, Diagnostics.Code> input(Observation.Origin source) { return inbox.input(source); }
-    public int pending() { return inbox.pending(); }
+    public Function<Observation, Diagnostics.Code> input(Observation.Origin source) {
+        checkOwner();
+        return inbox.input(source);
+    }
+    public int pending() { checkOwner(); return inbox.pending(); }
     public List<Evidence> drain() { return inbox.drain(); }
-    public Diagnostics.Snapshot diagnostics() { return diagnostics.snapshot(); }
+    public Diagnostics.Snapshot diagnostics() { checkOwner(); return diagnostics.snapshot(); }
 
     @Override public void close() {
+        checkOwner();
         closed = true;
         inbox.close();
         tools.clear();

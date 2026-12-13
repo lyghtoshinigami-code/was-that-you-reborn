@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.IntSupplier;
 import wasthatyou.mind.diagnostics.Diagnostics;
 import wasthatyou.mind.diagnostics.Diagnostics.Code;
 import wasthatyou.mind.diagnostics.Diagnostics.Stage;
@@ -26,12 +27,14 @@ public final class ToolRegistry {
     private final Context.Session session;
     private final LogicalClock clock;
     private final Diagnostics diagnostics;
+    private final IntSupplier pending;
     private final Map<Tool, Binding> bindings = new EnumMap<>(Tool.class);
 
-    ToolRegistry(Context.Session session, LogicalClock clock, Diagnostics diagnostics) {
+    ToolRegistry(Context.Session session, LogicalClock clock, Diagnostics diagnostics, IntSupplier pending) {
         this.session = session;
         this.clock = clock;
         this.diagnostics = diagnostics;
+        this.pending = pending;
     }
 
     /** These are descriptions, not live manifests or grants. */
@@ -54,16 +57,19 @@ public final class ToolRegistry {
     public Snapshot inspect(Context context, Capability capability) {
         long now = clock.tick();
         var result = lookup(context, capability, now);
-        diagnostics.record(now, Stage.DISCOVERY, code(result.refusal()), 0, 0);
+        diagnostics.record(now, context.mode(), Stage.DISCOVERY, capability.ordinal(),
+            code(result.refusal()), 0, pending.getAsInt());
         return result;
     }
 
     private Snapshot lookup(Context context, Capability capability, long now) {
         Binding binding = bindings.get(capability.tool);
-        int revision = binding == null ? 1 : binding.manifest().revision();
+        int revision = binding == null ? 0 : binding.manifest().revision();
         Refusal reason;
-        if (!session.equals(context.session())) reason = Refusal.INVALID_SCOPE;
-        else if (binding == null) reason = Refusal.NOT_INTEGRATED;
+        if (!session.equals(context.session())) {
+            revision = 0;
+            reason = Refusal.INVALID_SCOPE;
+        } else if (binding == null) reason = Refusal.NOT_INTEGRATED;
         else if (!binding.manifest().capabilities().contains(capability)) reason = Refusal.UNSUPPORTED;
         else if (!capability.allowedModes().contains(context.mode())) reason = Refusal.DENIED;
         else {
@@ -89,7 +95,8 @@ public final class ToolRegistry {
                 refusal = Optional.of(Refusal.STALE);
             else refusal = Objects.requireNonNull(bindings.get(request.capability().tool).port().validate(request, now));
         }
-        diagnostics.record(now, Stage.VALIDATION, code(refusal), request.sequence(), 0);
+        diagnostics.record(now, request.context().mode(), Stage.VALIDATION, request.capability().ordinal(),
+            code(refusal), session.equals(request.context().session()) ? request.sequence() : 0, pending.getAsInt());
         return refusal;
     }
 
@@ -102,7 +109,10 @@ public final class ToolRegistry {
             case WRONG_REVISION -> Code.WRONG_REVISION;
             case STALE -> Code.STALE;
             case BUSY -> Code.BUSY;
-            case DENIED, BUDGET, NO_ROUTE -> Code.DENIED;
+            case CLOSING -> Code.CLOSING;
+            case BUDGET -> Code.BUDGET;
+            case NO_ROUTE -> Code.NO_ROUTE;
+            case DENIED -> Code.DENIED;
         };
     }
 
