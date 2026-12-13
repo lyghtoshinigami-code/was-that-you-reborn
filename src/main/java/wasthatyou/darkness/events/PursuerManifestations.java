@@ -3,8 +3,6 @@ package wasthatyou.darkness.events;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.Set;
-import java.util.HashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
@@ -23,11 +21,9 @@ public final class PursuerManifestations {
         active.clear();
     }
     public static void retain(MinecraftServer server){
-        Set<UUID> online=new HashSet<>();
-        for(var p:server.getPlayerList().getPlayers())online.add(p.getUUID());
         active.entrySet().removeIf(entry->{
             var e=entry.getValue();var p=e.owner();
-            boolean end=!online.contains(entry.getKey())||!p.isAlive()||p.isCreative()||p.isSpectator()
+            boolean end=server.getPlayerList().getPlayer(entry.getKey())!=p||!p.isAlive()||p.isCreative()||p.isSpectator()
                     ||p.isSleeping()||p.hasDisconnected()||p.level()!=e.entity().level()
                     ||p.distanceToSqr(e.entity())>(e.entity().repelling()?32*32:PursuerHuntRules.ROAM_RADIUS*PursuerHuntRules.ROAM_RADIUS)||!e.entity().isAlive()||BlackoutEvents.suppresses(p)
                     ||e.entity().nightPatrol()&&!NocturnalPresenceRules.night(p.serverLevel().getDayTime());
@@ -40,6 +36,9 @@ public final class PursuerManifestations {
         var e=active.get(p.getUUID());
         return e!=null&&e.owner()==p&&e.entity().isAlive()&&e.entity().level()==p.level();
     }
+    public static boolean ambient(ServerPlayer p){
+        return active(p)&&active.get(p.getUUID()).entity().nightPatrol();
+    }
     static void track(ServerPlayer p,ListeningEntity entity){
         if(active(p))return;
         entity.markTemporary();active.put(p.getUUID(),new Encounter(p,entity));
@@ -47,7 +46,9 @@ public final class PursuerManifestations {
     public static boolean near(ServerPlayer p,double radius){
         return active.values().stream().anyMatch(e->e.entity().isAlive()&&e.entity().level()==p.level()&&e.entity().distanceToSqr(p)<=radius*radius);
     }
-    public static boolean spawn(ServerPlayer p,boolean cave){return spawn(p,cave,false);}
+    public static boolean spawn(ServerPlayer p,boolean cave){
+        return spawn(p,cave,false);
+    }
     static boolean spawnNight(ServerPlayer p){return NocturnalPresenceRules.night(p.serverLevel().getDayTime())&&spawn(p,false,true);}
     /** Only an ambient body can yield its slot to a special event. */
     static void releaseNightPatrol(){
@@ -58,11 +59,13 @@ public final class PursuerManifestations {
         });
     }
     private static boolean spawn(ServerPlayer p,boolean cave,boolean night){
-        if(active(p))return true;
-        if(!ManifestationController.free()||BlackoutEvents.eventActive()){ManifestationController.requestHumanoidExit();return false;}
+        boolean handoff=cave&&!night&&ManifestationController.availableForEvent();
+        if(active(p)&&!handoff)return ambient(p)==night;
+        if((!handoff&&!ManifestationController.free())||BlackoutEvents.eventActive()){ManifestationController.requestHumanoidExit();return false;}
         var level=p.serverLevel();
         if(!level.dimension().equals(Level.OVERWORLD))return false;
         Vec3 eye=p.getEyePosition(),look=p.getLookAngle();
+        int routeBudget=12;
         double start=level.random.nextDouble()*Math.PI*2;
         // Search a bounded annulus, without loading chunks or teleporting a failed body.
         for(int radius:(night?new int[]{8,12,16}:cave?new int[]{5,7,9}:new int[]{3,4,5,7,9}))for(int i=0;i<12;i++){
@@ -75,9 +78,11 @@ public final class PursuerManifestations {
                 Vec3 pos=Vec3.atBottomCenterOf(q);
                 Vec3 direction=pos.add(0,1.4,0).subtract(eye);
                 if(direction.lengthSqr()<9||direction.normalize().dot(look)>0.20)continue;
-                int block=wasthatyou.darkness.FunctionalDynamicLight.blockLight(level,q);
-                int sky=level.getBrightness(LightLayer.SKY,q);
-                if(!night&&DarknessRules.effectiveLight(block,sky,level.getDayTime())>0)continue;
+                if(!night){
+                    int block=wasthatyou.darkness.FunctionalDynamicLight.blockLight(level,q);
+                    int sky=level.getBrightness(LightLayer.SKY,q);
+                    if(DarknessRules.effectiveLight(block,sky,level.getDayTime())>0)continue;
+                }
                 // Cavern candidate must fit a generous open pocket, not a narrow shaft.
                 if(cave&&!chamber(level,q))continue;
                 var mob=EncounterEntities.LISTENER.create(level);
@@ -85,6 +90,7 @@ public final class PursuerManifestations {
                 mob.moveTo(pos.x,pos.y,pos.z,(float)Math.toDegrees(Math.atan2(-(p.getX()-pos.x),p.getZ()-pos.z)),0);
                 if(!level.noCollision(mob)||level.containsAnyLiquid(mob.getBoundingBox())||
                     mob.getBoundingBox().intersects(p.getBoundingBox())||seenByOtherPlayer(level,p,pos)){mob.discard();continue;}
+                if(routeBudget--<=0){mob.discard();return false;}
                 var path=mob.getNavigation().createPath(p.blockPosition(),0);
                 if(cave&&(path==null||!path.canReach())){mob.discard();continue;}
                 if(!night&&!cave&&(path==null||path.getNodeCount()<2)){mob.discard();continue;}
@@ -94,6 +100,7 @@ public final class PursuerManifestations {
                     for(int[] offset:new int[][]{{4,0},{-4,0},{0,4},{0,-4}}){
                         var at=q.offset(offset[0],0,offset[1]);
                         if(!level.hasChunkAt(at))continue;
+                        if(routeBudget--<=0)break;
                         var local=mob.getNavigation().createPath(at,1);
                         if(local!=null&&local.getNodeCount()>=2){roamable=true;break;}
                     }
@@ -103,6 +110,7 @@ public final class PursuerManifestations {
                 mob.bind(new BlackoutRegion(p.blockPosition().getX(),p.blockPosition().getY(),p.blockPosition().getZ(),PursuerHuntRules.ROAM_RADIUS,PursuerHuntRules.ROAM_HEIGHT));
                 mob.markTemporary();mob.markNatural();
                 if(night)mob.beginNightPatrol(p);
+                if(handoff)releaseNightPatrol();
                 if(level.addFreshEntity(mob)&&ManifestationController.owns(mob)){track(p,mob);mob.setYBodyRot(mob.getYRot());mob.setYHeadRot(mob.getYRot());return true;}
                 mob.discard();
             }

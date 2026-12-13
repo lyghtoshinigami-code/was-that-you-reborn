@@ -13,6 +13,12 @@ public final class PursuerHuntRules {
     public static int hearingRange(boolean step,boolean sprinting){return step&&!sprinting?STEP_HEARING:ACTION_HEARING;}
     public static final int ATTACK_COOLDOWN=24, REPATH_TICKS=5;
     public static final double V9_STEP_HEIGHT=1.0;
+    public static final int SWIPE_TICKS=32,IMPACT_TICK=13;
+    public static boolean impact(int remaining){return remaining==SWIPE_TICKS-IMPACT_TICK;}
+    public static boolean swipe(double horizontalSquared,double bottom,double top,double facingDot){
+        return horizontalSquared>=0&&horizontalSquared<=9&&bottom<=2&&top>=-0.35
+            &&(horizontalSquared<=0.16||facingDot>=0.10);
+    }
     private PursuerHuntRules(){}
     public static float modelYaw(float relativeYaw,float progress){
         float t=Math.max(0,Math.min(1,progress));

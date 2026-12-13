@@ -51,6 +51,12 @@ public final class BlackoutEvents {
         });
         ServerTickEvents.END_SERVER_TICK.register(BlackoutEvents::tick);
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("wtydark")
+            .then(Commands.literal("ai").requires(s->s.hasPermission(2))
+                .then(Commands.argument("action",com.mojang.brigadier.arguments.StringArgumentType.word())
+                    .suggests((ctx,builder)->net.minecraft.commands.SharedSuggestionProvider.suggest(
+                        java.util.List.of("status","night","observe","patrol","stand","noise","search","sight","swipe","route"),builder))
+                    .executes(ctx->diagnose(ctx.getSource().getPlayerOrException(),
+                        com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"action")))))
             .then(Commands.literal("spawn").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("spawn_legacy").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),false,false)?1:0))
             .then(Commands.literal("transform_legacy").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true,false)?1:0))
@@ -59,7 +65,20 @@ public final class BlackoutEvents {
             .then(Commands.literal("transform").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true)?1:0))
             .then(Commands.literal("blackout").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.BLACKOUT,true)?1:0))
             .then(Commands.literal("dead_silence").requires(s->s.hasPermission(2)).executes(c->start(c.getSource().getPlayerOrException(),EncounterRules.DEAD_SILENCE,true)?1:0))
-            .then(Commands.literal("stop").requires(s->s.hasPermission(2)).executes(c->{end(c.getSource().getServer(),false);ManifestationController.stop();return 1;}))));
+            .then(Commands.literal("stop").requires(s->s.hasPermission(2)).executes(c->{end(c.getSource().getServer(),false);ManifestationController.stop();Omnipresence.pauseForPreview(c.getSource().getServer());return 1;}))));
+    }
+    private static int diagnose(ServerPlayer player,String action){
+        var mob=ManifestationController.listener();
+        boolean ok;
+        if(action.equals("status"))ok=true;
+        else if(action.equals("night"))
+            ok=eligible(player)&&!eventActive()&&PursuerManifestations.spawnNight(player);
+        else ok=mob!=null&&mob.level()==player.level()&&mob.diagnose(player,action);
+        mob=ManifestationController.listener();
+        String state=mob!=null&&mob.level()==player.level()?mob.diagnostics():ManifestationController.form().name();
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal("[WTY] "+action+
+            (ok?" OK ":" indisponível neste estado ")+state+" / "+Omnipresence.status(player)));
+        return ok?1:0;
     }
     private static boolean eligible(ServerPlayer p){
         return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!p.isSleeping()&&p.serverLevel().dimension().equals(Level.OVERWORLD);
@@ -153,9 +172,10 @@ public final class BlackoutEvents {
                     var mob=EncounterEntities.LISTENER.create(level);
                     if(mob==null)return false;
                     mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,p.getYRot()+180,0);
-                    if(level.noCollision(mob)&&!level.containsAnyLiquid(mob.getBoundingBox())){
-                        mob.v9Preview(v9);
-                        if(v9)mob.markTemporary();
+                    mob.v9Preview(v9);
+                    if(level.noCollision(mob)&&!level.containsAnyLiquid(mob.getBoundingBox())
+                            &&!mob.getBoundingBox().intersects(p.getBoundingBox())){
+                        mob.markTemporary();
                         if(morph)mob.beginTransformation(p);
                         if(level.addFreshEntity(mob)&&ManifestationController.owns(mob))return true;
                     }
@@ -168,6 +188,7 @@ public final class BlackoutEvents {
     }
     private static boolean start(ServerPlayer p,int kind,boolean forced){
         if(active!=null||!eligible(p)||!ServerPlayNetworking.canSend(p,EncounterPayload.TYPE))return false;
+        if(!ManifestationController.availableForEvent())return false;
         PursuerManifestations.releaseNightPatrol();
         if(!ManifestationController.free()||PursuerManifestations.near(p,32)){System.out.println("[WTY ENCOUNTER] start refused: active body");return false;}
         var l=p.serverLevel();var pos=p.blockPosition();
@@ -228,7 +249,7 @@ public final class BlackoutEvents {
             var owner=s.getPlayerList().getPlayer(e.owner());
             if(owner==null||!eligible(owner)||owner.serverLevel()!=e.level()){end(s,false);return;}
             if(time>=e.end()){end(s,true);return;}
-            if(e.entity()!=null&&!e.entity().isAlive()&&!e.entity().repelling()){end(s,false);return;}
+            if(e.entity()!=null&&!ManifestationController.owns(e.entity())){end(s,false);return;}
             if(e.kind()==EncounterRules.DEAD_SILENCE){
                 if(e.entity()!=null&&e.entity().silenceIntro()){
                     if(time%5==0)e.level().sendParticles(net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE,e.entity().getX(),e.entity().getY()+1.1,e.entity().getZ(),8,1.6,1.3,1.6,0.035);

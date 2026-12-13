@@ -50,7 +50,6 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         def installedRun = data.animations?.get('animation.pursuer.run')
         boolean hasRun = installedRun?.animation_length == 0.88 && installedRun?.loop == true &&
             runMarker.isFile() && runMarker.getText('US-ASCII').trim() == clipDigest(installedRun)
-        if (hasWalkAttack && hasRun) return
 
         File folder = sourceFolder.get().asFile
         File walk = hasWalkAttack ? null : newest(folder, 'walk')
@@ -76,11 +75,21 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
                 runClip == null || runClip.animation_length != 0.88 || runClip.loop != true) {
             throw new GradleException('Walk, Attack Swipe ou Run nao correspondem aos clipes esperados.')
         }
+        // Validate the installed library even when the import markers are present.
+        def required = ['idle', 'true_darkness_stalk', 'roar', 'light_repel',
+                        'light_repel_true_darkness', 'stand_up', 'stand_idle', 'stand_down']
+        for (String name : required) {
+            def tracks = data.animations?.get('animation.pursuer.' + name)?.bones
+            if (!(tracks instanceof Map) || tracks.isEmpty() || !bones.containsAll(tracks.keySet())) {
+                throw new GradleException('V9.7: clipe ausente ou ossos incompatíveis em ' + name)
+            }
+        }
         for (def clip : [replacement, swipe, runClip]) {
             if (!(clip.bones instanceof Map) || clip.bones.isEmpty() || !bones.containsAll(clip.bones.keySet())) {
                 throw new GradleException('Animacao com ossos incompativeis com a geometria V9.7.')
             }
         }
+        if (hasWalkAttack && hasRun) return
         data.animations['animation.pursuer.walk'] = replacement
         data.animations['animation.pursuer.attack_swipe'] = swipe
         data.animations['animation.pursuer.run'] = runClip

@@ -55,7 +55,7 @@ public final class DarknessRuntime {
                     ServerPlayer p = ctx.getSource().getPlayerOrException();
                     State state = states.getOrDefault(p, initial());
                     var d=state.domain();
-                    System.out.println("[WTY DARKNESS "+VERSION+"] active=" +
+                    String status="[WTY DARKNESS "+VERSION+"] active=" +
                         state.active + " exposure=" + d.exposure() + "/" + DarknessRules.FATAL_TICKS +
                         " light="+d.light()+" band="+switch(d.band()){
                             case DarknessDomain.DARK -> "DARK"; case DarknessDomain.CLOSE -> "CLOSE";
@@ -63,7 +63,9 @@ public final class DarknessRuntime {
                             default -> "SAFE";
                         }+" tolerance="+d.tolerance()+
                         " presence="+d.partialPresence()+" omnipresence="+wasthatyou.darkness.events.Omnipresence.status(p)+" cooldown="+d.cooldown()+
-                        " stage=" + DarknessRules.stage(d.exposure()));
+                        " stage=" + DarknessRules.stage(d.exposure());
+                    p.sendSystemMessage(net.minecraft.network.chat.Component.literal(status));
+                    System.out.println(status);
                     return 1;
                 }))));
     }
@@ -98,7 +100,8 @@ public final class DarknessRuntime {
             }
             State old=states.getOrDefault(p,initial());
             var previous=old.domain();
-            boolean physical=eligible&&(PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p)||BlackoutEvents.silence(p));
+            boolean physical=eligible&&WhereLightEnds.takesExposure(PursuerManifestations.active(p),
+                    PursuerManifestations.ambient(p),BlackoutEvents.physicalFor(p)||BlackoutEvents.silence(p));
             if(physical){
                 wasthatyou.darkness.events.Omnipresence.tick(p,Math.max(block,solar),0,false,true);
                 boolean first=physicalLast.add(p);retryAt.remove(p);surfaceTicks.remove(p);LightPlacement.clear(p);
@@ -123,7 +126,7 @@ public final class DarknessRuntime {
                 int exposure=WhereLightEnds.surfaceExposure(surfaceTicks.getOrDefault(p,0),Math.max(block,solar),BlackoutEvents.suppresses(p));
                 surfaceTicks.put(p,exposure);
                 if(exposure==0)retryAt.remove(p);
-                if(exposure>=WhereLightEnds.SURFACE_TICKS&&tick>=retryAt.getOrDefault(p,0)){
+                if(exposure>=WhereLightEnds.SURFACE_TICKS&&!PursuerManifestations.ambient(p)&&tick>=retryAt.getOrDefault(p,0)){
                     retryAt.put(p,tick+WhereLightEnds.RETRY_TICKS);
                     if(PursuerManifestations.spawn(p,false)){
                         surfaceTicks.remove(p);retryAt.remove(p);physicalLast.add(p);
@@ -139,7 +142,6 @@ public final class DarknessRuntime {
                 continue;
             }
             if(surfaceTicks.remove(p)!=null)retryAt.remove(p);
-            // Only a verified new light placement in the final ten seconds activates LIGHT REPEL.
             // Cave rescue is a light transition, regardless of whether it comes from
             // a placed torch or functional held/dropped light. Never use client lightmap values.
             boolean mayRepel=eligible&&!BlackoutEvents.suppresses(p);

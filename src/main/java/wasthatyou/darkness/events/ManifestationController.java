@@ -10,7 +10,7 @@ public final class ManifestationController {
     private static final java.util.Set<ListeningEntity> comparisons=new java.util.HashSet<>();
     private ManifestationController(){}
     public static void initialize(){
-        ServerLifecycleEvents.SERVER_STARTED.register(s->{body=null;comparisons.clear();});
+        ServerLifecycleEvents.SERVER_STARTING.register(s->{body=null;comparisons.clear();});
         ServerLifecycleEvents.SERVER_STOPPING.register(s->stop());
         ServerEntityEvents.ENTITY_LOAD.register((entity,world)->{
             if(!(entity instanceof ListeningEntity)&&!(entity instanceof OtherPresenceEntity))return;
@@ -26,8 +26,15 @@ public final class ManifestationController {
         ServerEntityEvents.ENTITY_UNLOAD.register((entity,world)->{if(body==entity)body=null;comparisons.remove(entity);});
     }
     public static Form form(){return body==null||!body.isAlive()?Form.NONE:body instanceof ListeningEntity?Form.PURSUER:Form.HUMANOID;}
+    static ListeningEntity listener(){
+        return body instanceof ListeningEntity mob&&owns(mob)?mob:null;
+    }
     static ListeningEntity normalListener(){
-        return body instanceof ListeningEntity mob&&mob.isAlive()&&!mob.acousticOnly()&&!mob.repelling()&&!mob.transforming()&&!mob.lightRoaring()?mob:null;
+        return body instanceof ListeningEntity mob&&mob.isAlive()&&!mob.nightPatrol()&&!mob.acousticOnly()&&!mob.repelling()&&!mob.transforming()&&!mob.lightRoaring()?mob:null;
+    }
+    static boolean availableForEvent(){
+        var mob=listener();
+        return free()||mob!=null&&mob.nightPatrol()&&!mob.lightRoaring();
     }
     public static boolean free(){return form()==Form.NONE&&comparisons.isEmpty();}
     static boolean ownsComparison(ListeningEntity mob){return comparisons.contains(mob)&&mob.isAlive();}

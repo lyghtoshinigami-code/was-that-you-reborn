@@ -22,8 +22,12 @@ public final class Omnipresence {
         int lastKind=-1;
     }
     private static final Map<UUID,Nearby> states=new HashMap<>();
+    private static long pauseUntil;
     private Omnipresence(){}
-    public static void clear(){states.clear();}
+    static void pauseForPreview(MinecraftServer server){
+        pauseUntil=server.overworld().getGameTime()+200;
+    }
+    public static void clear(){states.clear();pauseUntil=0;}
     public static void retain(MinecraftServer server){
         Set<UUID> online=new HashSet<>();
         for(var p:server.getPlayerList().getPlayers())online.add(p.getUUID());
@@ -31,7 +35,7 @@ public final class Omnipresence {
     }
     public static void reset(ServerPlayer p){states.remove(p.getUUID());}
     /** Update every eligible tick. Existing True Darkness/surface thresholds take priority.
-     * Returns true only if a new physical manifestation was actually created. */
+     * Returns true only for a new hunt that takes over the exposure timer. */
     public static boolean tick(ServerPlayer p,int light,int exposure,boolean surface,boolean physical){
         var level=p.serverLevel();long now=level.getGameTime();
         Nearby n=states.computeIfAbsent(p.getUUID(),id->{
@@ -52,11 +56,15 @@ public final class Omnipresence {
             return false;
         }
         if(n.physical){n.physical=false;n.nextPulse=now+100+level.random.nextInt(121);n.nextAttempt=now+240+level.random.nextInt(161);}
+        if(now<pauseUntil)return false;
         // Night patrol is independent of the light and exposure timer. A single
         // physical identity still owns the slot; retry only once per second.
-        if(NocturnalPresenceRules.night(level.getDayTime())&&now>=n.nextNightAttempt){
+        if(exposure<wasthatyou.darkness.DarknessRules.FATAL_TICKS&&NocturnalPresenceRules.night(level.getDayTime())&&now>=n.nextNightAttempt){
             n.nextNightAttempt=now+NocturnalPresenceRules.RETRY_TICKS;
-            if(PursuerManifestations.spawnNight(p))return true;
+            if(PursuerManifestations.spawnNight(p)){
+                n.physical=true;
+                return false; // Ambient patrol never takes ownership of exposure.
+            }
         }
         // Daytime retains the authored exposure escalation.
         if(exposure>0||light==0)return false;
@@ -75,11 +83,12 @@ public final class Omnipresence {
         n.nextAttempt=now+240+level.random.nextInt(161);
         // A dim environment may offer a body without forcing the player into True Darkness.
         // The normal spawn routine still validates darkness, room, route, and single ownership.
-        return light<=Math.min(7,PursuerAdaptation.repelThreshold()-1)&&PursuerManifestations.spawn(p,!surface);
+        return !NocturnalPresenceRules.night(level.getDayTime())&&light<=Math.min(7,PursuerAdaptation.repelThreshold()-1)&&PursuerManifestations.spawn(p,!surface);
     }
     public static String status(ServerPlayer p){
         var n=states.get(p.getUUID());
-        if(n==null)return "INACTIVE";
-        return n.physical?"PHYSICAL / OCCUPIED":"ABSTRACT";
+        if(PursuerManifestations.ambient(p))return "NIGHT STALKER";
+        if(!ManifestationController.free()||BlackoutEvents.eventActive())return "PHYSICAL / OCCUPIED";
+        return n==null?"INACTIVE":"ABSTRACT";
     }
 }

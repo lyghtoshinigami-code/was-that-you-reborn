@@ -19,16 +19,17 @@ import wasthatyou.darkness.events.PursuerPresentation;
 final class PursuerAudio {
     private record Step(Vec3 position,int movingTicks,boolean running){}
     private static final Map<UUID,Step> steps=new HashMap<>();
-    private static final HashSet<UUID> recoilPlayed=new HashSet<>();
+    private static UUID recoilPlayed;
     private static final HashSet<UUID> roaring=new HashSet<>();
     private static ClientLevel world;
     private PursuerAudio(){}
-    static void reset(){steps.clear();recoilPlayed.clear();roaring.clear();world=null;}
+    static void reset(){steps.clear();recoilPlayed=null;roaring.clear();world=null;}
     private static void ensureWorld(Minecraft mc){if(mc.level!=world){reset();world=mc.level;}}
     static void recoil(Minecraft mc,ListeningEntity mob,boolean rendering){
         ensureWorld(mc);
         if(mc.player==null||!DarknessClient.terrorSoundsEnabled()||!mob.repelling()||!mob.localRepelSound()||mob.distanceToSqr(mc.player)>32*32)return;
-        if(!PursuerPresentation.recoilAudioDue(mob.repulsionAge(),rendering)||!recoilPlayed.add(mob.getUUID()))return;
+        if(!PursuerPresentation.recoilAudioDue(mob.repulsionAge(),rendering)||mob.getUUID().equals(recoilPlayed))return;
+        recoilPlayed=mob.getUUID();
         var id=ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","darkness.repel");
         // One sound per manifestation. A delayed tracking packet must not silently lose it.
         emit(mc,mob,id,0.96f,1.0f);
@@ -37,11 +38,10 @@ final class PursuerAudio {
     static void tick(Minecraft mc){
         ensureWorld(mc);
         if(mc.level==null||mc.player==null||!DarknessClient.terrorSoundsEnabled()){steps.clear();return;}
-        var seen=new HashSet<UUID>();var recoilSeen=new HashSet<UUID>();var roarSeen=new HashSet<UUID>();
+        var seen=new HashSet<UUID>();var roarSeen=new HashSet<UUID>();
         for(var entity:mc.level.entitiesForRendering()){
             if(!(entity instanceof ListeningEntity mob)||!mob.isAlive()||mob.distanceToSqr(mc.player)>32*32)continue;
             if(mob.repelling()){
-                recoilSeen.add(mob.getUUID());
                 recoil(mc,mob,false);
                 continue;
             }
@@ -67,7 +67,7 @@ final class PursuerAudio {
             }
             steps.put(id,new Step(pos,ticks,running));
         }
-        steps.keySet().retainAll(seen);roaring.retainAll(roarSeen); // recoil IDs remain deduplicated until the world changes.
+        steps.keySet().retainAll(seen);roaring.retainAll(roarSeen);
     }
     private static void play(Minecraft mc,ListeningEntity mob,boolean running){
         String ns=mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","v4.marker")).isPresent()?"wty_darkness_audio":"was-that-you";

@@ -4,6 +4,9 @@ package wasthatyou.darkness.events;
 public final class DeadSilenceHearing {
     public static final int MEMORY_TICKS=120,SEARCH_TICKS=65,STRIKE_FRESH_TICKS=50;
     public static boolean freshForStrike(int age){return age>=0&&age<=STRIKE_FRESH_TICKS;}
+    public static boolean checkContact(int age,int cooldown,double sampleDistanceSquared){
+        return cooldown==0&&freshForStrike(age)&&sampleDistanceSquared>=0&&sampleDistanceSquared<=36;
+    }
     private DeadSilenceHearing(){}
     public static double range(int score){
         return score<25?0:Math.min(50,8+0.42*Math.min(100,score));

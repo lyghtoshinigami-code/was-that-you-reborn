@@ -33,7 +33,7 @@ public final class OtherPresenceEvents {
     private static void schedule(ServerLevel l){next=l.getGameTime()+OtherPresenceConfig.minInterval+l.random.nextInt(OtherPresenceConfig.maxInterval-OtherPresenceConfig.minInterval+1);}
     private static void tick(MinecraftServer s){
         var l=s.overworld();
-        if(!ManifestationController.free()||BlackoutEvents.eventActive()){wasBusy=true;return;}
+        if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()){wasBusy=true;return;}
         if(wasBusy){wasBusy=false;schedule(l);return;}
         if(l.getGameTime()<next)return;
         schedule(l);long day=PursuerAdaptation.day(l);
@@ -72,7 +72,7 @@ public final class OtherPresenceEvents {
     }
     private static boolean spawn(ServerPlayer p,PresenceRules.Mode mode,boolean forced){
         var l=p.serverLevel();long day=PursuerAdaptation.day(l);
-        if(!ManifestationController.free()||BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator()||!l.dimension().equals(Level.OVERWORLD)||(!forced&&(!eligible(p)||!PresenceRules.unlocked(mode,day)||DarknessRuntime.presencePressure(p))))return false;
+        if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator()||!l.dimension().equals(Level.OVERWORLD)||(!forced&&(!eligible(p)||!PresenceRules.unlocked(mode,day)||DarknessRuntime.presencePressure(p))))return false;
         Vec3 eye=p.getEyePosition(),look=p.getLookAngle();double start=l.random.nextDouble()*Math.PI*2;
         for(int i=0;i<48;i++){
             double a=start+i*Math.PI/24;int min=forced?OtherPresenceConfig.minDistance:day>=5?Math.max(10,OtherPresenceConfig.minDistance-4):OtherPresenceConfig.minDistance;
@@ -94,6 +94,7 @@ public final class OtherPresenceEvents {
                 if(mode==PresenceRules.Mode.PASSING){passingPath=passingEnd(l,p,mob,q);if(passingPath==null){mob.discard();continue;}}
                 int ticks=switch(mode){case PERIPHERAL->OtherPresenceConfig.peripheralTicks;case WATCHER->OtherPresenceConfig.watcherTicks;case PASSING->OtherPresenceConfig.passingTicks;};
                 mob.configure(p,mode,ticks,passingPath);
+                PursuerManifestations.releaseNightPatrol();
                 if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){last=mode.ordinal();schedule(l);OtherPresenceConfig.log("MANIFEST "+mode+" day="+day+" forced="+forced);return true;}
                 mob.discard();
             }

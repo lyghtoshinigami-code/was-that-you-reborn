@@ -44,6 +44,7 @@ public final class EncounterClient {
             var mc=Minecraft.getInstance();
             if(mc.level==null)return;
             if(payload.kind()==0){
+                if(current==null||current.id()!=payload.id())return;
                 if(inside&&DarknessClient.terrorSoundsEnabled())mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("minecraft","block.amethyst_block.chime")),0.7f,0.22f));
                 clear();return;
             }
@@ -70,7 +71,7 @@ public final class EncounterClient {
                 announcedId=current.id();
                 if(current.kind()==EncounterRules.DEAD_SILENCE)warningTicks=100;
                 if(DarknessClient.terrorSoundsEnabled()&&current.kind()!=EncounterRules.DEAD_SILENCE){
-                SoundEvent cue=SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("was-that-you",current.kind()==2?"darkness.dead_silence_start":"darkness.blackout_start"));
+                SoundEvent cue=SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.blackout_start"));
                 mc.getSoundManager().play(SimpleSoundInstance.forUI(cue,0.75f,0.58f));
                 }
             }

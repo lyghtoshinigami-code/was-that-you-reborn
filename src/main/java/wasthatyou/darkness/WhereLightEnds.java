@@ -4,6 +4,9 @@ package wasthatyou.darkness;
 public final class WhereLightEnds {
     private WhereLightEnds(){}
     public static final int RETRY_TICKS=20,SURFACE_TICKS=200;
+    public static boolean takesExposure(boolean body,boolean ambient,boolean special){
+        return special||(body&&!ambient);
+    }
     public static int surfaceExposure(int old,int light,boolean suppressed){return suppressed||light>0?0:Math.min(SURFACE_TICKS,Math.max(0,old)+1);}
     public static boolean surface(int feetY,int terrainY,int sky){
         return feetY>=terrainY-1||sky>=8;

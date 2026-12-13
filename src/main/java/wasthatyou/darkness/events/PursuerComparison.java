@@ -34,12 +34,12 @@ final class PursuerComparison {
             if(a==null||b==null){if(a!=null)a.discard();if(b!=null)b.discard();return false;}
             a.moveTo(left.getX()+0.5,left.getY(),left.getZ()+0.5,yaw+180,0);
             b.moveTo(rightPos.getX()+0.5,rightPos.getY(),rightPos.getZ()+0.5,yaw+180,0);
+            a.prepareComparison(false,yaw+180);b.prepareComparison(true,yaw+180);
             if(!level.noCollision(a)||!level.noCollision(b)||level.containsAnyLiquid(a.getBoundingBox())
                     ||level.containsAnyLiquid(b.getBoundingBox())||a.getBoundingBox().intersects(b.getBoundingBox())
                     ||a.getBoundingBox().intersects(p.getBoundingBox())||b.getBoundingBox().intersects(p.getBoundingBox())){
                 a.discard();b.discard();continue;
             }
-            a.prepareComparison(false,yaw+180);b.prepareComparison(true,yaw+180);
             if(level.addFreshEntity(a)&&ManifestationController.ownsComparison(a)
                     &&level.addFreshEntity(b)&&ManifestationController.ownsComparison(b)){
                 p.sendSystemMessage(Component.literal("Original à esquerda | V9.7 à direita. /wtydark stop para remover."));

@@ -9,6 +9,9 @@ public final class NocturnalPresenceRules {
         long day=Math.floorMod(time,24000L);
         return day>=13000&&day<23000;
     }
+    public static boolean canObserve(double distance,boolean clear,int cooldown){
+        return cooldown<=0&&clear&&orbitDistance(distance);
+    }
     public static boolean orbitDistance(double distance){
         return distance>=MIN_ORBIT&&distance<=MAX_ORBIT;
     }

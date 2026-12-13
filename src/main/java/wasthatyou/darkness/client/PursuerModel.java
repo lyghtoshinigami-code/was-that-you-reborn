@@ -39,11 +39,11 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
                 if(head!=null){head.setRotZ(head.getRotZ()+0.18f);head.setRotX(head.getRotX()-0.12f);}
             }
         }
-        if(!entity.targeting()||!entity.visualConfirmed()||entity.repelling()||entity.transforming())return;
+        if(!entity.targeting()||(!entity.v9Preview()&&!entity.visualConfirmed())||entity.repelling()||entity.transforming())return;
         var processor=getAnimationProcessor();
         var head=processor.getBone("head");
         if(head!=null){
-            float t=Mth.clamp((entity.targetAge()+state.getPartialTick())/(entity.v9Preview()?5f:13f),0f,1f);
+            float t=Mth.clamp((entity.targetAge()+state.getPartialTick())/(entity.v9Preview()?(entity.visualConfirmed()?5f:4f):13f),0f,1f);
             // GeckoLib's model yaw is opposite the world-space relative yaw.
             head.setRotY(PursuerHuntRules.modelYaw(Mth.wrapDegrees(entity.targetYaw()),t));
         }

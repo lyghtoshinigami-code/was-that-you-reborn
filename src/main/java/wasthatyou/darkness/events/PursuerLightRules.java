@@ -29,6 +29,9 @@ public final class PursuerLightRules {
     public static boolean canResumeHunt(boolean evidence,int bodyLight,int targetLight,int tolerance){
         return evidence&&canAttack(bodyLight,targetLight,tolerance);
     }
+    public static boolean shouldDepart(int elapsed,int timeout,boolean evidence){
+        return elapsed>=(evidence?2*timeout:timeout);
+    }
     public static final int CORNERED_ESCAPE_FAILURES=2;
     public static boolean cornered(boolean inLava,int bodyLight,int tolerance,int failedEscapes){
         return inLava||bodyLight>tolerance&&failedEscapes>=CORNERED_ESCAPE_FAILURES;
