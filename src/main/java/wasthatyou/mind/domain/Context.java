@@ -20,7 +20,7 @@ public record Context(Session session, String dimension, long episode, Mode mode
         }
     }
 
-    public enum Environment { GAME, SIMULATION }
+    public enum Environment { GAME, SIMULATION, OBSERVER }
     public enum Mode { ORDINARY, NIGHT_PATROL, DEAD_SILENCE, BLACKOUT }
 
     public Context {

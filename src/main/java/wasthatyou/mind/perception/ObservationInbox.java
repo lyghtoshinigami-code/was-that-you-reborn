@@ -13,6 +13,7 @@ import java.util.function.Function;
 import wasthatyou.mind.diagnostics.Diagnostics;
 import wasthatyou.mind.diagnostics.Diagnostics.Code;
 import wasthatyou.mind.diagnostics.Diagnostics.Stage;
+import wasthatyou.mind.domain.Context.Environment;
 import wasthatyou.mind.domain.Context.Session;
 import wasthatyou.mind.domain.LogicalClock;
 import wasthatyou.mind.perception.Observation.Origin;
@@ -63,11 +64,13 @@ public final class ObservationInbox implements AutoCloseable {
         this.session = Objects.requireNonNull(session);
         this.clock = Objects.requireNonNull(clock);
         this.diagnostics = Objects.requireNonNull(diagnostics);
-        if (session.environment() == wasthatyou.mind.domain.Context.Environment.GAME && !allowed.isEmpty())
+        if (session.environment() == Environment.GAME && !allowed.isEmpty())
             throw new IllegalArgumentException("Game sensors disabled");
         if (allowed.size() > MAX_ORIGINS) throw new IllegalArgumentException("Too many origins");
         for (var origin : allowed) {
             if (!origin.context().session().equals(session)) throw new IllegalArgumentException("Foreign origin");
+            if (session.environment() == Environment.OBSERVER && origin.source() != Source.PURSUER_SOUND)
+                throw new IllegalArgumentException("Observer accepts only ordinary physical sound");
             sequences.put(origin, 0L);
         }
         for (Source source : sources) queues.put(source, new PriorityQueue<>(ORDER));
@@ -94,6 +97,8 @@ public final class ObservationInbox implements AutoCloseable {
         long tick = now();
         Code code;
         if (!bound.equals(report.origin())) code = Code.WRONG_SCOPE;
+        else if (session.environment() == Environment.OBSERVER && report.finding() != Observation.Finding.DETECTED)
+            code = Code.DENIED;
         else if (report.sequence() <= sequences.get(bound)) code = Code.DUPLICATE;
         else if (report.validity().start() > tick) code = Code.FUTURE;
         else if (!report.validity().contains(tick)) code = Code.STALE;
