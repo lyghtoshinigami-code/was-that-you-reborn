@@ -1,0 +1,6 @@
+{
+  "required": true,
+  "package": "wasthatyou.awakening.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["MindServerMixin"]
+}

@@ -15,7 +15,8 @@
   "entrypoints": {
     "main": [
       "wasthatyou.WasThatYou",
-      "wasthatyou.darkness.DarknessInitializer"
+      "wasthatyou.darkness.DarknessInitializer",
+      "wasthatyou.awakening.fabric.MindInitializer"
     ],
     "voicechat": [
       "wasthatyou.voice.WTYVoicePlugin",
@@ -41,6 +42,7 @@
       "environment": "client"
     },
     "wty-fragile-light.mixins.json",
-    "wty-darkness.common.mixins.json"
+    "wty-darkness.common.mixins.json",
+    "wty-mind.mixins.json"
   ]
 }

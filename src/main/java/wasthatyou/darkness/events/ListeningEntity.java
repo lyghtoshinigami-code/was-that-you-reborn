@@ -527,7 +527,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(++routeFailures>=3||roamStall>=8){acousticSearch(sample);return;}
         roam(sample);
     }
+    // Voice and operator probes always take the non-publishing path.
     void hear(Vec3 source,ServerPlayer player){
+        hear(source,player,false);
+    }
+    void hearWorldSound(Vec3 source,ServerPlayer player){
+        hear(source,player,true);
+    }
+    private void hear(Vec3 source,ServerPlayer player,boolean worldSound){
         if(nightPatrol())return;
         if(acousticOnly()){hearAcoustic(source,player,55);return;}
         if(comparisonPreview())return;
@@ -543,6 +550,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             targetMemory.clear();newEvidence=true;
         }
         if(!targetMemory.observe(id,source,tickCount,PursuerTargetMemory.Sense.SOUND))return;
+        if(worldSound && player!=null && level() instanceof ServerLevel server)
+            wasthatyou.awakening.fabric.MindInitializer.acceptedSound(server,source);
         if(newEvidence)System.out.println("[WTY PURSUER SENSOR] HEARD distance="+String.format(java.util.Locale.ROOT,"%.1f",position().distanceTo(source)));
         lowerPosture();
         everEngaged=true;heard=source;heardPlayer=id;resetSearch();
@@ -1144,7 +1153,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         // in normal roaming only; the special acoustic encounter keeps its original rules.
         if(!acousticOnly()&&!visualConfirmed()&&tickCount>=ignoreUntil&&tickCount%PursuerHuntRules.HEARING_SAMPLE_TICKS==0){
             var step=sensors.walkingSound(this::eligibleMemoryTarget);
-            if(step!=null)hear(step.position(),step.player());
+            if(step!=null)hearWorldSound(step.position(),step.player());
         }
         safe=tolerance();
         if(lightMode!=0||ownLight>safe){boundary(boundaryAnchor!=null?boundaryAnchor:heard==null?position():heard);return;}

@@ -1,0 +1,188 @@
+package wasthatyou.awakening;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.LongSupplier;
+import wasthatyou.mind.domain.Cell;
+import wasthatyou.mind.domain.Context;
+import wasthatyou.mind.foundation.SoundObserver;
+import wasthatyou.mind.foundation.SoundObserver.Review;
+import wasthatyou.mind.foundation.SoundObserver.Sample;
+import wasthatyou.mind.foundation.SoundObserver.Summary;
+import wasthatyou.mind.tools.Capability;
+import wasthatyou.mind.tools.Identifier;
+
+/** One server-owned, non-persistent observation window. All work is local to the server thread. */
+public final class ObserverRuntime implements AutoCloseable {
+    public enum State { OFF, ACTIVE, SUSPENDED, CLOSED }
+    public enum Fault { NONE, SETUP, ADAPTER, CORE, BUDGET }
+
+    private final Thread owner = Thread.currentThread();
+    private final Context.Identity identity;
+    private final UUID opening;
+    private final Set<String> dimensions;
+    private final LongSupplier timer;
+    private final List<Sample> input = new ArrayList<>(SoundObserver.CAPTURE_LIMIT);
+    private TickBudget budget = new TickBudget();
+    private SoundObserver observer;
+    private State state = State.OFF;
+    private Fault fault = Fault.NONE;
+    private long generation, adapterNanos, dropped;
+    private int windowTick, capturePeak, occupiedAtBoundary, lastGrowth;
+    private Summary frozen;
+    private List<Review> history = List.of();
+
+    public ObserverRuntime(Context.Identity identity, UUID opening, Set<String> dimensions) {
+        this(identity, opening, dimensions, System::nanoTime);
+    }
+
+    // Package-only deterministic time source for tests. No injected provider is loaded by Fabric.
+    ObserverRuntime(Context.Identity identity, UUID opening, Set<String> dimensions, LongSupplier timer) {
+        this.identity = Objects.requireNonNull(identity);
+        this.opening = Objects.requireNonNull(opening);
+        this.dimensions = Set.copyOf(dimensions);
+        this.timer = Objects.requireNonNull(timer);
+    }
+
+    public State state() { return state; }
+    public Fault fault() { return fault; }
+    public boolean active() { return state == State.ACTIVE; }
+    public long generation() { return generation; }
+    public int capturePeak() { return capturePeak; }
+    public int buffered() { return input.size(); }
+    public int lastGrowth() { return lastGrowth; }
+    public long dropped() { return dropped; }
+    public TickBudget.Snapshot performance() { return budget.snapshot(); }
+    public Summary summary() { return active() ? observer.summary() : frozen; }
+    public List<Review> history() { return active() ? observer.history() : history; }
+
+    public List<Identifier> unavailable() {
+        return active() ? observer.unavailable()
+            : java.util.Arrays.stream(Capability.values()).map(c -> c.key).toList();
+    }
+
+    public void enable() {
+        if (Thread.currentThread() != owner || active() || state == State.CLOSED) return;
+        reset();
+        try {
+            generation = Math.incrementExact(generation);
+            var scope = new Context.Session(identity, opening, generation, Context.Environment.OBSERVER);
+            observer = new SoundObserver(scope, dimensions);
+            state = State.ACTIVE;
+        } catch (RuntimeException invalidSetup) {
+            suspend(Fault.SETUP);
+        }
+    }
+
+    public void disable() {
+        if (Thread.currentThread() != owner || state == State.CLOSED || state == State.OFF) return;
+        release();
+        reset();
+        state = State.OFF;
+    }
+
+    /** Called only after ordinary game sound passed the local Pursuer's full acceptance checks. */
+    public void acceptedSound(String dimension, double x, double y, double z, long started) {
+        if (Thread.currentThread() != owner || !active()) return;
+        try {
+            if (input.size() >= SoundObserver.CAPTURE_LIMIT || !dimensions.contains(dimension)) {
+                if (dropped < Long.MAX_VALUE) dropped++;
+            } else {
+                var cell = Cell.fromBlock(block(x), block(y), block(z));
+                input.add(new Sample(dimension, cell));
+                capturePeak = Math.max(capturePeak, input.size());
+            }
+            adapterNanos = Math.addExact(adapterNanos, elapsed(started));
+        } catch (RuntimeException failure) {
+            suspend(Fault.ADAPTER);
+        }
+    }
+
+    private static int block(double value) {
+        if (!Double.isFinite(value) || value < Integer.MIN_VALUE || value > Integer.MAX_VALUE)
+            throw new IllegalArgumentException("Invalid sound sample");
+        return (int) Math.floor(value);
+    }
+
+    private long elapsed(long start) {
+        long result = timer.getAsLong() - start;
+        if (result < 0) throw new IllegalStateException("Invalid measurement");
+        return result;
+    }
+
+    public void endTick(long started) {
+        if (Thread.currentThread() != owner || !active()) return;
+        Fault phase = Fault.ADAPTER;
+        try {
+            long before = timer.getAsLong();
+            long overhead = before - started;
+            if (overhead < 0) throw new IllegalStateException("Invalid tick start");
+            phase = Fault.CORE;
+            observer.tick(input);
+            phase = Fault.ADAPTER;
+            long core = elapsed(before);
+            long cleanup = timer.getAsLong();
+            input.clear();
+            long adapter = Math.addExact(adapterNanos, Math.addExact(overhead, elapsed(cleanup)));
+            adapterNanos = 0;
+            boolean suspend = budget.record(core, adapter);
+            if (++windowTick == TickBudget.WINDOW) {
+                windowTick = 0;
+                int occupied = observer.summary().knowledge().occupied();
+                lastGrowth = occupied - occupiedAtBoundary;
+                occupiedAtBoundary = occupied;
+            }
+            if (suspend) suspend(Fault.BUDGET);
+        } catch (RuntimeException failure) {
+            suspend(phase);
+        }
+    }
+
+    public void adapterFailure() {
+        if (Thread.currentThread() == owner && active()) suspend(Fault.ADAPTER);
+    }
+
+    private void suspend(Fault cause) {
+        state = State.SUSPENDED;
+        fault = cause;
+        if (observer != null) {
+            try {
+                frozen = observer.summary();
+                history = observer.history();
+            } catch (RuntimeException ignored) {
+                frozen = null;
+                history = List.of();
+            }
+        }
+        release();
+    }
+
+    private void release() {
+        input.clear();
+        adapterNanos = 0;
+        if (observer != null) {
+            var closing = observer;
+            observer = null;
+            closing.close();
+        }
+    }
+
+    private void reset() {
+        budget = new TickBudget();
+        windowTick = capturePeak = occupiedAtBoundary = lastGrowth = 0;
+        dropped = 0;
+        fault = Fault.NONE;
+        frozen = null;
+        history = List.of();
+    }
+
+    @Override public void close() {
+        if (Thread.currentThread() != owner || state == State.CLOSED) return;
+        release();
+        reset();
+        state = State.CLOSED;
+    }
+}
