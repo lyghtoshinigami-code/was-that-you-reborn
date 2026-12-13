@@ -1,0 +1,125 @@
+package wasthatyou.mind.tools;
+
+import java.util.Set;
+import wasthatyou.mind.domain.Context.Mode;
+import static wasthatyou.mind.tools.Capability.Constraint.*;
+import static wasthatyou.mind.tools.Capability.Effect.*;
+import static wasthatyou.mind.tools.Capability.Resource.*;
+
+/** Version-one vocabulary from STIMULUS-AND-INTENT. Costs are ceilings, never reservations. */
+public enum Capability {
+    INVESTIGATE_SAMPLE(Tool.PURSUER, "investigate_sample", Arguments.Investigate.class,
+        MOTION, ARRIVAL, Set.of(OWNED_BODY, VALID_SOUND, LOADED_TERRAIN, CLEARANCE, LIGHT_RULES, NO_LIVE_TARGET),
+        Set.of(Output.ARRIVAL, Output.OBSERVED_OBSTRUCTION)),
+    OBSERVE_SECTOR(Tool.OTHER_PRESENCE, "observe_sector", Arguments.Observe.class,
+        BODY, OBSERVATION, Set.of(KNOWN_REGION, CLEARANCE, VISIBLE, FREE_BODY), Set.of(Output.VISIBLE_FEATURE)),
+    ORBIT(Tool.NIGHT_STALKER, "orbit", Arguments.CurrentContext.class,
+        BODY, WAYPOINT, Set.of(NIGHT, AMBIENT_ONLY, CLEARANCE, NO_LIVE_TARGET), Set.of()),
+    REVIEW_TRANSITION(Tool.DARKNESS, "review_transition", Arguments.Transition.class,
+        READ_ONLY, REVIEWED, Set.of(LOCAL_TRANSITION), Set.of()),
+    BLACKOUT_WINDOW(Tool.BLACKOUT, "request_window", Arguments.CurrentContext.class,
+        EVENT, WINDOW_STARTED, Set.of(LOCAL_SCHEDULE, FREE_EVENT), Set.of()),
+    SILENCE_WINDOW(Tool.DEAD_SILENCE, "request_window", Arguments.CurrentContext.class,
+        EVENT_WITH_BODY, WINDOW_STARTED, Set.of(LOCAL_SCHEDULE, FREE_EVENT, FREE_BODY, SOUND_ONLY), Set.of()),
+    REVIEW_REPEL(Tool.LIGHT_REPEL, "review", Arguments.Transition.class,
+        READ_ONLY, REVIEWED, Set.of(LOCAL_TRANSITION, LIGHT_RULES), Set.of()),
+    ECHO(Tool.VOICE, "echo", Arguments.Communicate.class,
+        CHANNEL, PLAYED, Set.of(PRIVATE_AUTHORIZATION, AUTHORIZED_MATERIAL), Set.of()),
+    COPY(Tool.VOICE, "copy", Arguments.Communicate.class,
+        CHANNEL, COMPOSED, Set.of(PRIVATE_AUTHORIZATION, AUTHORIZED_MATERIAL, FRAGMENT_CONSENT), Set.of()),
+    COMPOSE(Tool.VOICE, "compose", Arguments.Communicate.class,
+        CHANNEL, COMPOSED, Set.of(PRIVATE_AUTHORIZATION, AUTHORIZED_MATERIAL, FRAGMENT_CONSENT), Set.of()),
+    SPEAK(Tool.VOICE, "speak", Arguments.Communicate.class,
+        CHANNEL, PLAYED, Set.of(PRIVATE_AUTHORIZATION, FICTIONAL_VOICE), Set.of()),
+    TURN(Tool.DIALOGUE, "turn", Arguments.Turn.class,
+        CHANNEL, TURN_EMITTED, Set.of(PRIVATE_AUTHORIZATION, ELIGIBLE_PARTICIPANT, PRIOR_TURN_CLOSED), Set.of()),
+    INSPECT(Tool.RESIDENCE, "inspect", Arguments.Inspect.class,
+        NO_GRANT, OBSERVATION, Set.of(KNOWN_REGION, VISIBLE), Set.of(Output.VISIBLE_FEATURE)),
+    INTERACT(Tool.WORLD, "interact", Arguments.Interaction.class,
+        NO_GRANT, CHANGE_VERIFIED, Set.of(EXPLICIT_GRANT, VISIBLE), Set.of(Output.OBSERVED_CHANGE));
+
+    public enum Constraint {
+        OWNED_BODY, VALID_SOUND, LOADED_TERRAIN, CLEARANCE, LIGHT_RULES, NO_LIVE_TARGET,
+        KNOWN_REGION, VISIBLE, FREE_BODY, NIGHT, AMBIENT_ONLY, LOCAL_TRANSITION, LOCAL_SCHEDULE,
+        FREE_EVENT, SOUND_ONLY, PRIVATE_AUTHORIZATION, AUTHORIZED_MATERIAL, FRAGMENT_CONSENT,
+        FICTIONAL_VOICE, ELIGIBLE_PARTICIPANT, PRIOR_TURN_CLOSED, EXPLICIT_GRANT
+    }
+
+    public enum Boundary { REQUEST, LOCAL_STAGE, EVENT_WINDOW, TURN, NONE }
+    public enum Conflict { HUNT, NIGHT_PATROL, SPECIAL_EVENT, REPEL, SWIPE, MORPH, OTHER_BODY, OTHER_CHANNEL_USER }
+
+    public enum Resource { MOTION, BODY, EVENT, EVENT_WITH_BODY, READ_ONLY, CHANNEL, NO_GRANT }
+    public enum Effect { ARRIVAL, OBSERVATION, WAYPOINT, REVIEWED, WINDOW_STARTED, PLAYED,
+                         COMPOSED, TURN_EMITTED, CHANGE_VERIFIED }
+    public enum Output { ARRIVAL, OBSERVED_OBSTRUCTION, VISIBLE_FEATURE, OBSERVED_CHANGE }
+    public enum Stop { DEADLINE, AUTHORITY_REVOKED, DIMENSION_CHANGED, OWNER_LOST, PRIORITY_EXIT,
+                       MODE_CHANGED, STALE, SESSION_ENDED }
+    public enum Failure { UNREACHABLE, NO_COVERAGE, LOCAL_VETO, UNAVAILABLE }
+    public enum Refusal { NOT_INTEGRATED, UNSUPPORTED, INVALID_SCOPE, WRONG_REVISION, STALE,
+                          BUSY, DENIED, BUDGET, NO_ROUTE }
+
+    public final Tool tool;
+    public final String id;
+    public final Class<? extends Arguments> parameters;
+    public final Resource resource;
+    public final Effect effect;
+    public final Set<Constraint> constraints;
+    public final Set<Output> evidenceTypes;
+
+    Capability(Tool tool, String name, Class<? extends Arguments> parameters, Resource resource,
+               Effect effect, Set<Constraint> constraints, Set<Output> evidenceTypes) {
+        this.tool = tool;
+        this.id = tool.id + "." + name;
+        this.parameters = parameters;
+        this.resource = resource;
+        this.effect = effect;
+        this.constraints = constraints;
+        this.evidenceTypes = evidenceTypes;
+    }
+
+    public Set<Mode> allowedModes() {
+        return this == ORBIT ? Set.of(Mode.NIGHT_PATROL) : Set.of(Mode.ORDINARY);
+    }
+
+    public Set<Conflict> conflicts() {
+        return switch (resource) {
+            case MOTION -> Set.of(Conflict.NIGHT_PATROL, Conflict.SPECIAL_EVENT,
+                    Conflict.REPEL, Conflict.SWIPE, Conflict.MORPH);
+            case BODY -> Set.of(Conflict.OTHER_BODY, Conflict.HUNT, Conflict.SPECIAL_EVENT);
+            case EVENT, EVENT_WITH_BODY -> Set.of(Conflict.SPECIAL_EVENT, Conflict.OTHER_BODY);
+            case CHANNEL -> Set.of(Conflict.OTHER_CHANNEL_USER);
+            case READ_ONLY, NO_GRANT -> Set.of();
+        };
+    }
+
+    public Set<Failure> failures() {
+        return switch (resource) {
+            case MOTION, BODY -> Set.of(Failure.UNREACHABLE, Failure.NO_COVERAGE, Failure.LOCAL_VETO);
+            case CHANNEL, NO_GRANT -> Set.of(Failure.UNAVAILABLE, Failure.LOCAL_VETO);
+            default -> Set.of(Failure.LOCAL_VETO);
+        };
+    }
+
+    public Set<Refusal> refusals() { return Set.of(Refusal.values()); }
+    public Set<Stop> cancelOn() { return Set.of(Stop.values()); }
+
+    public record Cost(int slots, Boundary boundary, int maxTicks, int maxRouteRequestsPerTick) {
+        public Cost {
+            java.util.Objects.requireNonNull(boundary);
+            if (slots < 0 || maxTicks < 0 || maxRouteRequestsPerTick < 0)
+                throw new IllegalArgumentException("Negative cost");
+        }
+    }
+
+    /** Zero ticks denotes a named local boundary, never an unlimited lease. */
+    public Cost cost() {
+        return switch (resource) {
+            case MOTION -> new Cost(1, Boundary.REQUEST, 80, 1);
+            case READ_ONLY -> new Cost(0, Boundary.REQUEST, 1, 0);
+            case BODY -> new Cost(1, Boundary.LOCAL_STAGE, 0, 0);
+            case EVENT, EVENT_WITH_BODY -> new Cost(1, Boundary.EVENT_WINDOW, 0, 0);
+            case CHANNEL -> new Cost(1, Boundary.TURN, 0, 0);
+            case NO_GRANT -> new Cost(0, Boundary.NONE, 0, 0);
+        };
+    }
+}

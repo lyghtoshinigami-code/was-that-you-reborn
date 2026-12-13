@@ -1,0 +1,137 @@
+package wasthatyou.mind.perception;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.PriorityQueue;
+import java.util.Set;
+import java.util.function.Function;
+import wasthatyou.mind.diagnostics.Diagnostics;
+import wasthatyou.mind.diagnostics.Diagnostics.Code;
+import wasthatyou.mind.diagnostics.Diagnostics.Stage;
+import wasthatyou.mind.domain.Context.Session;
+import wasthatyou.mind.domain.LogicalClock;
+import wasthatyou.mind.perception.Observation.Origin;
+import wasthatyou.mind.perception.Observation.Source;
+
+/**
+ * One inbox per session, shared by all dimensions, accessed by its owner thread only.
+ * The composition root gives each sensor its own input, never the whole inbox.
+ */
+public final class ObservationInbox implements AutoCloseable {
+    public static final int CAPACITY = 256;
+    public static final int PER_TICK = 32;
+    public static final int PER_SOURCE = 8;
+    public static final int MAX_ORIGINS = 64;
+
+    private static final Comparator<Observation> ORDER = Comparator
+        .comparingLong((Observation o) -> o.validity().start())
+        .thenComparing(o -> o.origin().source())
+        .thenComparingLong(Observation::sequence)
+        .thenComparing(o -> o.origin().context().dimension())
+        .thenComparingLong(o -> o.origin().context().episode());
+
+    private final LogicalClock clock;
+    private final Diagnostics diagnostics;
+    private final Map<Origin, Long> sequences = new HashMap<>();
+    private final EnumMap<Source, PriorityQueue<Observation>> queues = new EnumMap<>(Source.class);
+    private final Source[] sources = Source.values();
+    private int cursor;
+    private int pending;
+    private long lastTick = -1;
+    private long lastDrain = -1;
+    private long nextId;
+    private boolean closed;
+
+    public ObservationInbox(Session session, LogicalClock clock, Set<Origin> allowed, Diagnostics diagnostics) {
+        Objects.requireNonNull(session);
+        this.clock = Objects.requireNonNull(clock);
+        this.diagnostics = Objects.requireNonNull(diagnostics);
+        if (session.environment() == wasthatyou.mind.domain.Context.Environment.GAME && !allowed.isEmpty())
+            throw new IllegalArgumentException("No game sensors in phase one");
+        if (allowed.size() > MAX_ORIGINS) throw new IllegalArgumentException("Too many origins");
+        for (var origin : allowed) {
+            if (!origin.context().session().equals(session)) throw new IllegalArgumentException("Foreign origin");
+            sequences.put(origin, 0L);
+        }
+        for (Source source : sources) queues.put(source, new PriorityQueue<>(ORDER));
+    }
+
+    public Function<Observation, Code> input(Origin origin) {
+        if (!sequences.containsKey(origin)) {
+            diagnostics.record(now(), Stage.INPUT, Code.UNBOUND, 0, pending);
+            throw new IllegalArgumentException("Unbound sensor");
+        }
+        return report -> offer(origin, report);
+    }
+
+    private long now() {
+        if (closed) throw new IllegalStateException("Session closed");
+        long tick = clock.tick();
+        if (tick < 0 || tick < lastTick) throw new IllegalStateException("Invalid logical tick");
+        lastTick = tick;
+        return tick;
+    }
+
+    private Code offer(Origin bound, Observation report) {
+        long tick = now();
+        Code code;
+        if (!bound.equals(report.origin())) code = Code.WRONG_SCOPE;
+        else if (report.sequence() <= sequences.get(bound)) code = Code.DUPLICATE;
+        else if (report.validity().start() > tick) code = Code.FUTURE;
+        else if (!report.validity().contains(tick)) code = Code.STALE;
+        else if (pending == CAPACITY) code = Code.OVERFLOW;
+        else {
+            queues.get(bound.source()).add(report);
+            sequences.put(bound, report.sequence());
+            pending++;
+            code = Code.QUEUED;
+        }
+        diagnostics.record(tick, Stage.INPUT, code, report.sequence(), pending);
+        return code;
+    }
+
+    public int pending() { return pending; }
+
+    /** Select fairly before sorting the frozen batch. Expired entries also cost one inspection. */
+    public List<Evidence> drain() {
+        long tick = now();
+        if (lastDrain == tick) return List.of();
+        lastDrain = tick;
+        var batch = new ArrayList<Observation>(PER_TICK);
+        for (int round = 0; round < PER_SOURCE && pending > 0 && batch.size() < PER_TICK; round++) {
+            for (int i = 0; i < sources.length && batch.size() < PER_TICK; i++) {
+                var queue = queues.get(sources[cursor]);
+                cursor = (cursor + 1) % sources.length;
+                var report = queue.poll();
+                if (report != null) {
+                    pending--;
+                    batch.add(report);
+                }
+            }
+        }
+        batch.sort(ORDER);
+        var admitted = new ArrayList<Evidence>(batch.size());
+        for (var report : batch) {
+            if (!report.validity().contains(tick)) {
+                diagnostics.record(tick, Stage.ADMISSION, Code.STALE, report.sequence(), pending);
+                continue;
+            }
+            nextId = Math.incrementExact(nextId);
+            admitted.add(new Evidence(nextId, report, tick));
+            diagnostics.record(tick, Stage.ADMISSION, Code.ADMITTED, nextId, pending);
+        }
+        return List.copyOf(admitted);
+    }
+
+    @Override public void close() {
+        closed = true;
+        sequences.clear();
+        queues.clear();
+        pending = 0;
+    }
+}
