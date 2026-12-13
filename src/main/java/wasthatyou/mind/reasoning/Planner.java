@@ -22,6 +22,11 @@ public final class Planner {
             if (manifestRevision <= 0 || !capability.parameters.isInstance(parameters))
                 throw new IllegalArgumentException("Invalid step");
         }
+        /** Each future step declares its own claims. Only one motion claim is authorized today. */
+        public Set<Capability.Resource> resources() {
+            return capability.cost().slots() == 0 ? Set.of() : Set.of(capability.resource);
+        }
+
         public Capability.Effect expected() { return capability.effect; }
         public Set<Capability.Stop> cancelOn() { return capability.cancelOn(); }
     }
@@ -34,7 +39,11 @@ public final class Planner {
             if (premises.size() != 1 || steps.size() != 1 || steps.getFirst().capability() != intent.candidate()
                     || !(steps.getFirst().parameters() instanceof Arguments.Investigate args)
                     || !premises.getFirst().equals(args.sample()) || args.sample().id() != intent.trigger().cause()
-                    || !args.sample().context().equals(intent.context()) || steps.getFirst().window().end() > intent.deadline())
+                    || !args.sample().context().equals(intent.context()) || steps.getFirst().window().end() > intent.deadline()
+                    || intent.candidate() != Capability.INVESTIGATE_SAMPLE
+                    || steps.getFirst().window().start() < intent.trigger().validity().start()
+                    || steps.getFirst().window().duration() > args.maxTicks()
+                    || steps.getFirst().window().duration() < 2)
                 throw new IllegalArgumentException("Unsupported plan or mismatched premise");
         }
 

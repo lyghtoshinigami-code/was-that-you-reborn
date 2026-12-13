@@ -29,6 +29,7 @@ final class MotionFixture implements ToolPort {
     int validations;
     int cancellations;
     int reads;
+    int polls;
 
     @Override public Manifest describe() {
         return new Manifest(V1, Tool.PURSUER, 1, Set.of(INVESTIGATE_SAMPLE));
@@ -59,6 +60,7 @@ final class MotionFixture implements ToolPort {
     }
 
     @Override public List<Result> drain() {
+        polls++;
         duringDrain.run();
         var batch = List.copyOf(pending);
         pending.clear();

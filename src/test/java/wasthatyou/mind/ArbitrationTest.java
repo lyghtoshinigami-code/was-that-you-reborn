@@ -210,6 +210,23 @@ class ArbitrationTest {
         }
     }
 
+    @Test void onceReleasedTheSimulatorStopsPollingTheIdleAdapter() {
+        try (var mind = open()) {
+            var loop = mind.simulation();
+            var win = motion.arrival(++clock.now);
+            motion.pending.add(win);
+            assertTrue(loop.step(CONTEXT).terminal().orElseThrow().objectiveMet());
+            motion.pending.add(win);
+            for (int i = 0; i < 50; i++) {
+                clock.now++;
+                loop.step(CONTEXT);
+            }
+            assertEquals(2, motion.polls);
+            assertEquals(1L, loop.diagnostics().totals().get(Stage.DUPLICATE));
+            assertEquals(1, motion.submissions);
+        }
+    }
+
     @Test void closeCancelsOnceAndCannotReenter() {
         var mind = open();
         motion.duringCancel = () -> assertThrows(IllegalStateException.class, mind::close);

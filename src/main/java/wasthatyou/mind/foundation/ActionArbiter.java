@@ -41,7 +41,7 @@ final class ActionArbiter {
     private ActionRequest current;
     private Accepted accepted;
     private Stop stopping;
-    private boolean submitted;
+    private boolean pollPending;
 
     ActionArbiter(Context.Session session, ToolRegistry tools, SharedKnowledge memory,
                   Function<ActionRequest, Optional<Refusal>> validate, DecisionTrace trace) {
@@ -87,12 +87,13 @@ final class ActionArbiter {
         current = request;
         plan = proposal;
         state = State.RUNNING;
-        submitted = true;
+        pollPending = true;
         try {
             var receipt = tools.submit(request);
             if (!request.equals(receipt.request()) || receipt.at() != tick)
                 throw new IllegalArgumentException("Receipt mismatch");
             if (receipt instanceof Rejected rejection) {
+                pollPending = false;
                 trace.action(tick, Stage.REJECTED, request, rejection.reason(), null, null);
                 release();
             } else {
@@ -149,7 +150,10 @@ final class ActionArbiter {
 
     Optional<Resolution> reconcile(Context focus, long tick) {
         checkContinuation(focus, tick);
-        if (!submitted) return Optional.empty();
+        if (!pollPending) return Optional.empty();
+        // A matching terminal leaves one follow-up poll for duplicates, never an idle polling loop.
+        // A lost receipt or unconfirmed cancellation must keep polling until cleanup.
+        pollPending = current != null;
         if (state == State.CANCELLING && tick - stoppingAt >= 20) {
             state = State.ISOLATED;
             trace.action(tick, Stage.ISOLATED, current, null, stopping, null);
