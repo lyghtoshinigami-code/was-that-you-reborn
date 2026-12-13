@@ -71,6 +71,9 @@ public final class MindSavedData extends SavedData implements MemoryStorage {
             closed = true;
             latest = null;
             worker.close();
+            if (worker.status().state() == State.WRITE_FAILED)
+                System.getLogger("wty.mind").log(System.Logger.Level.WARNING,
+                    "THE MIND · gravação não confirmada. Verifique o arquivo antes de reativar.");
         }
     }
 }

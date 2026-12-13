@@ -1,5 +1,6 @@
 package wasthatyou.mind.knowledge;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import wasthatyou.mind.domain.Context;
 import wasthatyou.mind.knowledge.Knowledge.Address;
@@ -13,12 +14,16 @@ final class Consolidation {
     private final LinkedHashMap<ContextCell, Evidence> pending = new LinkedHashMap<>();
     private record ContextCell(Context context, Region region) {}
     private final RegionalMemory memory;
+    private final long generationStart;
+    // A correction may withdraw only its own episode's witnesses, never a restored occurrence.
+    private final HashSet<Address> witnesses = new HashSet<>();
     private long lastTick = -1;
 
     Consolidation(RegionalMemory memory, Context.Session scope) {
         if (scope.environment() == Context.Environment.GAME) throw new IllegalArgumentException("Not a sensor");
         memory.attach(scope.identity());
         this.memory = memory;
+        generationStart = memory.tick();
     }
 
     void advance(long now) {
@@ -36,7 +41,7 @@ final class Consolidation {
         long at = report.validity().start();
         if (report.origin().source() != Observation.Source.PURSUER_SOUND
                 || !sample.permits(context, Observation.Purpose.INVESTIGATE, lastTick)
-                || sample.confidence() != Evidence.Confidence.DIRECT || historical(at) < 1) return;
+                || sample.confidence() != Evidence.Confidence.DIRECT || historical(at) <= generationStart) return;
         var key = new ContextCell(context, new Region(context.dimension(), report.cell()));
         var previous = pending.remove(key);
         if (previous != null) {
@@ -44,7 +49,10 @@ final class Consolidation {
             long start = earlier.validity().start();
             if (at - start >= RegionalMemory.QUIET_TICKS && earlier.validity().contains(lastTick)
                     && (earlier.cause() == 0 || earlier.cause() != report.cause())) {
-                memory.confirm(key.region(), historical(start), historical(at));
+                if (memory.confirm(key.region(), historical(start), historical(at))) {
+                    witnesses.add(Address.of(earlier));
+                    witnesses.add(Address.of(report));
+                }
                 return;
             }
         }
@@ -59,11 +67,16 @@ final class Consolidation {
         var key = new ContextCell(address.context(), new Region(address.context().dimension(), address.cell()));
         var candidate = pending.get(key);
         if (candidate != null && candidate.report().validity().start() == address.observedAt()) pending.remove(key);
-        memory.invalidate(key.region(), historical(address.observedAt()), conflict);
+        if (witnesses.remove(address))
+            memory.invalidate(key.region(), historical(address.observedAt()), conflict);
     }
+
+    // Witness references live no longer than their working slots. Expiry is not a contradiction.
+    void retire(Address address) { witnesses.remove(address); }
 
     void close() {
         pending.clear();
+        witnesses.clear();
         memory.detach();
     }
 }

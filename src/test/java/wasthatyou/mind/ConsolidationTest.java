@@ -119,6 +119,32 @@ class ConsolidationTest {
         }
     }
 
+    @Test void anotherEpisodeAtTheSameCellAndTickCannotInvalidateTheActualWitness() {
+        var other = new Observation.Origin(new Context(SCOPE, CONTEXT.dimension(), 4, Context.Mode.ORDINARY),
+            Observation.Source.PURSUER_SOUND);
+        try (var session = new MindSession(SCOPE, clock, Set.of(SOUND, other), false)) {
+            session.attachHistory(history);
+            var alternate = new Observation(Version.V1, other, 1, new Window(1, 401), REGION);
+            session.publisher(other).publish(alternate);
+            sample(session, 1);
+            sample(session, 41);
+            clock.now++;
+            session.drain(new Knowledge.Changes(2, Set.of(Knowledge.Address.of(alternate)), List.of()));
+            assertEquals(1, history.active());
+            assertEquals(0, history.totals().withdrawn());
+        }
+    }
+
+    @Test void crowdedWorkingMemoryCannotPromoteRejectedFacts() {
+        try (var session = new MindSession(SCOPE, clock, Set.of(SOUND), false, new Knowledge.Limits(1, 0))) {
+            session.attachHistory(history);
+            sample(session, 1);
+            sample(session, 41);
+            assertEquals(1, session.knowledgeMetrics().saturation());
+            assertEquals(0, history.occupied());
+        }
+    }
+
     @Test void writersAndScopesCannotBeMixed() {
         try (var session = open(); var other = new MindSession(SCOPE, clock, Set.of(), false)) {
             assertThrows(IllegalStateException.class, () -> other.attachHistory(history));

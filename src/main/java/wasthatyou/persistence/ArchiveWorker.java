@@ -23,6 +23,7 @@ final class ArchiveWorker implements AutoCloseable {
     private final AtomicBoolean scheduled = new AtomicBoolean();
     private volatile Status report = new Status(State.LOADING, null, null, false, 0, 0, 0, 0, 0);
     private boolean closed;
+    private volatile boolean abandoned;
 
     ArchiveWorker(Path root) { this(new WorldStore(root)); }
 
@@ -31,7 +32,10 @@ final class ArchiveWorker implements AutoCloseable {
         executor.execute(this::load);
     }
 
-    Status status() { return report; }
+    Status status() {
+        var current = report;
+        return abandoned ? withState(current, State.WRITE_FAILED) : current;
+    }
 
     private void load() {
         long start = System.nanoTime();
@@ -47,9 +51,10 @@ final class ArchiveWorker implements AutoCloseable {
         }
     }
 
-    private void phase(State state) {
-        var old = report;
-        report = new Status(state, old.opening(), old.committed(), old.restored(), old.bytes(),
+    private void phase(State state) { report = withState(report, state); }
+
+    private static Status withState(Status old, State state) {
+        return new Status(state, old.opening(), old.committed(), old.restored(), old.bytes(),
             old.saves(), old.readNanos(), old.lastWriteNanos(), old.peakWriteNanos());
     }
 
@@ -75,7 +80,7 @@ final class ArchiveWorker implements AutoCloseable {
         do {
             try {
                 Snapshot image;
-                while (report.writable() && (image = pending.getAndSet(null)) != null) {
+                while (!abandoned && report.writable() && (image = pending.getAndSet(null)) != null) {
                     if (image.equals(report.committed())) continue;
                     phase(State.SAVING);
                     write(image);
@@ -87,7 +92,7 @@ final class ArchiveWorker implements AutoCloseable {
                 scheduled.set(false);
             }
             // A checkpoint may have arrived just as the previous pass observed an empty slot.
-        } while (report.writable() && pending.get() != null && scheduled.compareAndSet(false, true));
+        } while (!abandoned && report.writable() && pending.get() != null && scheduled.compareAndSet(false, true));
     }
 
     private void write(Snapshot image) throws IOException {
@@ -105,12 +110,12 @@ final class ArchiveWorker implements AutoCloseable {
         executor.shutdown();
         try {
             if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
+                abandoned = true;
                 executor.shutdownNow();
-                phase(State.WRITE_FAILED);
             } else if (report.writable() || report.state() == State.ABSENT) phase(State.CLOSED);
         } catch (InterruptedException interrupted) {
+            abandoned = true;
             executor.shutdownNow();
-            phase(State.WRITE_FAILED);
             Thread.currentThread().interrupt();
         }
     }

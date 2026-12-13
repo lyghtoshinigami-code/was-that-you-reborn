@@ -142,6 +142,7 @@ public final class SharedKnowledge {
             inspected++;
             var slot = pair.getValue();
             if (tick < slot.end()) continue;
+            if (consolidation != null) consolidation.retire(pair.getKey());
             if (slot.assertion() != null) expired = add(expired, 1);
             if (limits.staleMarkers() > 0) {
                 var key = pair.getKey();

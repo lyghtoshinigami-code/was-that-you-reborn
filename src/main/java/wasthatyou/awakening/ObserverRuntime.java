@@ -14,16 +14,17 @@ import wasthatyou.mind.foundation.SoundObserver.Sample;
 import wasthatyou.mind.foundation.SoundObserver.Summary;
 import wasthatyou.mind.knowledge.RegionalMemory;
 import wasthatyou.mind.tools.Capability;
-import wasthatyou.persistence.MemoryStorage;
 import wasthatyou.mind.tools.Identifier;
+import wasthatyou.persistence.MemoryStorage;
 
 /** One save owns a historical projection and successive transient observation windows. */
 public final class ObserverRuntime implements AutoCloseable {
     public enum State { OFF, STARTING, ACTIVE, SUSPENDED, CLOSED }
     public enum Fault { NONE, SETUP, ADAPTER, CORE, BUDGET, STORAGE }
 
-    private final Thread owner = Thread.currentThread();
     public record Peak(long nanos, long tick, int samples, int pending, boolean reviewed) {}
+
+    private final Thread owner = Thread.currentThread();
     private UUID opening;
     private final MemoryStorage storage;
     private RegionalMemory archive;

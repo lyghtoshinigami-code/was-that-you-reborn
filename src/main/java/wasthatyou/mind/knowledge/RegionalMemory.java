@@ -80,7 +80,10 @@ public final class RegionalMemory implements ConsolidatedKnowledge {
                 if (fact.state() == State.CORROBORATED) active++;
                 previous = fact;
             }
-            if (records.size() - active > totals.invalidated() || active > totals.promoted() - totals.invalidated())
+            long removed = totals.expired() + totals.evicted();
+            long stillSupported = totals.promoted() - totals.invalidated();
+            if (records.size() - active > totals.invalidated() || active > stillSupported
+                    || stillSupported - active > removed || records.size() + removed > totals.promoted())
                 throw new IllegalArgumentException("Invalid historical counts");
         }
     }
@@ -151,10 +154,10 @@ public final class RegionalMemory implements ConsolidatedKnowledge {
         if (fact.state() == State.CORROBORATED) active++;
     }
 
-    void confirm(Region key, long first, long last) {
+    boolean confirm(Region key, long first, long last) {
         var candidate = new Fact(key, first, last, State.CORROBORATED);
         var old = facts.get(key);
-        if (old != null && first <= old.last()) return;
+        if (old != null && first <= old.last()) return false;
         if (old != null) remove(old);
         else if (facts.size() == CAPACITY) {
             remove(chronological.first());
@@ -163,6 +166,7 @@ public final class RegionalMemory implements ConsolidatedKnowledge {
         if (old != null && old.state() == State.CORROBORATED) reinforced++;
         else promoted++;
         put(candidate);
+        return true;
     }
 
     void invalidate(Region key, long capture, boolean conflict) {

@@ -122,6 +122,7 @@ final class WorldStore {
                 verify(backup, baseline);
             }
             checkpoint.at(Point.BACKED_UP);
+            if (Thread.currentThread().isInterrupted()) throw new IOException("Interrupted commit");
             if (!Arrays.equals(prior, read(current))) throw new IOException("Primary changed");
             Files.move(stage, current, ATOMIC_MOVE, REPLACE_EXISTING);
             checkpoint.at(Point.PUBLISHED);
