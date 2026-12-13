@@ -13,6 +13,7 @@ import wasthatyou.mind.domain.Context;
 import wasthatyou.mind.domain.Version;
 import wasthatyou.mind.domain.Window;
 import wasthatyou.mind.knowledge.KnowledgeMetrics;
+import wasthatyou.mind.knowledge.RegionalMemory;
 import wasthatyou.mind.perception.Observation;
 import wasthatyou.mind.perception.Observation.Origin;
 import wasthatyou.mind.perception.ObservationInbox;
@@ -66,6 +67,15 @@ public final class SoundObserver implements AutoCloseable {
             return capability.key;
         }).toList();
     }
+
+    public SoundObserver(Context.Session scope, Set<String> dimensions, RegionalMemory archive) {
+        this(scope, dimensions);
+        mind.attachHistory(archive);
+    }
+
+    public long ticks() { return tick; }
+    public boolean reviewedThisTick() { return lastReview == tick; }
+    public int pending() { return mind.pending(); }
 
     public void tick(List<Sample> sounds) {
         if (closed) throw new IllegalStateException("Observer closed");

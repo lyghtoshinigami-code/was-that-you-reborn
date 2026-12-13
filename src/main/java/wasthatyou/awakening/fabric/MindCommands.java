@@ -24,7 +24,8 @@ final class MindCommands {
                     return 0;
                 }
                 for (var line : action.apply(runtime)) reply.accept(source, line);
-                return action == AdminView.ON && !runtime.active() ? 0 : 1;
+                return action == AdminView.ON && !runtime.active()
+                    && runtime.state() != ObserverRuntime.State.STARTING ? 0 : 1;
             }));
         }
         dispatcher.register(root);

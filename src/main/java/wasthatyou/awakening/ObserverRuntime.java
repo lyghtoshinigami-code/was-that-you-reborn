@@ -12,17 +12,24 @@ import wasthatyou.mind.foundation.SoundObserver;
 import wasthatyou.mind.foundation.SoundObserver.Review;
 import wasthatyou.mind.foundation.SoundObserver.Sample;
 import wasthatyou.mind.foundation.SoundObserver.Summary;
+import wasthatyou.mind.knowledge.RegionalMemory;
 import wasthatyou.mind.tools.Capability;
+import wasthatyou.persistence.MemoryStorage;
 import wasthatyou.mind.tools.Identifier;
 
-/** One server-owned, non-persistent observation window. All work is local to the server thread. */
+/** One save owns a historical projection and successive transient observation windows. */
 public final class ObserverRuntime implements AutoCloseable {
-    public enum State { OFF, ACTIVE, SUSPENDED, CLOSED }
-    public enum Fault { NONE, SETUP, ADAPTER, CORE, BUDGET }
+    public enum State { OFF, STARTING, ACTIVE, SUSPENDED, CLOSED }
+    public enum Fault { NONE, SETUP, ADAPTER, CORE, BUDGET, STORAGE }
 
     private final Thread owner = Thread.currentThread();
-    private final Context.Identity identity;
-    private final UUID opening;
+    public record Peak(long nanos, long tick, int samples, int pending, boolean reviewed) {}
+    private UUID opening;
+    private final MemoryStorage storage;
+    private RegionalMemory archive;
+    private int restored;
+    private long previouslyPromoted;
+    private Peak peak = new Peak(0, 0, 0, 0, false);
     private final Set<String> dimensions;
     private final LongSupplier timer;
     private final List<Sample> input = new ArrayList<>(SoundObserver.CAPTURE_LIMIT);
@@ -41,10 +48,33 @@ public final class ObserverRuntime implements AutoCloseable {
 
     // Package-only deterministic time source for tests. No injected provider is loaded by Fabric.
     ObserverRuntime(Context.Identity identity, UUID opening, Set<String> dimensions, LongSupplier timer) {
-        this.identity = Objects.requireNonNull(identity);
+        this.storage = null;
+        this.archive = new RegionalMemory(identity);
         this.opening = Objects.requireNonNull(opening);
         this.dimensions = Set.copyOf(dimensions);
         this.timer = Objects.requireNonNull(timer);
+    }
+
+    public ObserverRuntime(Set<String> dimensions, MemoryStorage storage) {
+        this.storage = Objects.requireNonNull(storage);
+        this.dimensions = Set.copyOf(dimensions);
+        timer = System::nanoTime;
+    }
+
+    public Peak peak() { return peak; }
+    MemoryStorage.Status storageStatus() { return storage == null ? null : storage.status(); }
+
+    record Counts(int restored, int active, int occupied, long ticks, long newPromotions, RegionalMemory.Totals totals) {}
+
+    Counts counts() {
+        if (archive != null) return new Counts(restored, archive.active(), archive.occupied(), archive.tick(),
+            archive.totals().promoted() - previouslyPromoted, archive.totals());
+        var status = storageStatus();
+        var image = status == null ? null : status.committed();
+        if (image == null) return null;
+        int supported = (int) image.records().stream().filter(f -> f.state() == RegionalMemory.State.CORROBORATED).count();
+        return new Counts(status.restored() ? image.records().size() : 0, supported, image.records().size(),
+            image.tick(), 0, image.totals());
     }
 
     public State state() { return state; }
@@ -66,11 +96,31 @@ public final class ObserverRuntime implements AutoCloseable {
 
     public void enable() {
         if (Thread.currentThread() != owner || active() || state == State.CLOSED) return;
-        reset();
+        if (state != State.STARTING) reset();
         try {
+            if (storage != null) {
+                var status = storage.status();
+                if (!status.writable()) {
+                    switch (status.state()) {
+                        case ABSENT -> {
+                            state = State.STARTING;
+                            storage.create();
+                        }
+                        case LOADING, CREATING -> state = State.STARTING;
+                        default -> suspend(Fault.STORAGE);
+                    }
+                    return;
+                }
+                if (archive == null) {
+                    archive = new RegionalMemory(status.committed());
+                    opening = status.opening();
+                    restored = status.restored() ? archive.occupied() : 0;
+                    previouslyPromoted = archive.totals().promoted();
+                }
+            }
             generation = Math.incrementExact(generation);
-            var scope = new Context.Session(identity, opening, generation, Context.Environment.OBSERVER);
-            observer = new SoundObserver(scope, dimensions);
+            var scope = new Context.Session(archive.identity(), opening, generation, Context.Environment.OBSERVER);
+            observer = new SoundObserver(scope, dimensions, archive);
             state = State.ACTIVE;
         } catch (RuntimeException invalidSetup) {
             suspend(Fault.SETUP);
@@ -80,6 +130,7 @@ public final class ObserverRuntime implements AutoCloseable {
     public void disable() {
         if (Thread.currentThread() != owner || state == State.CLOSED || state == State.OFF) return;
         release();
+        if (storage != null) storage.flush();
         reset();
         state = State.OFF;
     }
@@ -114,9 +165,19 @@ public final class ObserverRuntime implements AutoCloseable {
     }
 
     public void endTick(long started) {
-        if (Thread.currentThread() != owner || !active()) return;
-        Fault phase = Fault.ADAPTER;
+        if (Thread.currentThread() != owner) return;
+        if (state == State.STARTING) {
+            enable();
+            return;
+        }
+        if (!active()) return;
+        Fault phase = Fault.STORAGE;
         try {
+            if (storage != null && !storage.status().writable()) {
+                suspend(Fault.STORAGE);
+                return;
+            }
+            phase = Fault.ADAPTER;
             long before = timer.getAsLong();
             long overhead = before - started;
             if (overhead < 0) throw new IllegalStateException("Invalid tick start");
@@ -125,7 +186,14 @@ public final class ObserverRuntime implements AutoCloseable {
             phase = Fault.ADAPTER;
             long core = elapsed(before);
             long cleanup = timer.getAsLong();
+            if (core > peak.nanos()) peak = new Peak(core, observer.ticks(), input.size(),
+                observer.pending(), observer.reviewedThisTick());
             input.clear();
+            if (storage != null) {
+                phase = Fault.STORAGE;
+                storage.dirty(archive);
+                phase = Fault.ADAPTER;
+            }
             if (++windowTick == TickBudget.WINDOW) {
                 windowTick = 0;
                 int occupied = observer.summary().knowledge().occupied();
@@ -171,6 +239,7 @@ public final class ObserverRuntime implements AutoCloseable {
 
     private void reset() {
         budget = new TickBudget();
+        peak = new Peak(0, 0, 0, 0, false);
         windowTick = capturePeak = occupiedAtBoundary = lastGrowth = 0;
         dropped = 0;
         fault = Fault.NONE;
@@ -183,5 +252,7 @@ public final class ObserverRuntime implements AutoCloseable {
         release();
         reset();
         state = State.CLOSED;
+        if (storage != null) storage.close();
+        archive = null;
     }
 }

@@ -4,13 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 import wasthatyou.mind.foundation.SoundObserver;
+import wasthatyou.mind.knowledge.RegionalMemory;
 import wasthatyou.mind.perception.ObservationInbox;
 import wasthatyou.mind.tools.Capability;
 
 /** A closed command vocabulary. No free-form query or disclosure of a world, subject or location. */
 public enum AdminView {
     ON("on"), OFF("off"), STATUS("status"), KNOWLEDGE("knowledge"), TOOLS("tools"),
-    REASONING("reasoning"), HISTORY("history"), PERFORMANCE("performance");
+    REASONING("reasoning"), HISTORY("history"), PERFORMANCE("performance"),
+    MEMORY("memory"), PERSISTENCE("persistence"), EVOLUTION("evolution");
 
     public final String literal;
     AdminView(String literal) { this.literal = literal; }
@@ -31,6 +33,39 @@ public enum AdminView {
                 "Planejadas e indisponíveis (" + (catalog.size() - 1) + ") · " + planned);
         }
         var summary = runtime.summary();
+        if (this == PERSISTENCE) {
+            var store = runtime.storageStatus();
+            if (store == null) return List.of(status, "Apenas RAM · sem armazenamento conectado");
+            return List.of(status, "Armazenamento " + store.state() + " · formato 1.0 · política " + RegionalMemory.POLICY
+                + " · bytes verificados " + store.bytes() + "/1048576",
+                "Revisão confirmada " + (store.committed() == null ? "nenhuma" : store.committed().tick())
+                + " · gravações verificadas " + store.saves() + " · origem "
+                + (store.restored() ? "restaurada" : store.committed() != null ? "nova" : "indisponível"),
+                "Leitura em ns " + store.readNanos() + " · última gravação " + store.lastWriteNanos()
+                + " · pico de gravação " + store.peakWriteNanos());
+        }
+        if (this == MEMORY || this == EVOLUTION) {
+            var counts = runtime.counts();
+            String working = "Operacional · fatos adquiridos nesta geração "
+                + (summary == null ? 0 : summary.knowledge().accepted())
+                + " · vigentes " + (summary == null ? 0 : summary.knowledge().live());
+            String historical = counts == null ? "Sem histórico disponível"
+                : "Histórico regional · restaurados na abertura " + counts.restored()
+                + " · promoções nesta abertura " + counts.newPromotions() + " · com suporte " + counts.active()
+                + " · ocupação " + counts.occupied() + "/" + RegionalMemory.CAPACITY
+                + " · tick lógico " + counts.ticks();
+            if (this == MEMORY) return List.of(status, working, historical,
+                "Episódica e semântica · contratos reservados, sem armazenamento");
+            if (counts == null) return List.of(status, working, historical);
+            var totals = counts.totals();
+            return List.of(status, working, historical,
+                "Acumulado · promoções " + totals.promoted() + " · reconfirmações " + totals.reinforced()
+                + " · invalidações " + totals.invalidated() + " · por conflito " + totals.disputed()
+                + " · por retirada " + totals.withdrawn(),
+                "Registros removidos · validade " + totals.expired() + " · capacidade " + totals.evicted());
+        }
+        if (runtime.state() == ObserverRuntime.State.STARTING)
+            return List.of(status, "Aguardando a verificação do armazenamento.");
         if (summary == null) return List.of(status, "Sem amostras de uma sessão de observação.");
         var metrics = summary.knowledge();
         return switch (this) {
@@ -43,7 +78,7 @@ public enum AdminView {
                 + " · ativos " + metrics.live() + " · expirados " + metrics.expired(),
                 "Duplicatas " + metrics.duplicates() + " · disputas " + metrics.disputed()
                 + " · invalidações " + metrics.invalidated() + " · derivações " + metrics.derived()
-                + " · retenção apenas em RAM");
+                + " · fatos operacionais em RAM");
             case REASONING, HISTORY -> {
                 var history = runtime.history();
                 var lines = new ArrayList<String>();
@@ -65,11 +100,14 @@ public enum AdminView {
             }
             case PERFORMANCE -> {
                 var perf = runtime.performance();
+                var peak = runtime.peak();
                 yield List.of(status,
                     "Janela " + perf.samples() + "/" + TickBudget.WINDOW + " ticks · janelas completas " + perf.windows()
                     + " · violações consecutivas " + perf.consecutiveBreaches() + "/" + TickBudget.MAX_BREACHES
                     + " · limites p95/p99 por componente 500/1000 µs",
                     timing("Núcleo", perf.core()), timing("Adaptador", perf.adapter()),
+                    "Pico do núcleo · tick " + peak.tick() + " · entradas " + peak.samples()
+                    + " · fila após admissão " + peak.pending() + " · avaliação " + (peak.reviewed() ? "sim" : "não"),
                     "Captura " + runtime.buffered() + "/" + SoundObserver.CAPTURE_LIMIT + " · pico " + runtime.capturePeak()
                     + " · descartes " + runtime.dropped() + " · fila " + summary.pending() + "/" + ObservationInbox.CAPACITY
                     + " · pico " + summary.peakQueue() + " · rejeições da fila " + metrics.evidence().rejected(),
@@ -77,7 +115,7 @@ public enum AdminView {
                     + " · pico " + metrics.peak() + " · variação na última janela completa " + runtime.lastGrowth()
                     + " · saturação " + metrics.saturation() + " · marcadores " + metrics.staleMarkers());
             }
-            case TOOLS -> throw new AssertionError();
+            case TOOLS, MEMORY, PERSISTENCE, EVOLUTION -> throw new AssertionError();
         };
     }
 

@@ -60,7 +60,9 @@ class MindCommandsTest {
         var guest = new Source(1, new ArrayList<>());
         MindInitializer.install(host, opening(1));
         var root = dispatcher.getRoot().getChild("wtymind");
-        assertEquals(8, root.getChildren().size());
+        var names = root.getChildren().stream().map(node -> node.getName()).collect(java.util.stream.Collectors.toSet());
+        assertEquals(Set.of("on", "off", "status", "tools", "knowledge", "reasoning", "history", "performance",
+            "memory", "persistence", "evolution"), names);
         for (var node : root.getChildren()) {
             assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("wtymind " + node.getName(), guest));
             assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("wtymind " + node.getName() + " player", admin));
@@ -90,6 +92,19 @@ class MindCommandsTest {
         assertEquals(before, host.runtime.summary());
         assertTrue(execute("off").contains("OFF"));
         assertTrue(execute("history").contains("Sem amostras"));
+    }
+
+    @Test void newDiagnosticsDescribeTheActualStorageAndKeepCountsSeparate() throws CommandSyntaxException {
+        MindInitializer.install(host, opening(1));
+        assertTrue(execute("persistence").contains("Apenas RAM"));
+        execute("on");
+        host.runtime.acceptedSound("test:sentinel", 0, 0, 0, System.nanoTime());
+        host.runtime.endTick(System.nanoTime());
+        assertTrue(execute("memory").contains("nesta geração 1"));
+        assertTrue(execute("evolution").contains("promoções nesta abertura 0"));
+        assertTrue(execute("performance").contains("Pico do núcleo · tick 1"));
+        execute("off");
+        assertTrue(execute("memory").contains("nesta geração 0"));
     }
 
     @Test void noHostAndClosedHostFailWithoutImplicitCreation() throws CommandSyntaxException {
