@@ -46,11 +46,11 @@ public final class ToolRegistry implements ToolKnowledge {
         for (var capability : Capability.values()) add(capability, 1);
     }
 
-    private long now() {
-        long tick = clock.tick();
+    void checkIdle() {
         if (inAdapter) throw new IllegalStateException("Reentrant adapter");
-        return tick;
     }
+
+    private long now() { return clock.tick(); }
 
     private void add(Capability capability, int revision) {
         var entry = new Entry(capability, revision, known.size());
@@ -186,13 +186,20 @@ public final class ToolRegistry implements ToolKnowledge {
         return switch (refusal.get()) {
             case NOT_INTEGRATED -> Code.UNAVAILABLE;
             case INVALID_SCOPE -> Code.WRONG_SCOPE;
-            case UNSUPPORTED, WRONG_REVISION, STALE, BUSY, CLOSING, DENIED, BUDGET, NO_ROUTE, ADAPTER_FAILURE ->
-                Code.valueOf(refusal.get().name());
+            case UNSUPPORTED -> Code.UNSUPPORTED;
+            case WRONG_REVISION -> Code.WRONG_REVISION;
+            case STALE -> Code.STALE;
+            case BUSY -> Code.BUSY;
+            case CLOSING -> Code.CLOSING;
+            case DENIED -> Code.DENIED;
+            case BUDGET -> Code.BUDGET;
+            case NO_ROUTE -> Code.NO_ROUTE;
+            case ADAPTER_FAILURE -> Code.ADAPTER_FAILURE;
         };
     }
 
     void clear() {
-        if (inAdapter) throw new IllegalStateException("Cannot close during adapter callback");
+        checkIdle();
         bindings.clear();
         known.clear();
     }

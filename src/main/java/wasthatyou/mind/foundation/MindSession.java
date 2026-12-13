@@ -3,10 +3,17 @@ package wasthatyou.mind.foundation;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.Optional;
 import java.util.function.Function;
 import wasthatyou.mind.diagnostics.Diagnostics;
 import wasthatyou.mind.domain.Context;
 import wasthatyou.mind.domain.LogicalClock;
+import wasthatyou.mind.knowledge.Knowledge;
+import wasthatyou.mind.knowledge.KnowledgeMetrics;
+import wasthatyou.mind.knowledge.Memory;
+import wasthatyou.mind.knowledge.SharedKnowledge;
+import wasthatyou.mind.tools.ActionRequest;
+import wasthatyou.mind.tools.Capability.Refusal;
 import wasthatyou.mind.perception.Evidence;
 import wasthatyou.mind.perception.Observation;
 import wasthatyou.mind.perception.ObservationInbox;
@@ -19,14 +26,21 @@ public final class MindSession implements AutoCloseable {
     private final Diagnostics diagnostics;
     private final ObservationInbox inbox;
     private final ToolRegistry tools;
+    private final SharedKnowledge memory;
     private long lastTick = -1;
     private boolean closed;
 
     public MindSession(Context.Session scope, LogicalClock clock, Set<Observation.Origin> sources, boolean trace) {
+        this(scope, clock, sources, trace, Knowledge.Limits.DEFAULT);
+    }
+
+    public MindSession(Context.Session scope, LogicalClock clock, Set<Observation.Origin> sources, boolean trace,
+                       Knowledge.Limits limits) {
         this.scope = Objects.requireNonNull(scope);
         this.clock = Objects.requireNonNull(clock);
         diagnostics = new Diagnostics(trace);
         inbox = new ObservationInbox(scope, this::now, sources, diagnostics);
+        memory = new SharedKnowledge(this::now, inbox, limits);
         tools = new ToolRegistry(scope, this::now, diagnostics, inbox::pending);
     }
 
@@ -36,6 +50,7 @@ public final class MindSession implements AutoCloseable {
 
     private long now() {
         checkOwner();
+        tools.checkIdle();
         if (closed) throw new IllegalStateException("Session closed");
         long tick = clock.tick();
         if (tick < 0 || tick < lastTick) throw new IllegalStateException("Invalid logical clock");
@@ -50,7 +65,41 @@ public final class MindSession implements AutoCloseable {
         return inbox.input(source);
     }
     public int pending() { checkOwner(); return inbox.pending(); }
-    public List<Evidence> drain() { return inbox.drain(); }
+    public Memory.Publisher publisher(Observation.Origin source) {
+        return input(source)::apply;
+    }
+
+    public Memory.Operational reader(Context context, Observation.Purpose purpose) {
+        return memory.reader(context, purpose);
+    }
+
+    public List<Evidence> drain() {
+        checkOwner();
+        return drain(Knowledge.Changes.empty(memory.revision()));
+    }
+
+    public List<Evidence> drain(Knowledge.Changes changes) {
+        checkOwner();
+        return memory.advance(changes);
+    }
+
+    public KnowledgeMetrics knowledgeMetrics() { return memory.metrics(); }
+
+    /** Read-only preflight against the actual revision and an unwithdrawn sound sample. */
+    public Optional<Refusal> validate(ActionRequest request) {
+        now();
+        if (!scope.equals(request.context().session())) return Optional.of(Refusal.INVALID_SCOPE);
+        if (request.intent().knowledgeRevision() != memory.revision()) return Optional.of(Refusal.STALE);
+        if (request.evidence().isPresent()) {
+            var sample = request.evidence().get();
+            var view = reader(request.context(), sample.report().origin().source().purpose).snapshot();
+            var entry = view.lookup(Knowledge.Address.of(sample.report())).entry();
+            if (entry.isEmpty() || request.window().end() > entry.get().validity().end()
+                    || !entry.get().evidence().equals(Optional.of(sample))) return Optional.of(Refusal.STALE);
+        }
+        return tools.validate(request, memory.revision());
+    }
+
     public Diagnostics.Snapshot diagnostics() { checkOwner(); return diagnostics.snapshot(); }
 
     @Override public void close() {
@@ -58,6 +107,7 @@ public final class MindSession implements AutoCloseable {
         tools.clear();
         closed = true;
         inbox.close();
+        memory.clear();
         diagnostics.clear();
     }
 }

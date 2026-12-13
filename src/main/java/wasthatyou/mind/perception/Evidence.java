@@ -36,7 +36,8 @@ public final class Evidence {
     }
 
     public boolean permits(Context context, Observation.Purpose purpose, long at) {
-        return context().equals(context) && report.origin().source().purpose == purpose
+        return report.finding() == Observation.Finding.DETECTED
+            && context().equals(context) && report.origin().source().purpose == purpose
             && acquiredAt <= at && report.validity().contains(at);
     }
 }

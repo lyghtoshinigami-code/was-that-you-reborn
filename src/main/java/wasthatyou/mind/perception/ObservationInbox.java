@@ -35,6 +35,18 @@ public final class ObservationInbox implements AutoCloseable {
         .thenComparing(o -> o.origin().context().dimension())
         .thenComparingLong(o -> o.origin().context().episode());
 
+    public record Totals(long admitted, long rejected, Map<Code, Long> reasons, Map<Source, Long> bySource) {
+        public Totals {
+            reasons = Map.copyOf(reasons);
+            bySource = Map.copyOf(bySource);
+        }
+    }
+
+    private final EnumMap<Code, Long> reasons = new EnumMap<>(Code.class);
+    private final EnumMap<Source, Long> bySource = new EnumMap<>(Source.class);
+    private long admittedCount;
+    private long rejectedCount;
+    private final Session session;
     private final LogicalClock clock;
     private final Diagnostics diagnostics;
     private final Map<Origin, Long> sequences = new HashMap<>();
@@ -48,11 +60,11 @@ public final class ObservationInbox implements AutoCloseable {
     private boolean closed;
 
     public ObservationInbox(Session session, LogicalClock clock, Set<Origin> allowed, Diagnostics diagnostics) {
-        Objects.requireNonNull(session);
+        this.session = Objects.requireNonNull(session);
         this.clock = Objects.requireNonNull(clock);
         this.diagnostics = Objects.requireNonNull(diagnostics);
         if (session.environment() == wasthatyou.mind.domain.Context.Environment.GAME && !allowed.isEmpty())
-            throw new IllegalArgumentException("No game sensors in phase one");
+            throw new IllegalArgumentException("Game sensors disabled");
         if (allowed.size() > MAX_ORIGINS) throw new IllegalArgumentException("Too many origins");
         for (var origin : allowed) {
             if (!origin.context().session().equals(session)) throw new IllegalArgumentException("Foreign origin");
@@ -97,15 +109,30 @@ public final class ObservationInbox implements AutoCloseable {
     }
 
     private void record(long tick, Origin origin, Stage stage, Code code, long correlation) {
+        if (code == Code.ADMITTED) {
+            admittedCount = increment(admittedCount);
+            bySource.put(origin.source(), increment(bySource.getOrDefault(origin.source(), 0L)));
+        } else if (code != Code.QUEUED) {
+            rejectedCount = increment(rejectedCount);
+            reasons.put(code, increment(reasons.getOrDefault(code, 0L)));
+        }
         diagnostics.record(tick, origin.context().mode(), stage, origin.source().ordinal(), code, correlation, pending);
     }
 
+    private static long increment(long count) { return count == Long.MAX_VALUE ? count : count + 1; }
+    public Totals totals() { return new Totals(admittedCount, rejectedCount, reasons, bySource); }
+
     public int pending() { return pending; }
 
+    public record Batch(long tick, List<Evidence> evidence) {}
+
+    public Session session() { return session; }
+    public List<Evidence> drain() { return takeBatch().evidence(); }
+
     /** Select fairly before sorting the frozen batch. Expired entries also cost one inspection. */
-    public List<Evidence> drain() {
+    public Batch takeBatch() {
         long tick = now();
-        if (lastDrain == tick) return List.of();
+        if (lastDrain == tick) return new Batch(tick, List.of());
         lastDrain = tick;
         var batch = new ArrayList<Observation>(PER_TICK);
         for (int round = 0; round < PER_SOURCE && pending > 0 && batch.size() < PER_TICK; round++) {
@@ -130,11 +157,14 @@ public final class ObservationInbox implements AutoCloseable {
             admitted.add(new Evidence(nextId, report, tick));
             record(tick, report.origin(), Stage.ADMISSION, Code.ADMITTED, nextId);
         }
-        return List.copyOf(admitted);
+        return new Batch(tick, List.copyOf(admitted));
     }
 
     @Override public void close() {
         closed = true;
+        reasons.clear();
+        bySource.clear();
+        admittedCount = rejectedCount = 0;
         sequences.clear();
         queues.clear();
         pending = 0;

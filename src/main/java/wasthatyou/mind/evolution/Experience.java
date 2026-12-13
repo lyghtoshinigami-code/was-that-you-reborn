@@ -8,6 +8,7 @@ import wasthatyou.mind.domain.Version;
 import wasthatyou.mind.domain.Window;
 import wasthatyou.mind.perception.Evidence;
 import wasthatyou.mind.perception.Observation.Claim;
+import wasthatyou.mind.perception.Observation.Finding;
 import wasthatyou.mind.tools.Capability;
 import wasthatyou.mind.tools.Execution;
 
@@ -80,15 +81,19 @@ public final class Experience {
                 if (!prediction.context().equals(evidence.context()) || observed < episode.result().acceptance().at()
                         || !prediction.region().equals(evidence.report().cell()) || evidence.acquiredAt() > reviewedAt
                         || !prediction.testWindow().contains(observed)
-                        || prediction.basis().stream().anyMatch(parent -> parent.id() == evidence.id()))
+                        || prediction.basis().stream().anyMatch(parent -> parent.id() == evidence.id()
+                            || (parent.report().cause() != 0 && parent.report().cause() == evidence.report().cause()
+                                && parent.report().origin().source().claim == evidence.report().origin().source().claim)))
                     throw new IllegalArgumentException("Invalid follow-up");
             }
             if (verdict == Verdict.CONFIRMED && (coverage == Coverage.NONE
                     || prediction.minimum() == Coverage.COMPLETE && coverage != Coverage.COMPLETE
-                    || followUp.stream().noneMatch(e -> e.report().origin().source().claim == prediction.predicted())))
+                    || followUp.stream().noneMatch(e -> e.report().finding() == Finding.DETECTED
+                        && e.report().origin().source().claim == prediction.predicted())))
                 throw new IllegalArgumentException("Missing independent observation");
             if (verdict == Verdict.REFUTED && (coverage != Coverage.COMPLETE
-                    || followUp.stream().anyMatch(e -> e.report().origin().source().claim == prediction.predicted())))
+                    || followUp.stream().anyMatch(e -> e.report().finding() == Finding.DETECTED
+                        && e.report().origin().source().claim == prediction.predicted())))
                 throw new IllegalArgumentException("Incomplete coverage");
         }
     }

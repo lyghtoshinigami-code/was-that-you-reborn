@@ -8,7 +8,14 @@ import wasthatyou.mind.domain.Version;
 import wasthatyou.mind.domain.Window;
 
 /** Raw report. Only the composition root can bind an origin to an inbox. */
-public record Observation(Version version, Origin origin, long sequence, Window validity, Cell cell) {
+public record Observation(Version version, Origin origin, long sequence, Window validity, Cell cell,
+                          long cause, Finding finding) {
+    /** Zero denotes missing causal correlation. REFUTED requires an explicit counter-observation. */
+    public Observation(Version version, Origin origin, long sequence, Window validity, Cell cell) {
+        this(version, origin, sequence, validity, cell, 0, Finding.DETECTED);
+    }
+
+    public enum Finding { DETECTED, REFUTED }
     public enum Claim { SOUND_AT, SIGHT_AT, PASSAGE_AT, OBSTRUCTION_AT }
     public enum Purpose { INVESTIGATE, OBSERVE, REVIEW_ROUTE }
 
@@ -46,7 +53,8 @@ public record Observation(Version version, Origin origin, long sequence, Window 
         Objects.requireNonNull(origin);
         Objects.requireNonNull(validity);
         Objects.requireNonNull(cell);
-        if (sequence <= 0) throw new IllegalArgumentException("Invalid sensor sequence");
+        Objects.requireNonNull(finding);
+        if (sequence <= 0 || cause < 0) throw new IllegalArgumentException("Invalid sensor sequence");
         if (origin.source().claim == Claim.SOUND_AT) {
             int limit = origin.source() == Source.SILENCE_SOUND ? 120 : 400;
             if (validity.duration() > limit) throw new IllegalArgumentException("Sound window too long");

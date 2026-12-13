@@ -1,6 +1,8 @@
 package wasthatyou.mind.tools;
 
 import java.util.Objects;
+import java.util.Optional;
+import wasthatyou.mind.perception.Evidence;
 import wasthatyou.mind.domain.Context;
 import wasthatyou.mind.domain.Version;
 import wasthatyou.mind.domain.Window;
@@ -35,6 +37,10 @@ public record ActionRequest(Version version, long sequence, Intent intent, int m
                     || window.duration() > investigation.maxTicks())
                 throw new IllegalArgumentException("Invalid sample or budget");
         }
+    }
+
+    public Optional<Evidence> evidence() {
+        return arguments instanceof Arguments.Investigate details ? Optional.of(details.sample()) : Optional.empty();
     }
 
     public Capability capability() { return intent.candidate(); }

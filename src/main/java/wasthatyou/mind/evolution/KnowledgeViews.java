@@ -5,8 +5,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import wasthatyou.mind.domain.Cell;
-import wasthatyou.mind.domain.Context;
-import wasthatyou.mind.domain.Version;
 import wasthatyou.mind.perception.Evidence;
 import wasthatyou.mind.tools.Capability;
 import wasthatyou.mind.tools.Intent;
@@ -15,14 +13,8 @@ import wasthatyou.mind.tools.Intent;
  * Read ports for one canonical revision. Absence means unknown. No storage,
  * scoring policy, personality updates or decision authority is supplied here.
  */
-public interface KnowledgeViews {
-    Version version();
-    Context context();
-    long revision();
-
-    Optional<Experience.Episode> episode(long requestId, Capability capability);
+public interface KnowledgeViews extends ExperienceHistory {
     Optional<Experience.Hypothesis> hypothesis(long id);
-    Optional<Experience.Reflection> reflection(long hypothesisId);
     Optional<SpatialObservation> lastObservation(Cell cell);
     Optional<Competence> competence(Capability capability, int manifestRevision);
     Optional<BehaviorChange> lastChange(Intent.Goal goal);
