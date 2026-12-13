@@ -28,10 +28,11 @@ class ArchitectureTest {
         "diagnostics", Set.of("domain"),
         "perception", Set.of("domain", "diagnostics"),
         "tools", Set.of("domain", "perception"),
-        "evolution", Set.of("domain", "perception", "tools"),
+        "evolution", Set.of("domain", "perception", "tools", "reasoning"),
+        "reasoning", Set.of("domain", "perception", "tools", "knowledge"),
         "ports", Set.of("domain", "perception"),
         "knowledge", Set.of("domain", "diagnostics", "perception"),
-        "foundation", Set.of("domain", "diagnostics", "perception", "tools", "knowledge"));
+        "foundation", Set.of("domain", "diagnostics", "perception", "tools", "knowledge", "reasoning"));
 
     @Test void compiledDependenciesAreAcyclicAndNative() throws Exception {
         var root = MindSession.class.getProtectionDomain().getCodeSource().getLocation();
