@@ -45,6 +45,7 @@ public final class SharedKnowledge {
     private final Map<Address, Retired> stale = new LinkedHashMap<>();
     private final Map<Cause, Address> retiredCauses = new HashMap<>();
     private final EnumMap<Source, Long> bySource = new EnumMap<>(Source.class);
+    private Consolidation consolidation;
     private long revision;
     private long lastTick = -1;
     private long accepted, duplicates, contradictions, expired, invalidated, derived, rejected, saturation, tooOld;
@@ -55,6 +56,13 @@ public final class SharedKnowledge {
         this.clock = Objects.requireNonNull(clock);
         this.inbox = Objects.requireNonNull(inbox);
         this.limits = Objects.requireNonNull(limits);
+    }
+
+    public void attachHistory(RegionalMemory archive) {
+        clock.tick();
+        if (revision != 0 || consolidation != null || limits.retentionTicks() != RegionalMemory.MAX_GAP)
+            throw new IllegalStateException("History requires a fresh ordinary observation window");
+        consolidation = new Consolidation(archive, scope);
     }
 
     public long revision() { return revision; }
@@ -72,12 +80,20 @@ public final class SharedKnowledge {
         long next = Math.incrementExact(revision);
         inspected = 0;
         proposals = changes.proposals().size();
+        if (consolidation != null) consolidation.advance(tick);
         expire(tick);
         for (var evidence : batch.evidence()) admit(evidence, tick);
         // Withdrawal wins even when the first observation arrives in this very batch.
         for (var address : changes.withdrawals()) withdraw(address);
         pruneDescendants();
         derive(changes, tick);
+        if (consolidation != null) {
+            for (var evidence : batch.evidence()) {
+                var slot = slots.get(Address.of(evidence.report()));
+                if (slot != null && slot.visible() && slot.assertion().evidence().orElse(null) == evidence)
+                    consolidation.observe(evidence);
+            }
+        }
         peak = Math.max(peak, slots.size());
         lastTick = tick;
         revision = next;
@@ -145,6 +161,7 @@ public final class SharedKnowledge {
         var slot = slots.get(address);
         if (slot == null || slot.assertion() == null) return;
         slots.put(address, new Slot(slot.purpose(), slot.end(), null, null, slot.causes()));
+        if (consolidation != null) consolidation.invalidate(address, false);
         invalidated = add(invalidated, 1);
     }
 
@@ -182,6 +199,7 @@ public final class SharedKnowledge {
             boolean incompatible = slot.visible() && (!previous.cell().equals(address.cell())
                 || slot.assertion().evidence().orElseThrow().report().finding() != report.finding());
             if (incompatible) {
+                if (consolidation != null) consolidation.invalidate(previous, true);
                 slots.put(previous, new Slot(slot.purpose(), Math.max(slot.end(), end),
                     slot.assertion(), evidence, ids));
                 contradictions = add(contradictions, 1);
@@ -194,6 +212,7 @@ public final class SharedKnowledge {
             var exact = slots.get(address);
             if (!previous.equals(address) && exact != null && exact.visible()
                     && exact.assertion().evidence().orElseThrow().report().finding() != report.finding()) {
+                if (consolidation != null) consolidation.invalidate(address, true);
                 slots.put(address, new Slot(exact.purpose(), Math.max(exact.end(), end),
                     exact.assertion(), evidence, exact.causes()));
                 contradictions = add(contradictions, 1);
@@ -266,6 +285,10 @@ public final class SharedKnowledge {
     }
 
     public void clear() {
+        if (consolidation != null) {
+            consolidation.close();
+            consolidation = null;
+        }
         slots.clear();
         stale.clear();
         retiredCauses.clear();

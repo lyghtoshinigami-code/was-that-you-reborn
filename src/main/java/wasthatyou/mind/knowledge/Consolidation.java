@@ -1,0 +1,69 @@
+package wasthatyou.mind.knowledge;
+
+import java.util.LinkedHashMap;
+import wasthatyou.mind.domain.Context;
+import wasthatyou.mind.knowledge.Knowledge.Address;
+import wasthatyou.mind.knowledge.RegionalMemory.Region;
+import wasthatyou.mind.perception.Evidence;
+import wasthatyou.mind.perception.Observation;
+
+/** Generation-local candidates. Only the canonical writer can supply a direct, newly inserted fact. */
+final class Consolidation {
+    private static final int CANDIDATES = 128;
+    private final LinkedHashMap<ContextCell, Evidence> pending = new LinkedHashMap<>();
+    private record ContextCell(Context context, Region region) {}
+    private final RegionalMemory memory;
+    private long lastTick = -1;
+
+    Consolidation(RegionalMemory memory, Context.Session scope) {
+        if (scope.environment() == Context.Environment.GAME) throw new IllegalArgumentException("Not a sensor");
+        memory.attach(scope.identity());
+        this.memory = memory;
+    }
+
+    void advance(long now) {
+        memory.advance(lastTick < 0 ? 1 : now - lastTick);
+        lastTick = now;
+        while (!pending.isEmpty() && now - pending.firstEntry().getValue().report().validity().start()
+                >= RegionalMemory.MAX_GAP) pending.pollFirstEntry();
+    }
+
+    private long historical(long capture) { return memory.tick() - (lastTick - capture); }
+
+    void observe(Evidence sample) {
+        var report = sample.report();
+        var context = sample.context();
+        long at = report.validity().start();
+        if (report.origin().source() != Observation.Source.PURSUER_SOUND
+                || !sample.permits(context, Observation.Purpose.INVESTIGATE, lastTick)
+                || sample.confidence() != Evidence.Confidence.DIRECT || historical(at) < 1) return;
+        var key = new ContextCell(context, new Region(context.dimension(), report.cell()));
+        var previous = pending.remove(key);
+        if (previous != null) {
+            var earlier = previous.report();
+            long start = earlier.validity().start();
+            if (at - start >= RegionalMemory.QUIET_TICKS && earlier.validity().contains(lastTick)
+                    && (earlier.cause() == 0 || earlier.cause() != report.cause())) {
+                memory.confirm(key.region(), historical(start), historical(at));
+                return;
+            }
+        }
+        // Within a burst only its latest capture can start a new quiet interval.
+        if (pending.size() == CANDIDATES) pending.pollFirstEntry();
+        pending.put(key, sample);
+    }
+
+    void invalidate(Address address, boolean conflict) {
+        if (address.claim() != Observation.Claim.SOUND_AT || address.context().mode() != Context.Mode.ORDINARY
+                || address.rule() != Knowledge.Rule.OCCURRENCE) return;
+        var key = new ContextCell(address.context(), new Region(address.context().dimension(), address.cell()));
+        var candidate = pending.get(key);
+        if (candidate != null && candidate.report().validity().start() == address.observedAt()) pending.remove(key);
+        memory.invalidate(key.region(), historical(address.observedAt()), conflict);
+    }
+
+    void close() {
+        pending.clear();
+        memory.detach();
+    }
+}

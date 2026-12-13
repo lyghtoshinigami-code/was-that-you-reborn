@@ -11,6 +11,7 @@ import wasthatyou.mind.domain.LogicalClock;
 import wasthatyou.mind.knowledge.Knowledge;
 import wasthatyou.mind.knowledge.KnowledgeMetrics;
 import wasthatyou.mind.knowledge.Memory;
+import wasthatyou.mind.knowledge.RegionalMemory;
 import wasthatyou.mind.knowledge.SharedKnowledge;
 import wasthatyou.mind.tools.ActionRequest;
 import wasthatyou.mind.tools.Capability.Refusal;
@@ -64,6 +65,11 @@ public final class MindSession implements AutoCloseable {
         if (tick < 0 || tick < lastTick) throw new IllegalStateException("Invalid logical clock");
         lastTick = tick;
         return tick;
+    }
+
+    public void attachHistory(RegionalMemory history) {
+        now();
+        memory.attachHistory(history);
     }
 
     public Simulation simulation() {

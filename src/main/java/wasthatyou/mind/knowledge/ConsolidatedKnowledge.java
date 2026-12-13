@@ -7,7 +7,7 @@ import wasthatyou.mind.domain.Version;
 import wasthatyou.mind.perception.Observation.Claim;
 
 /**
- * Reserved read boundary, without implementation or promotion policy. A historical
+ * Read boundary implemented by RegionalMemory. A historical
  * aggregate has no live sample, action permission, session token or player identity.
  */
 public interface ConsolidatedKnowledge {
