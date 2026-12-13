@@ -1,11 +1,14 @@
 package wasthatyou.mind.foundation;
 
-import java.util.EnumMap;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 import wasthatyou.mind.diagnostics.Diagnostics;
 import wasthatyou.mind.diagnostics.Diagnostics.Code;
 import wasthatyou.mind.diagnostics.Diagnostics.Stage;
@@ -15,87 +18,165 @@ import wasthatyou.mind.domain.Version;
 import wasthatyou.mind.tools.ActionRequest;
 import wasthatyou.mind.tools.Capability;
 import wasthatyou.mind.tools.Capability.Refusal;
-import wasthatyou.mind.tools.Tool;
+import wasthatyou.mind.tools.Identifier;
+import wasthatyou.mind.tools.ToolKnowledge;
 import wasthatyou.mind.tools.ToolPort;
 import wasthatyou.mind.tools.ToolPort.Manifest;
 import wasthatyou.mind.tools.ToolPort.Snapshot;
 
-/** Closed design catalog plus session-local discovery. No dispatch surface in phase one. */
-public final class ToolRegistry {
+/** Canonical declarations per session. Adapter calls are confined to simulation and read-only preflight. */
+public final class ToolRegistry implements ToolKnowledge {
     private record Binding(Manifest manifest, ToolPort port) {}
+    private record Entry(Capability capability, int revision, int slot) {}
 
+    public static final int MAX_CAPABILITIES = 63; // Diagnostic slot 63 is reserved for unknown IDs.
     private final Context.Session session;
     private final LogicalClock clock;
     private final Diagnostics diagnostics;
     private final IntSupplier pending;
-    private final Map<Tool, Binding> bindings = new EnumMap<>(Tool.class);
+    private final Map<Identifier, Entry> known = new LinkedHashMap<>();
+    private final Map<Identifier, Binding> bindings = new HashMap<>();
+    private boolean inAdapter;
 
     ToolRegistry(Context.Session session, LogicalClock clock, Diagnostics diagnostics, IntSupplier pending) {
         this.session = session;
         this.clock = clock;
         this.diagnostics = diagnostics;
         this.pending = pending;
+        for (var capability : Capability.values()) add(capability, 1);
     }
 
-    /** These are descriptions, not live manifests or grants. */
-    public List<Capability> catalog() { return List.of(Capability.values()); }
+    private long now() {
+        long tick = clock.tick();
+        if (inAdapter) throw new IllegalStateException("Reentrant adapter");
+        return tick;
+    }
+
+    private void add(Capability capability, int revision) {
+        var entry = new Entry(capability, revision, known.size());
+        if (known.putIfAbsent(capability.key, entry) != null)
+            throw new IllegalArgumentException("Duplicate capability");
+    }
+
+    /** Validate the entire module before changing the catalog. */
+    public void declare(Manifest module) {
+        now();
+        if (known.size() + module.capabilities().size() > MAX_CAPABILITIES)
+            throw new IllegalArgumentException("Catalog full");
+        var key = module.tool().key;
+        if (bindings.containsKey(key)) throw new IllegalStateException("Manifest already bound");
+        for (var entry : known.values()) {
+            var owner = entry.capability().tool;
+            if (owner.key.equals(key) && (owner != module.tool() || entry.revision() != module.revision()))
+                throw new IllegalArgumentException("Conflicting tool identity or revision");
+        }
+        for (var capability : module.capabilities()) {
+            if (known.containsKey(capability.key)) throw new IllegalArgumentException("Duplicate capability");
+        }
+        module.capabilities().stream().sorted(Comparator.comparing(c -> c.key.path()))
+            .forEach(c -> add(c, module.revision()));
+    }
+
+    @Override public List<Capability> catalog() {
+        now();
+        return known.values().stream().map(Entry::capability).toList();
+    }
+
+    @Override public Optional<Capability> find(Identifier key) {
+        now();
+        return Optional.ofNullable(known.get(key)).map(Entry::capability);
+    }
+
+    private <T> T call(Supplier<T> operation) {
+        inAdapter = true;
+        try {
+            return Objects.requireNonNull(operation.get());
+        } finally {
+            inAdapter = false;
+        }
+    }
 
     public void registerSimulation(ToolPort port) {
-        clock.tick(); // Also rejects stale handles after close.
+        now();
         if (session.environment() != Context.Environment.SIMULATION)
             throw new IllegalStateException("Game registration disabled");
-        Manifest manifest = Objects.requireNonNull(port.describe());
+        Manifest manifest;
+        try {
+            manifest = call(port::describe);
+        } catch (RuntimeException failure) {
+            throw new IllegalArgumentException("Adapter did not return a manifest");
+        }
         for (var capability : manifest.capabilities()) {
-            if (capability.resource == Capability.Resource.NO_GRANT
-                    || capability.resource == Capability.Resource.CHANNEL)
+            var entry = known.get(capability.key);
+            if (entry == null || entry.capability() != capability || entry.revision() != manifest.revision())
+                throw new IllegalArgumentException("Undeclared or incompatible capability");
+            if (capability.resource == Capability.Resource.NO_GRANT || capability.resource == Capability.Resource.CHANNEL)
                 throw new IllegalArgumentException("Excluded from v1");
         }
-        if (bindings.putIfAbsent(manifest.tool(), new Binding(manifest, port)) != null)
+        if (bindings.putIfAbsent(manifest.tool().key, new Binding(manifest, port)) != null)
             throw new IllegalArgumentException("Duplicate tool");
     }
 
-    public Snapshot inspect(Context context, Capability capability) {
-        long now = clock.tick();
-        var result = lookup(context, capability, now);
-        diagnostics.record(now, context.mode(), Stage.DISCOVERY, capability.ordinal(),
+    private int slot(Capability capability) {
+        var entry = known.get(capability.key);
+        return entry == null || entry.capability() != capability ? MAX_CAPABILITIES : entry.slot();
+    }
+
+    @Override public Snapshot inspect(Context context, Capability capability) {
+        long tick = now();
+        var result = lookup(context, capability, tick);
+        diagnostics.record(tick, context.mode(), Stage.DISCOVERY, slot(capability),
             code(result.refusal()), 0, pending.getAsInt());
         return result;
     }
 
-    private Snapshot lookup(Context context, Capability capability, long now) {
-        Binding binding = bindings.get(capability.tool);
+    private Snapshot lookup(Context context, Capability capability, long tick) {
+        Binding binding = bindings.get(capability.tool.key);
         int revision = binding == null ? 0 : binding.manifest().revision();
         Refusal reason;
         if (!session.equals(context.session())) {
             revision = 0;
             reason = Refusal.INVALID_SCOPE;
-        } else if (binding == null) reason = Refusal.NOT_INTEGRATED;
+        } else if (slot(capability) == MAX_CAPABILITIES) reason = Refusal.UNSUPPORTED;
+        else if (binding == null) reason = Refusal.NOT_INTEGRATED;
         else if (!binding.manifest().capabilities().contains(capability)) reason = Refusal.UNSUPPORTED;
         else if (!capability.allowedModes().contains(context.mode())) reason = Refusal.DENIED;
         else {
-            var state = binding.port().snapshot(context, capability, now);
-            if (!context.equals(state.context())) reason = Refusal.INVALID_SCOPE;
-            else if (state.capability() != capability) reason = Refusal.UNSUPPORTED;
-            else if (state.revision() != revision) reason = Refusal.WRONG_REVISION;
-            else if (state.tick() != now) reason = Refusal.STALE;
-            else return state;
+            try {
+                var state = call(() -> binding.port().snapshot(context, capability, tick));
+                if (!context.equals(state.context())) reason = Refusal.INVALID_SCOPE;
+                else if (state.capability() != capability) reason = Refusal.UNSUPPORTED;
+                else if (!state.version().compatibleWith(binding.manifest().version())
+                        || state.revision() != revision) reason = Refusal.WRONG_REVISION;
+                else if (state.tick() != tick) reason = Refusal.STALE;
+                else return state;
+            } catch (RuntimeException failure) {
+                reason = Refusal.ADAPTER_FAILURE;
+            }
         }
-        return new Snapshot(Version.V1, context, now, revision, capability, Optional.of(reason));
+        return new Snapshot(Version.V1, context, tick, revision, capability, Optional.of(reason));
     }
 
-    /** A successful read-only check is never a receipt, reservation or promise of execution. */
+    /** A successful check is never a receipt, reservation or promise of execution. */
     public Optional<Refusal> validate(ActionRequest request, long currentKnowledgeRevision) {
-        long now = clock.tick();
-        var state = lookup(request.context(), request.capability(), now);
+        long tick = now();
+        var state = lookup(request.context(), request.capability(), tick);
         var refusal = state.refusal();
         if (state.ready()) {
             if (request.manifestRevision() != state.revision()) refusal = Optional.of(Refusal.WRONG_REVISION);
-            else if (!request.window().contains(now)
+            else if (!request.window().contains(tick)
                     || request.intent().knowledgeRevision() != currentKnowledgeRevision)
                 refusal = Optional.of(Refusal.STALE);
-            else refusal = Objects.requireNonNull(bindings.get(request.capability().tool).port().validate(request, now));
+            else {
+                var port = bindings.get(request.capability().tool.key).port();
+                try {
+                    refusal = call(() -> port.validate(request, tick));
+                } catch (RuntimeException failure) {
+                    refusal = Optional.of(Refusal.ADAPTER_FAILURE);
+                }
+            }
         }
-        diagnostics.record(now, request.context().mode(), Stage.VALIDATION, request.capability().ordinal(),
+        diagnostics.record(tick, request.context().mode(), Stage.VALIDATION, slot(request.capability()),
             code(refusal), session.equals(request.context().session()) ? request.sequence() : 0, pending.getAsInt());
         return refusal;
     }
@@ -104,17 +185,15 @@ public final class ToolRegistry {
         if (refusal.isEmpty()) return Code.READY;
         return switch (refusal.get()) {
             case NOT_INTEGRATED -> Code.UNAVAILABLE;
-            case UNSUPPORTED -> Code.UNSUPPORTED;
             case INVALID_SCOPE -> Code.WRONG_SCOPE;
-            case WRONG_REVISION -> Code.WRONG_REVISION;
-            case STALE -> Code.STALE;
-            case BUSY -> Code.BUSY;
-            case CLOSING -> Code.CLOSING;
-            case BUDGET -> Code.BUDGET;
-            case NO_ROUTE -> Code.NO_ROUTE;
-            case DENIED -> Code.DENIED;
+            case UNSUPPORTED, WRONG_REVISION, STALE, BUSY, CLOSING, DENIED, BUDGET, NO_ROUTE, ADAPTER_FAILURE ->
+                Code.valueOf(refusal.get().name());
         };
     }
 
-    void clear() { bindings.clear(); }
+    void clear() {
+        if (inAdapter) throw new IllegalStateException("Cannot close during adapter callback");
+        bindings.clear();
+        known.clear();
+    }
 }

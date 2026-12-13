@@ -4,8 +4,8 @@ import java.util.Objects;
 import wasthatyou.mind.domain.Cell;
 import wasthatyou.mind.perception.Evidence;
 
-/** Closed parameter schemas. No arbitrary maps, entity handles, voice content or file keys. */
-public sealed interface Arguments {
+/** Each capability declares one exact parameter record. No arbitrary maps, entity handles, voice content or file keys. */
+public interface Arguments {
     record Investigate(Evidence sample, int maxTicks) implements Arguments {
         public Investigate {
             Objects.requireNonNull(sample);

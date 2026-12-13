@@ -1,5 +1,6 @@
 package wasthatyou.mind.tools;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -13,10 +14,13 @@ public interface ToolPort {
         public Manifest {
             Objects.requireNonNull(version);
             Objects.requireNonNull(tool);
-            if (revision <= 0 || capabilities.isEmpty() || capabilities.size() > Capability.values().length)
+            if (revision <= 0 || capabilities.isEmpty() || capabilities.size() > 64)
                 throw new IllegalArgumentException("Invalid manifest");
             capabilities = Set.copyOf(capabilities);
+            var keys = new HashSet<Identifier>();
             for (var capability : capabilities) {
+                if (!keys.add(capability.key) || !version.compatibleWith(capability.version))
+                    throw new IllegalArgumentException("Duplicate or incompatible capability");
                 if (tool != capability.tool) throw new IllegalArgumentException("Foreign capability");
             }
         }
@@ -31,7 +35,8 @@ public interface ToolPort {
             Objects.requireNonNull(capability);
             Objects.requireNonNull(refusal);
             if (tick < 0 || revision < 0 || (revision == 0 && refusal.filter(r ->
-                    r == Capability.Refusal.NOT_INTEGRATED || r == Capability.Refusal.INVALID_SCOPE).isEmpty()))
+                    r == Capability.Refusal.NOT_INTEGRATED || r == Capability.Refusal.INVALID_SCOPE
+                        || r == Capability.Refusal.UNSUPPORTED).isEmpty()))
                 throw new IllegalArgumentException("Invalid snapshot");
         }
 

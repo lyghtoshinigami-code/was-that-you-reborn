@@ -16,7 +16,7 @@ public final class Diagnostics {
     public enum Stage { INPUT, ADMISSION, DISCOVERY, VALIDATION }
     public enum Code {
         QUEUED, DUPLICATE, UNBOUND, WRONG_SCOPE, FUTURE, STALE, OVERFLOW, ADMITTED,
-        UNAVAILABLE, DENIED, BUSY, CLOSING, READY, WRONG_REVISION, UNSUPPORTED, NO_ROUTE, BUDGET
+        UNAVAILABLE, DENIED, BUSY, CLOSING, READY, WRONG_REVISION, UNSUPPORTED, NO_ROUTE, BUDGET, ADAPTER_FAILURE
     }
 
     /** Session-local slot in Source (input/admission) or Capability (discovery/validation).

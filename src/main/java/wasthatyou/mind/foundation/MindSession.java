@@ -55,9 +55,9 @@ public final class MindSession implements AutoCloseable {
 
     @Override public void close() {
         checkOwner();
+        tools.clear();
         closed = true;
         inbox.close();
-        tools.clear();
         diagnostics.clear();
     }
 }
