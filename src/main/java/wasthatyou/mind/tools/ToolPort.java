@@ -8,13 +8,15 @@ import java.util.Set;
 import wasthatyou.mind.domain.Context;
 import wasthatyou.mind.domain.Version;
 
-/** Executor-owned lifecycle. Only read-only discovery and validation are used by the foundation. */
+/** Executor-owned lifecycle. Only simulation bindings can participate in arbitration. */
 public interface ToolPort {
+    int MAX_MODULE_SIZE = 4096;
+
     record Manifest(Version version, Tool tool, int revision, Set<Capability> capabilities) {
         public Manifest {
             Objects.requireNonNull(version);
             Objects.requireNonNull(tool);
-            if (revision <= 0 || capabilities.isEmpty() || capabilities.size() > 64)
+            if (revision <= 0 || capabilities.isEmpty() || capabilities.size() > MAX_MODULE_SIZE)
                 throw new IllegalArgumentException("Invalid manifest");
             capabilities = Set.copyOf(capabilities);
             var keys = new HashSet<Identifier>();

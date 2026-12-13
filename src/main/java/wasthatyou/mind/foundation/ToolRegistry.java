@@ -29,7 +29,9 @@ public final class ToolRegistry implements ToolKnowledge {
     private record Binding(Manifest manifest, ToolPort port) {}
     private record Entry(Capability capability, int revision, int slot) {}
 
-    public static final int MAX_CAPABILITIES = 63; // Diagnostic slot 63 is reserved for unknown IDs.
+    public static final int DEFAULT_CAPACITY = 256;
+    private static final int UNKNOWN = Integer.MAX_VALUE;
+    private final int capacity;
     private final Context.Session session;
     private final LogicalClock clock;
     private final Diagnostics diagnostics;
@@ -38,7 +40,10 @@ public final class ToolRegistry implements ToolKnowledge {
     private final Map<Identifier, Binding> bindings = new HashMap<>();
     private boolean inAdapter;
 
-    ToolRegistry(Context.Session session, LogicalClock clock, Diagnostics diagnostics, IntSupplier pending) {
+    ToolRegistry(Context.Session session, LogicalClock clock, Diagnostics diagnostics, IntSupplier pending, int capacity) {
+        if (capacity < Capability.values().length || capacity > ToolPort.MAX_MODULE_SIZE)
+            throw new IllegalArgumentException("Invalid catalog budget");
+        this.capacity = capacity;
         this.session = session;
         this.clock = clock;
         this.diagnostics = diagnostics;
@@ -61,7 +66,7 @@ public final class ToolRegistry implements ToolKnowledge {
     /** Validate the entire module before changing the catalog. */
     public void declare(Manifest module) {
         now();
-        if (known.size() + module.capabilities().size() > MAX_CAPABILITIES)
+        if (known.size() + module.capabilities().size() > capacity)
             throw new IllegalArgumentException("Catalog full");
         var key = module.tool().key;
         if (bindings.containsKey(key)) throw new IllegalStateException("Manifest already bound");
@@ -88,6 +93,7 @@ public final class ToolRegistry implements ToolKnowledge {
     }
 
     private <T> T call(Supplier<T> operation) {
+        checkIdle();
         inAdapter = true;
         try {
             return Objects.requireNonNull(operation.get());
@@ -119,7 +125,7 @@ public final class ToolRegistry implements ToolKnowledge {
 
     private int slot(Capability capability) {
         var entry = known.get(capability.key);
-        return entry == null || entry.capability() != capability ? MAX_CAPABILITIES : entry.slot();
+        return entry == null || entry.capability() != capability ? UNKNOWN : entry.slot();
     }
 
     @Override public Snapshot inspect(Context context, Capability capability) {
@@ -137,7 +143,7 @@ public final class ToolRegistry implements ToolKnowledge {
         if (!session.equals(context.session())) {
             revision = 0;
             reason = Refusal.INVALID_SCOPE;
-        } else if (slot(capability) == MAX_CAPABILITIES) reason = Refusal.UNSUPPORTED;
+        } else if (slot(capability) == UNKNOWN) reason = Refusal.UNSUPPORTED;
         else if (binding == null) reason = Refusal.NOT_INTEGRATED;
         else if (!binding.manifest().capabilities().contains(capability)) reason = Refusal.UNSUPPORTED;
         else if (!capability.allowedModes().contains(context.mode())) reason = Refusal.DENIED;

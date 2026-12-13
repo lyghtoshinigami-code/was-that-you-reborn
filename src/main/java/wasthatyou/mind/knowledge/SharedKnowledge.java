@@ -26,6 +26,7 @@ import wasthatyou.mind.perception.ObservationInbox;
 
 /** Single writer owned by MindSession. Its only evidence input is the bound admission queue. */
 public final class SharedKnowledge {
+    private static final int MAX_ALIASES = 8;
     private record Cause(Context context, Claim claim, long id) {}
 
     private record Retired(Purpose purpose, List<Cause> causes, boolean expired) {}
@@ -166,25 +167,37 @@ public final class SharedKnowledge {
         var previous = report.cause() == 0 ? address : causes.getOrDefault(cause, address);
         var slot = slots.get(previous);
         if (slot != null) {
-            if (!slot.visible() || (previous.cell().equals(address.cell())
-                    && slot.assertion().evidence().orElseThrow().report().finding() == report.finding())) {
-                // A second hook can supply the missing correlation without extending validity.
-                if (report.cause() != 0 && slot.causes().isEmpty()) {
+            // Keep aliases even when a different hook already supplied an ID.
+            var ids = slot.causes();
+            if (cause.id() != 0 && !ids.contains(cause)) {
+                if (ids.size() < MAX_ALIASES) {
+                    var updated = new ArrayList<>(ids);
+                    updated.add(cause);
+                    ids = List.copyOf(updated);
                     causes.put(cause, previous);
-                    slots.put(previous, new Slot(slot.purpose(), slot.end(), slot.assertion(),
-                        slot.counter(), List.of(cause)));
+                } else {
+                    saturation = add(saturation, 1);
                 }
+            }
+            boolean incompatible = slot.visible() && (!previous.cell().equals(address.cell())
+                || slot.assertion().evidence().orElseThrow().report().finding() != report.finding());
+            if (incompatible) {
+                slots.put(previous, new Slot(slot.purpose(), Math.max(slot.end(), end),
+                    slot.assertion(), evidence, ids));
+                contradictions = add(contradictions, 1);
+            } else {
+                if (ids != slot.causes()) slots.put(previous,
+                    new Slot(slot.purpose(), slot.end(), slot.assertion(), slot.counter(), ids));
                 duplicates = add(duplicates, 1);
-                return;
             }
-            var ids = new ArrayList<>(slot.causes());
-            if (report.cause() != 0 && !ids.contains(cause)) {
-                ids.add(cause);
-                causes.put(cause, previous);
+            // A known causal alias must not hide a contradiction at its reported address.
+            var exact = slots.get(address);
+            if (!previous.equals(address) && exact != null && exact.visible()
+                    && exact.assertion().evidence().orElseThrow().report().finding() != report.finding()) {
+                slots.put(address, new Slot(exact.purpose(), Math.max(exact.end(), end),
+                    exact.assertion(), evidence, exact.causes()));
+                contradictions = add(contradictions, 1);
             }
-            slots.put(previous, new Slot(slot.purpose(), Math.max(slot.end(), end),
-                slot.assertion(), evidence, List.copyOf(ids)));
-            contradictions = add(contradictions, 1);
             return;
         }
         if (full()) return;

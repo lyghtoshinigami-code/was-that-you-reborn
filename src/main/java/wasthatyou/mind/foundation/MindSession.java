@@ -36,12 +36,17 @@ public final class MindSession implements AutoCloseable {
 
     public MindSession(Context.Session scope, LogicalClock clock, Set<Observation.Origin> sources, boolean trace,
                        Knowledge.Limits limits) {
+        this(scope, clock, sources, trace, limits, ToolRegistry.DEFAULT_CAPACITY);
+    }
+
+    public MindSession(Context.Session scope, LogicalClock clock, Set<Observation.Origin> sources, boolean trace,
+                       Knowledge.Limits limits, int catalogCapacity) {
         this.scope = Objects.requireNonNull(scope);
         this.clock = Objects.requireNonNull(clock);
         diagnostics = new Diagnostics(trace);
         inbox = new ObservationInbox(scope, this::now, sources, diagnostics);
         memory = new SharedKnowledge(this::now, inbox, limits);
-        tools = new ToolRegistry(scope, this::now, diagnostics, inbox::pending);
+        tools = new ToolRegistry(scope, this::now, diagnostics, inbox::pending, catalogCapacity);
     }
 
     private void checkOwner() {

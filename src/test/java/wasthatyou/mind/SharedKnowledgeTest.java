@@ -141,6 +141,25 @@ class SharedKnowledgeTest {
         }
     }
 
+    @Test void twoNonzeroAliasesStayCorrelatedEvenWhenTheStoreIsFull() {
+        try (var mind = new MindSession(SCOPE, clock, Set.of(SIGHT, OTHER), true, new Limits(2, 2))) {
+            var first = report(SIGHT, 1, 11, 10, 20, Finding.DETECTED);
+            var key = Address.of(first);
+            mind.publisher(SIGHT).publish(first);
+            mind.publisher(OTHER).publish(report(OTHER, 1, 12, 10, 22, Finding.DETECTED));
+            mind.publisher(OTHER).publish(report(OTHER, 2, 12, 11, 24, Finding.DETECTED));
+            mind.drain(new Changes(0, Set.of(), List.of(derive(key.with(REGIONAL_SIGNAL), key))));
+            assertEquals(1, mind.knowledgeMetrics().accepted());
+            assertEquals(2, mind.knowledgeMetrics().causalKeys());
+            assertEquals(2, mind.knowledgeMetrics().live());
+            clock.now++;
+            mind.publisher(OTHER).publish(report(OTHER, 3, 12, 10, 25, Finding.REFUTED));
+            mind.drain();
+            assertEquals(0, mind.knowledgeMetrics().live());
+            assertEquals(1, mind.knowledgeMetrics().invalidated());
+        }
+    }
+
     @Test void contradictionsHideBothSidesAndRemainUnknownAfterOneSideExpires() {
         try (var mind = new MindSession(SCOPE, clock, Set.of(SIGHT, OTHER), true)) {
             var key = Address.of(report(SIGHT, 1, 1, 12, 30, Finding.DETECTED));

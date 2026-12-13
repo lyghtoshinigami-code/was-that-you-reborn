@@ -120,8 +120,22 @@ class ExtensionTest {
             Set.of(Constraint.VISIBLE), Set.of(Output.VISIBLE_FEATURE), Set.of(Mode.DEAD_SILENCE)));
     }
 
-    @Test void catalogSaturationKeepsTheExistingModules() {
+    @Test void largeModulesAreNotLimitedByDiagnosticSlots() {
         try (var mind = new MindSession(SCOPE, () -> 1, Set.of(), true)) {
+            var moduleSet = new java.util.LinkedHashSet<Capability>();
+            for (int i = 0; i < 128; i++) moduleSet.add(describe(tool, "c" + i));
+            var large = new Manifest(V1, tool, 3, moduleSet);
+            mind.tools().declare(large);
+            mind.tools().registerSimulation(new Adapter(large));
+            for (var c : moduleSet) assertTrue(mind.tools().inspect(CONTEXT, c).ready());
+            assertEquals(128, mind.diagnostics().breakdown().size());
+            assertFalse(mind.tools().inspect(CONTEXT, check).ready());
+        }
+    }
+
+    @Test void catalogSaturationKeepsTheExistingModules() {
+        try (var mind = new MindSession(SCOPE, () -> 1, Set.of(), true,
+                wasthatyou.mind.knowledge.Knowledge.Limits.DEFAULT, 63)) {
             var registry = mind.tools();
             for (int i = 0; i < 49; i++) registry.declare(new Manifest(V1, tool, 3, Set.of(describe(tool, "c" + i))));
             var before = registry.catalog();

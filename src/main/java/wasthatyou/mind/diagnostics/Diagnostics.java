@@ -25,7 +25,7 @@ public final class Diagnostics {
         public Metric {
             Objects.requireNonNull(stage);
             Objects.requireNonNull(code);
-            if (slot < 0 || slot >= 64) throw new IllegalArgumentException("Invalid diagnostic slot");
+            if (slot < 0) throw new IllegalArgumentException("Invalid diagnostic slot");
         }
     }
 
