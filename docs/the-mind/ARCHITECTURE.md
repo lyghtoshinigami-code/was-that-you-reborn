@@ -19,6 +19,17 @@ Uma identidade por save do servidor lógico, compartilhada entre dimensões e jo
 | O que impede regressões? | [Invariantes](ARCHITECTURAL-INVARIANTS.md) |
 | Em que ordem avançar ou recuar? | [Roadmap](ROADMAP.md) |
 
+## Ampliação da Fase 0 · legado e integrações
+
+| Pergunta | Documento |
+|---|---|
+| Quais capacidades do original foram catalogadas, retiradas ou ficaram parciais? | [Auditoria PRIME e COMMANDMENTS](PRIME-LEGACY-AUDIT.md) |
+| Como passar de uma percepção a uma ação possível e avaliar o efeito? | [Estímulos e intenções](STIMULUS-AND-INTENT.md) |
+| Onde termina a memória compartilhada e começa o processamento privado? | [Arquitetura de voz](VOICE-ARCHITECTURE.md) |
+| O que continua disponível sem Qwen, ASR ou síntese? | [Provedores opcionais](OPTIONAL-INTELLIGENCE-PROVIDERS.md) |
+
+A identidade comum é a única autoridade cognitiva proposta. Nenhum adaptador adquire objetivos ou memória cognitiva próprios. O catálogo de legado é histórico. Na Fase 0 não existe executor cadastrado no THE MIND. Os contratos futuros de voz e consultoria permanecem fora do escopo de ativação da versão 1.
+
 ## Dependências estáticas propostas
 
 Cada seta significa “importa”. O ponto de composição é o único lugar que conhece todas as implementações. Os adaptadores podem viver junto aos módulos atuais para acessar APIs internas. Nenhuma classe do domínio recebe MinecraftServer, Entity, NBT, GeckoLib ou a API de voz.

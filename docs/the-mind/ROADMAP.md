@@ -4,7 +4,7 @@
 
 | Fase | Entrega mínima | Critério objetivo de saída | Retorno |
 |---|---|---|---|
-| 0 · Desenho | Nove documentos, fronteiras, riscos e exemplos. | Diff restrito aos nove arquivos, links e JSON válidos, grafo proposto sem ciclo e revisão humana das decisões abaixo. | Arquivar a branch sem incorporá-la. |
+| 0 · Desenho | Treze documentos, incluindo os quatro adendos sobre legado e integrações. | Diff da Fase 0 restrito à documentação em `docs/the-mind`, links e JSON válidos, grafo proposto sem ciclo e revisão humana das decisões abaixo. | Arquivar a branch sem incorporá-la. |
 | 1 · Contratos puros | Envelope, relógio falso, manifesto e coletor limitado. Sem Fabric. | Validar exemplos, recusar versões incompatíveis e campos ilegais. Cem reproduções iguais. Buffer se mantém em 256 itens. I02, I11, I13, I16. | Retirar o módulo isolado. |
 | 2 · Memória volátil | Uma origem sintética de som e consulta por episódio. | Duplicatas não aumentam suporte. Expiração exata, isolamento de dimensões, conflito e invalidação transitiva passam. I03–I06. | Descartar estado em RAM. |
 | 3 · Planejamento simulado | Uma escolha entre investigar amostra e aguardar, com executor falso. | Testar aceite, recusa, cancelamento, prazo, concorrência e retorno tardio. Zero efeitos repetidos e zero chamadas cruzadas. I07–I10. | Remover executor falso. |
