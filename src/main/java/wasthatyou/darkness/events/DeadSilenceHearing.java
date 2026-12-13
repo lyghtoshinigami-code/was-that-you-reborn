@@ -2,7 +2,8 @@ package wasthatyou.darkness.events;
 
 /** Gameplay acoustic estimates, independent of entity type, vision and microphone contents. */
 public final class DeadSilenceHearing {
-    public static final int MEMORY_TICKS=120;
+    public static final int MEMORY_TICKS=120,SEARCH_TICKS=65,STRIKE_FRESH_TICKS=50;
+    public static boolean freshForStrike(int age){return age>=0&&age<=STRIKE_FRESH_TICKS;}
     private DeadSilenceHearing(){}
     public static double range(int score){
         return score<25?0:Math.min(50,8+0.42*Math.min(100,score));

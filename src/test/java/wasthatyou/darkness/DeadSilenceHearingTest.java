@@ -3,6 +3,12 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import wasthatyou.darkness.events.DeadSilenceHearing;
 class DeadSilenceHearingTest {
+    @Test void oldNoiseCannotSupportAStrike(){
+        assertTrue(DeadSilenceHearing.freshForStrike(0));
+        assertTrue(DeadSilenceHearing.freshForStrike(50));
+        assertFalse(DeadSilenceHearing.freshForStrike(51));
+        assertFalse(DeadSilenceHearing.freshForStrike(-1));
+    }
     @Test void thresholdsAndRange(){
         assertEquals(0,DeadSilenceHearing.priority(24,1));
         assertTrue(DeadSilenceHearing.priority(35,20)>0);
