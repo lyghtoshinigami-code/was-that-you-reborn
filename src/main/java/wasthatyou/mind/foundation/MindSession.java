@@ -27,6 +27,8 @@ public final class MindSession implements AutoCloseable {
     private final ObservationInbox inbox;
     private final ToolRegistry tools;
     private final SharedKnowledge memory;
+    private final boolean trace;
+    private Simulation simulation;
     private long lastTick = -1;
     private boolean closed;
 
@@ -43,6 +45,7 @@ public final class MindSession implements AutoCloseable {
                        Knowledge.Limits limits, int catalogCapacity) {
         this.scope = Objects.requireNonNull(scope);
         this.clock = Objects.requireNonNull(clock);
+        this.trace = trace;
         diagnostics = new Diagnostics(trace);
         inbox = new ObservationInbox(scope, this::now, sources, diagnostics);
         memory = new SharedKnowledge(this::now, inbox, limits);
@@ -61,6 +64,12 @@ public final class MindSession implements AutoCloseable {
         if (tick < 0 || tick < lastTick) throw new IllegalStateException("Invalid logical clock");
         lastTick = tick;
         return tick;
+    }
+
+    public Simulation simulation() {
+        now();
+        if (simulation == null) simulation = new Simulation(scope, this::now, memory, tools, this::validate, trace);
+        return simulation;
     }
 
     public Context.Session scope() { return scope; }
@@ -109,6 +118,9 @@ public final class MindSession implements AutoCloseable {
 
     @Override public void close() {
         checkOwner();
+        if (closed) return;
+        tools.checkIdle();
+        if (simulation != null) simulation.close(lastTick);
         tools.clear();
         closed = true;
         inbox.close();

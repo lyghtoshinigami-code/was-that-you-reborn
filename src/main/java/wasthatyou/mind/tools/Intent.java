@@ -5,7 +5,7 @@ import wasthatyou.mind.domain.Context;
 import wasthatyou.mind.domain.Version;
 import wasthatyou.mind.perception.Stimulus;
 
-/** A candidate bound to a single cause. No planner or automatic action creation. */
+/** A candidate bound to one cause. Only the simulation arbiter may dispatch a planned request. */
 public record Intent(Version version, long id, Stimulus trigger, long knowledgeRevision,
                      Goal goal, Capability candidate, long deadline) {
     public record Goal(long id, Capability.Effect expected) {

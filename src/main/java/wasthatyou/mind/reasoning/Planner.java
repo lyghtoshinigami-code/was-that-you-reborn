@@ -52,7 +52,7 @@ public final class Planner {
         var intent = candidate.intent();
         var tool = intent.candidate();
         if (!state.ready() || state.capability() != tool || state.tick() != tick
-                || !state.context().equals(intent.context()) || tick >= intent.deadline()
+                || !state.context().equals(intent.context()) || intent.deadline() - tick <= 1
                 || tool != Capability.INVESTIGATE_SAMPLE)
             throw new IllegalArgumentException("Ineligible plan");
         long duration = Math.min(tool.cost().maxTicks(), intent.deadline() - tick);

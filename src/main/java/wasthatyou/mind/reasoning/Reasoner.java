@@ -30,7 +30,8 @@ public final class Reasoner {
         .comparingLong((Entry e) -> e.address().observedAt()).reversed()
         .thenComparingLong(e -> e.evidence().orElseThrow().id());
 
-    public Situation examine(Memory.Revision view, Set<Long> attempted) {
+    public Situation examine(Memory.Revision view, Set<Long> attempted, boolean continuing) {
+        int limit = continuing ? MAX_SIGNALS - 1 : MAX_SIGNALS;
         var eligible = new ArrayList<Entry>(MAX_SIGNALS + 1);
         int insufficient = 0;
         int tried = 0;
@@ -51,7 +52,7 @@ public final class Reasoner {
             int at = 0;
             while (at < eligible.size() && RECENT.compare(eligible.get(at), entry) <= 0) at++;
             eligible.add(at, entry);
-            if (eligible.size() > MAX_SIGNALS) {
+            if (eligible.size() > limit) {
                 eligible.removeLast();
                 deferred++;
             }

@@ -19,6 +19,7 @@ import wasthatyou.mind.tools.ActionRequest;
 import wasthatyou.mind.tools.Capability;
 import wasthatyou.mind.tools.Capability.Refusal;
 import wasthatyou.mind.tools.Identifier;
+import wasthatyou.mind.tools.Execution;
 import wasthatyou.mind.tools.ToolKnowledge;
 import wasthatyou.mind.tools.ToolPort;
 import wasthatyou.mind.tools.ToolPort.Manifest;
@@ -185,6 +186,47 @@ public final class ToolRegistry implements ToolKnowledge {
         diagnostics.record(tick, request.context().mode(), Stage.VALIDATION, slot(request.capability()),
             code(refusal), session.equals(request.context().session()) ? request.sequence() : 0, pending.getAsInt());
         return refusal;
+    }
+
+    /** The only phase-three grant is simulated motion. No binding or executor escapes this class. */
+    private ToolPort motion() {
+        now();
+        var capability = Capability.INVESTIGATE_SAMPLE;
+        var binding = bindings.get(capability.tool.key);
+        if (session.environment() != Context.Environment.SIMULATION || binding == null
+                || !binding.manifest().capabilities().contains(capability))
+            throw new IllegalStateException("No simulated motion binding");
+        return binding.port();
+    }
+
+    Execution.Receipt submit(ActionRequest request) {
+        if (request.capability() != Capability.INVESTIGATE_SAMPLE || !session.equals(request.context().session()))
+            throw new IllegalArgumentException("Unauthorized operation");
+        var port = motion();
+        return call(() -> port.submit(request));
+    }
+
+    void cancel(Execution.Cancellation cancellation) {
+        var port = motion();
+        call(() -> {
+            port.cancel(cancellation);
+            return true;
+        });
+    }
+
+    List<Execution.Result> results() {
+        var port = motion();
+        return call(() -> {
+            var batch = port.drain();
+            if (batch.size() > 8) throw new IllegalStateException("Terminal budget exceeded");
+            // Read a bounded number under the guard even for a lazy, adapter-owned list.
+            var copy = new java.util.ArrayList<Execution.Result>();
+            for (var result : batch) {
+                if (copy.size() == 8) throw new IllegalStateException("Terminal budget exceeded");
+                copy.add(Objects.requireNonNull(result));
+            }
+            return List.copyOf(copy);
+        });
     }
 
     private static Code code(Optional<Refusal> refusal) {
