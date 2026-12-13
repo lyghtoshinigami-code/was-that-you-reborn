@@ -826,7 +826,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     // Local samples are palm + three digit tips, not a body-radius attack.
     private Vec3 towerGripOffset;
     private boolean towerGrip;
+    private int towerGripStart=-1,towerBlockedTicks;
     private static final double HAND_RADIUS=0.38;
+    private static final double GRIP_STEP=1.25;
+    private static final int GRIP_MIN_TICKS=7,GRIP_BLOCKED_LIMIT=8;
     private double[][] handTrack(AdvancedAttack style){return style==AdvancedAttack.HOOK?HOOK_HAND:GRAB_HAND;}
     private Vec3 towerHand(AdvancedAttack style,int age,int point,float yaw){
         double[][] samples=handTrack(style);
@@ -834,16 +837,32 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         int i=point*3;double angle=Math.toRadians(yaw),c=Math.cos(angle),s=Math.sin(angle);
         return position().add(row[i]*c-row[i+2]*s,row[i+1],row[i]*s+row[i+2]*c);
     }
-    private boolean handContact(ServerPlayer p,AdvancedAttack style,int age,float yaw){
+    private boolean handPointContact(ServerPlayer p,Vec3 hand){
         var box=p.getBoundingBox();
-        for(int i=0;i<4;i++){
-            Vec3 hand=towerHand(style,age,i,yaw);
-            Vec3 contact=new Vec3(Mth.clamp(hand.x,box.minX,box.maxX),Mth.clamp(hand.y,box.minY,box.maxY),Mth.clamp(hand.z,box.minZ,box.maxZ));
-            if(hand.distanceToSqr(contact)>HAND_RADIUS*HAND_RADIUS||!level().hasChunkAt(BlockPos.containing(hand)))continue;
-            if(level().clip(new net.minecraft.world.level.ClipContext(hand,contact,net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                    net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()==net.minecraft.world.phys.HitResult.Type.MISS)return true;
+        Vec3 contact=new Vec3(Mth.clamp(hand.x,box.minX,box.maxX),Mth.clamp(hand.y,box.minY,box.maxY),Mth.clamp(hand.z,box.minZ,box.maxZ));
+        if(hand.distanceToSqr(contact)>HAND_RADIUS*HAND_RADIUS||!level().hasChunkAt(BlockPos.containing(hand)))return false;
+        return level().clip(new net.minecraft.world.level.ClipContext(hand,contact,net.minecraft.world.level.ClipContext.Block.COLLIDER,
+            net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()==net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+    private boolean handContact(ServerPlayer p,AdvancedAttack style,int age,float yaw){
+        // Sweep the actual palm and finger segments between animation samples.
+        // Fast motion can cross a player between two 20 Hz poses.
+        for(int frame=0;frame<=4;frame++){
+            double t=frame*0.25;
+            Vec3 palm=towerHand(style,age-1,0,yaw).lerp(towerHand(style,age,0,yaw),t);
+            if(handPointContact(p,palm))return true;
+            for(int i=1;i<4;i++){
+                Vec3 tip=towerHand(style,age-1,i,yaw).lerp(towerHand(style,age,i,yaw),t);
+                for(int j=1;j<=3;j++)if(handPointContact(p,palm.lerp(tip,j/3.0)))return true;
+            }
         }
         return false;
+    }
+    private Vec3 gripAnchor(AdvancedAttack style,int age){
+        Vec3 palm=towerHand(style,age,0,lockedBodyYaw);
+        Vec3 fingers=towerHand(style,age,1,lockedBodyYaw).add(towerHand(style,age,2,lockedBodyYaw))
+            .add(towerHand(style,age,3,lockedBodyYaw)).scale(1.0/3);
+        return palm.lerp(fingers,0.5);
     }
     private Float towerAim(ServerPlayer p,boolean facing){
         if(!eligibleTarget(p))return null;
@@ -860,42 +879,117 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return null;
     }
     private boolean towerReach(ServerPlayer p,boolean facing){return towerAim(p,facing)!=null;}
-    private void clearTowerGrip(){towerGrip=false;towerGripOffset=null;}
+    private void clearTowerGrip(){
+        towerGrip=false;towerGripOffset=null;towerGripStart=-1;towerBlockedTicks=0;
+    }
+    private boolean gripPathClear(ServerPlayer p,Vec3 from,Vec3 to){
+        double distance=from.distanceTo(to);
+        int steps=Math.max(1,(int)Math.ceil(distance/0.18));
+        for(int i=1;i<=steps;i++){
+            Vec3 at=from.lerp(to,i/(double)steps);
+            var box=p.getBoundingBox().move(at.subtract(p.position()));
+            if(!inside(at)||!inside(new Vec3(box.minX,box.minY,box.minZ))
+                    ||!inside(new Vec3(box.maxX,box.maxY,box.maxZ)))return false;
+            for(double x:new double[]{box.minX,box.maxX})
+                for(double z:new double[]{box.minZ,box.maxZ})
+                    if(!level().hasChunkAt(BlockPos.containing(x,at.y,z)))return false;
+            // Holding the victim necessarily overlaps the creature's own body.
+            // Test solid block shapes, not the Pursuer's entity collision.
+            if(level().getBlockCollisions(p,box).iterator().hasNext())return false;
+        }
+        return true;
+    }
+    private Vec3 gripStep(Vec3 from,Vec3 desired){
+        Vec3 delta=desired.subtract(from);
+        return delta.lengthSqr()<=GRIP_STEP*GRIP_STEP?desired:from.add(delta.normalize().scale(GRIP_STEP));
+    }
+    private Vec3 gripDestination(ServerPlayer p,Vec3 from,Vec3 desired){
+        Vec3 direct=gripStep(from,desired);
+        if(gripPathClear(p,from,direct))return direct;
+        // A player standing on a tower must clear the edge before descending.
+        // Trying the diagonal first used to release the grip against the tower.
+        Vec3 lateral=gripStep(from,new Vec3(desired.x,Math.max(from.y,desired.y),desired.z));
+        if(lateral.distanceToSqr(from)>0.0001&&gripPathClear(p,from,lateral))return lateral;
+        Vec3 flat=gripStep(from,new Vec3(desired.x,from.y,desired.z));
+        if(flat.distanceToSqr(from)>0.0001&&gripPathClear(p,from,flat))return flat;
+        // Look for a nearby free space on either side of the hand. Keep the
+        // correction bounded so it cannot drag a victim through a solid tower.
+        double bestDistance=Double.POSITIVE_INFINITY;
+        Vec3 best=null;
+        for(double rise:new double[]{0.0,0.45,0.9}){
+            for(double radius:new double[]{0.45,0.9}){
+                for(int j=0;j<8;j++){
+                    double angle=j*Math.PI/4;
+                    Vec3 goal=desired.add(Math.cos(angle)*radius,rise,Math.sin(angle)*radius);
+                    Vec3 candidate=gripStep(from,goal);
+                    double score=candidate.distanceToSqr(desired)+rise*0.2;
+                    if(candidate.distanceToSqr(from)>0.0001&&score<bestDistance
+                            &&gripPathClear(p,from,candidate)){
+                        best=candidate;bestDistance=score;
+                    }
+                }
+            }
+        }
+        if(best!=null&&best.distanceToSqr(desired)<from.distanceToSqr(desired)+0.75)return best;
+        // Lift a little, then try the lateral route on the next sample.
+        Vec3 lift=from.add(0,0.45,0);
+        if(from.y<desired.y+1.0&&gripPathClear(p,from,lift))return lift;
+        return null;
+    }
+    private void releaseTowerGrip(ServerPlayer p,AdvancedAttack style,int age){
+        clearTowerGrip();pendingAttack=null;
+        // Apply the hit once, at the release, rather than knocking the victim
+        // away on the very tick the hand catches them.
+        p.hurt(damageSources().mobAttack(this),4.0f);
+        if(p.isAlive()){
+            p.setDeltaMovement(Vec3.ZERO);
+            p.fallDistance=0;
+            authoredImpulse(p,style==AdvancedAttack.HOOK?1.25:1.45,0.48);
+        }
+        System.out.println("[WTY PURSUER] HAND_RELEASE "+style+" age="+age);
+    }
     private void tickTowerGrip(AdvancedAttack style,int age){
         if(!(resolveLiving(pendingAttack) instanceof ServerPlayer p)||!eligibleTarget(p)
                 ||!PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance())){
+            if(towerGrip)System.out.println("[WTY PURSUER] HAND_RELEASE ineligible_or_light");
             clearTowerGrip();pendingAttack=null;return;
         }
         int contactEnd=style==AdvancedAttack.HOOK?24:30;
         int release=style==AdvancedAttack.HOOK?26:51;
-        Vec3 palm=towerHand(style,age,0,lockedBodyYaw);
+        Vec3 anchor=gripAnchor(style,age);
         if(!towerGrip){
-            if(age>=10&&age<=contactEnd&&handContact(p,style,age,lockedBodyYaw)){
-                towerGrip=true;towerGripOffset=p.position().subtract(palm);
-                p.hurt(damageSources().mobAttack(this),4.0f);
-                System.out.println("[WTY PURSUER] HAND_CONTACT "+style+" age="+age);
-            }else return;
+            if(age<10||age>contactEnd||!handContact(p,style,age,lockedBodyYaw))return;
+            towerGrip=true;towerGripStart=age;towerBlockedTicks=0;
+            // Hold the torso between the palm and fingers, not the original
+            // foot position at the edge of the tower.
+            double torso=p.getBbHeight()*0.58;
+            Vec3 offset=p.position().add(0,torso,0).subtract(anchor);
+            towerGripOffset=new Vec3(Mth.clamp(offset.x,-0.30,0.30),
+                Mth.clamp(offset.y,-0.25,0.25)-torso,Mth.clamp(offset.z,-0.30,0.30));
+            System.out.println("[WTY PURSUER] HAND_CONTACT "+style+" age="+age);
         }
-        if(age>=release){
+        if(age>=Math.max(release,towerGripStart+GRIP_MIN_TICKS)){
+            releaseTowerGrip(p,style,age);return;
+        }
+        Vec3 desired=anchor.add(towerGripOffset),from=p.position();
+        if(from.distanceToSqr(desired)>16){
             clearTowerGrip();pendingAttack=null;
-            authoredImpulse(p,style==AdvancedAttack.HOOK?1.25:1.45,0.48);
-            System.out.println("[WTY PURSUER] HAND_RELEASE "+style+" age="+age);return;
+            System.out.println("[WTY PURSUER] HAND_RELEASE outside_grip");return;
         }
-        Vec3 desired=palm.add(towerGripOffset),from=p.position();
-        double distance=desired.distanceTo(from);
-        // No movement through blocks, unloaded chunks or unexpectedly large corrections.
-        if(distance>2.0){clearTowerGrip();pendingAttack=null;return;}
-        int steps=Math.max(1,(int)Math.ceil(distance/0.2));
-        for(int i=1;i<=steps;i++){
-            Vec3 at=from.lerp(desired,i/(double)steps);
-            var box=p.getBoundingBox().move(at.subtract(from));
-            if(!inside(at)||!level().hasChunkAt(BlockPos.containing(at))||!level().noCollision(p,box)){
+        Vec3 next=gripDestination(p,from,desired);
+        if(next==null){
+            // A brief obstruction is not a missed grab. Never force a player
+            // through blocks; cancel only if there is no safe route for several ticks.
+            if(++towerBlockedTicks>=GRIP_BLOCKED_LIMIT){
                 clearTowerGrip();pendingAttack=null;
                 System.out.println("[WTY PURSUER] HAND_RELEASE blocked");return;
             }
-        }
+            next=from;
+        }else towerBlockedTicks=0;
         p.setDeltaMovement(Vec3.ZERO);p.fallDistance=0;
-        p.connection.teleport(desired.x,desired.y,desired.z,p.getYRot(),p.getXRot());
+        // Server-authoritative position while the clip owns the temporary grip.
+        // No permanent player flags or mounts to clean up on cancellation.
+        p.connection.teleport(next.x,next.y,next.z,p.getYRot(),p.getXRot());
         p.hurtMarked=true;
     }
     // A second contact never inherits permission from the first. The player can escape.
