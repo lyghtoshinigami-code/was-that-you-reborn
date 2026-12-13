@@ -27,6 +27,14 @@ public final class Evidence {
     public Confidence confidence() { return Confidence.DIRECT; }
     public Context context() { return report.origin().context(); }
 
+    @Override public boolean equals(Object other) {
+        return other instanceof Evidence e && id == e.id && acquiredAt == e.acquiredAt && report.equals(e.report);
+    }
+
+    @Override public int hashCode() {
+        return java.util.Objects.hash(id, report, acquiredAt);
+    }
+
     public boolean permits(Context context, Observation.Purpose purpose, long at) {
         return context().equals(context) && report.origin().source().purpose == purpose
             && acquiredAt <= at && report.validity().contains(at);
