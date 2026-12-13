@@ -106,6 +106,32 @@ class ExtensionTest {
         }
     }
 
+    @Test void extensionCannotRelabelProtectedOperationsAsPublicQueries() {
+        for (var effect : Set.of(Effect.PLAYED, Effect.COMPOSED, Effect.TURN_EMITTED, Effect.CHANGE_VERIFIED)) {
+            assertThrows(IllegalArgumentException.class, () -> Capability.define(V1, tool, "unsafe",
+                Check.class, Resource.READ_ONLY, effect, Set.of(Constraint.LOCAL_TRANSITION), Set.of(),
+                Set.of(Mode.ORDINARY)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> Capability.define(V1, tool, "unsafe",
+            Arguments.Communicate.class, Resource.READ_ONLY, Effect.REVIEWED,
+            Set.of(Constraint.LOCAL_TRANSITION), Set.of(), Set.of(Mode.ORDINARY)));
+        assertThrows(IllegalArgumentException.class, () -> Capability.define(V1, tool, "unsafe",
+            Check.class, Resource.READ_ONLY, Effect.OBSERVATION,
+            Set.of(Constraint.VISIBLE), Set.of(Output.VISIBLE_FEATURE), Set.of(Mode.DEAD_SILENCE)));
+    }
+
+    @Test void catalogSaturationKeepsTheExistingModules() {
+        try (var mind = new MindSession(SCOPE, () -> 1, Set.of(), true)) {
+            var registry = mind.tools();
+            for (int i = 0; i < 49; i++) registry.declare(new Manifest(V1, tool, 3, Set.of(describe(tool, "c" + i))));
+            var before = registry.catalog();
+            assertEquals(63, before.size());
+            assertThrows(IllegalArgumentException.class, () -> registry.declare(module));
+            assertEquals(before, registry.catalog());
+            assertEquals(Optional.of(Refusal.UNSUPPORTED), registry.inspect(CONTEXT, check).refusal());
+        }
+    }
+
     @Test void adapterFailureAndRecursiveCloseLeaveSessionUsable() {
         try (var mind = new MindSession(SCOPE, () -> 1, Set.of(), true)) {
             var registry = mind.tools();

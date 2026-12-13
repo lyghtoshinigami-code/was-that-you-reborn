@@ -93,6 +93,18 @@ public final class Capability {
                                     Resource resource, Effect effect, Set<Constraint> constraints,
                                     Set<Output> outputs, Set<Mode> modes) {
         if (tool.key.namespace().equals("wty")) throw new IllegalArgumentException("Reserved namespace");
+        boolean privateOperation = parameters == Arguments.Communicate.class || parameters == Arguments.Turn.class
+            || effect == PLAYED || effect == COMPOSED || effect == TURN_EMITTED
+            || constraints.contains(PRIVATE_AUTHORIZATION) || constraints.contains(AUTHORIZED_MATERIAL)
+            || constraints.contains(FRAGMENT_CONSENT);
+        if (privateOperation && resource != CHANNEL)
+            throw new IllegalArgumentException("Private operation requires the excluded channel");
+        if ((parameters == Arguments.Interaction.class || parameters == Arguments.Inspect.class
+                || effect == CHANGE_VERIFIED || outputs.contains(Output.OBSERVED_CHANGE)) && resource != NO_GRANT)
+            throw new IllegalArgumentException("No delegation for world changes or residence inspection");
+        if (modes.contains(Mode.DEAD_SILENCE) && (!constraints.contains(SOUND_ONLY)
+                || constraints.contains(VISIBLE) || outputs.contains(Output.VISIBLE_FEATURE)))
+            throw new IllegalArgumentException("Incompatible acoustic capability");
         return new Capability(version, tool, name, parameters, resource, effect, constraints, outputs, modes);
     }
 
@@ -143,7 +155,7 @@ public final class Capability {
 
     public record Cost(int slots, Boundary boundary, int maxTicks, int maxRouteRequestsPerTick) {
         public Cost {
-            java.util.Objects.requireNonNull(boundary);
+            Objects.requireNonNull(boundary);
             if (slots < 0 || maxTicks < 0 || maxRouteRequestsPerTick < 0)
                 throw new IllegalArgumentException("Negative cost");
         }
