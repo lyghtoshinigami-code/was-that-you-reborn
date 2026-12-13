@@ -17,7 +17,7 @@ import wasthatyou.darkness.PresencePulsePayload;
 public final class Omnipresence {
     private static final class Nearby {
         Vec3 anchor;
-        long nextPulse,nextAttempt;
+        long nextPulse,nextAttempt,nextNightAttempt;
         boolean physical;
         int lastKind=-1;
     }
@@ -52,7 +52,13 @@ public final class Omnipresence {
             return false;
         }
         if(n.physical){n.physical=false;n.nextPulse=now+100+level.random.nextInt(121);n.nextAttempt=now+240+level.random.nextInt(161);}
-        // Never replace the authored exposure escalation, including the 20–30 s repel window.
+        // Night patrol is independent of the light and exposure timer. A single
+        // physical identity still owns the slot; retry only once per second.
+        if(NocturnalPresenceRules.night(level.getDayTime())&&now>=n.nextNightAttempt){
+            n.nextNightAttempt=now+NocturnalPresenceRules.RETRY_TICKS;
+            if(PursuerManifestations.spawnNight(p))return true;
+        }
+        // Daytime retains the authored exposure escalation.
         if(exposure>0||light==0)return false;
         if(now>=n.nextPulse){
             n.nextPulse=now+(light<=7?120:360)+level.random.nextInt(light<=7?161:361);

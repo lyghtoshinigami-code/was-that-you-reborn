@@ -156,6 +156,16 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private int attackDelay,repath,visualReactionCooldown,repelLightTicks,attackPose;
     private BlackoutRegion bounds;
     private boolean temporary,natural;
+    private UUID nightOwner;
+    private double nightOrbitAngle;
+    private int nightOrbitStep;
+    boolean nightPatrol(){return nightOwner!=null;}
+    void beginNightPatrol(ServerPlayer owner){
+        nightOwner=owner.getUUID();
+        nightOrbitAngle=Math.atan2(getZ()-owner.getZ(),getX()-owner.getX());
+        entityData.set(V9_STALKING,true);
+        entityData.set(EYE_LEVEL,0);
+    }
     private int boundaryAge,boundaryWait,ignoreUntil,uninterested,previousBodyLight=-1,eyeGrace,lightMode,modeAge,clearLightTicks;
     private BlockPos roarTorch;
     private UUID roarPlayer;
@@ -170,6 +180,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private final java.util.Set<BlockPos> boundaryVisited=new java.util.HashSet<>();
     void markNatural(){natural=true;}
     private int tolerance(){
+        if(nightPatrol())return 15;
         int adapted=PursuerAdaptation.tolerance((ServerLevel)level());
         return targetMemory.active(tickCount)?PursuerLightRules.huntTolerance(adapted,PursuerAdaptation.repelThreshold(),acousticOnly()):adapted;
     }
@@ -281,7 +292,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     boolean canHearVoice(ServerPlayer player){
         ensureBounds();
-        return !acousticOnly()&&!repelling()&&!transforming()&&!lightRoaring()&&tickCount>=ignoreUntil
+        return !nightPatrol()&&!acousticOnly()&&!repelling()&&!transforming()&&!lightRoaring()&&tickCount>=ignoreUntil
             &&eligibleMemoryTarget(player)&&PursuerPerception.canHear(true,true,position().distanceTo(player.position()),PursuerHuntRules.ACTION_HEARING);
     }
     private double acousticPriority;
@@ -481,6 +492,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         acousticSearch(sample);
     }
     void hear(Vec3 source,ServerPlayer player){
+        if(nightPatrol())return;
         if(acousticOnly()){hearAcoustic(source,player,55);return;}
         if(comparisonPreview())return;
         if(transforming()||repelling()||!isAlive()||tickCount<ignoreUntil)return;
@@ -580,7 +592,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(!inside(sample)||!level().hasChunkAt(BlockPos.containing(sample)))return false;
             if(level().getFluidState(BlockPos.containing(sample)).is(net.minecraft.tags.FluidTags.LAVA))return false;
             int next=bodyLight(sample);
-            if(!PursuerLightRules.canMove(last,next,safe,PursuerAdaptation.repelThreshold()))return false;
+            if(!nightPatrol()&&!PursuerLightRules.canMove(last,next,safe,PursuerAdaptation.repelThreshold()))return false;
             last=next;
         }
         return true;
@@ -635,6 +647,42 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return last<=safe||maxNodes!=Integer.MAX_VALUE;
     }
     private void patrol(){roam(null);}
+    private void tickNightPatrol(){
+        var server=(ServerLevel)level();
+        var owner=server.getServer().getPlayerList().getPlayer(nightOwner);
+        if(owner==null||owner.level()!=level()||!owner.isAlive()||owner.isSleeping()
+                ||!NocturnalPresenceRules.night(server.getDayTime())){discard();return;}
+        // This is ambient staging, not target acquisition: no sensory memory or attacks.
+        entityData.set(VISUAL_CONFIRMED,false);entityData.set(EYE_LEVEL,0);
+        entityData.set(INVESTIGATING,false);entityData.set(V9_STALKING,true);
+        setRunIntent(false);updateRoamMotion();
+        Vec3 anchor=owner.position();
+        double distance=position().subtract(anchor).horizontalDistance();
+        if(roamGoal!=null&&!getNavigation().isDone()&&roamStall<8
+                &&roamGoal.subtract(anchor).horizontalDistance()<=20
+                &&distance>=5&&darkPath(getNavigation().getPath(),2))return;
+        getNavigation().stop();roamGoal=null;
+        if(tickCount<roamRetry)return;
+        roamRetry=tickCount+4;
+        for(int i=0;i<8;i++){
+            double angle=nightOrbitAngle+(0.55+i*0.65);
+            double radius=8+(nightOrbitStep%3)*2;
+            BlockPos base=BlockPos.containing(anchor.add(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
+            for(int dy:new int[]{0,-1,1,-2,2,-3,3}){
+                var q=base.above(dy);
+                if(!level().hasChunkAt(q)||!level().hasChunkAt(q.below())||!level().getBlockState(q.below()).isSolidRender(level(),q.below()))continue;
+                Vec3 point=Vec3.atBottomCenterOf(q);
+                if(!NocturnalPresenceRules.orbitDistance(point.subtract(anchor).horizontalDistance())||position().distanceToSqr(point)<4)continue;
+                Path path=route(point);
+                if(path!=null&&getNavigation().moveTo(path,PursuerHuntRules.PATROL_SPEED)){
+                    roamGoal=point;roamStall=0;nightOrbitAngle=angle;nightOrbitStep++;return;
+                }
+            }
+        }
+        // If the player is inside a sealed structure or a narrow passage, keep
+        // wandering along reachable ground rather than standing still or teleporting.
+        roamRetry=0;roam(null);
+    }
     private void clearBoundary(){boundaryAge=boundaryWait=clearLightTicks=0;boundaryVisited.clear();boundaryAnchor=null;lastBoundaryPosition=null;stalledTicks=0;failedLightEscapes=0;settledLight=-1;edgeRetry=0;roarTorch=null;roarPlayer=null;roarHand=null;leaveAfterFlee=false;lightMode(0);}
     private void abandon(){
         clearBoundary();targetMemory.clear();attention.clear();heard=null;heardPlayer=focusedPlayer=null;resetSearch();nextHuntRoute=0;
@@ -984,6 +1032,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             beginCorneredExit(boundaryAnchor!=null?boundaryAnchor:heard!=null?heard:position());
             return;
         }
+        if(nightPatrol()){tickNightPatrol();return;}
         repelLightTicks=PursuerLightRules.directlyRepelled(ownLight,PursuerAdaptation.repelThreshold())?repelLightTicks+1:0;
         if(repelLightTicks>=3){
             wasthatyou.darkness.LightPlacement.awardPhysicalRepel((ServerLevel)level(),blockPosition(),BlockPos.containing(getX(),getY()+1,getZ()),PursuerAdaptation.repelThreshold());

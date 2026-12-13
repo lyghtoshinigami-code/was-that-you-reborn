@@ -29,7 +29,8 @@ public final class PursuerManifestations {
             var e=entry.getValue();var p=e.owner();
             boolean end=!online.contains(entry.getKey())||!p.isAlive()||p.isCreative()||p.isSpectator()
                     ||p.isSleeping()||p.hasDisconnected()||p.level()!=e.entity().level()
-                    ||p.distanceToSqr(e.entity())>(e.entity().repelling()?32*32:PursuerHuntRules.ROAM_RADIUS*PursuerHuntRules.ROAM_RADIUS)||!e.entity().isAlive()||BlackoutEvents.suppresses(p);
+                    ||p.distanceToSqr(e.entity())>(e.entity().repelling()?32*32:PursuerHuntRules.ROAM_RADIUS*PursuerHuntRules.ROAM_RADIUS)||!e.entity().isAlive()||BlackoutEvents.suppresses(p)
+                    ||e.entity().nightPatrol()&&!NocturnalPresenceRules.night(p.serverLevel().getDayTime());
             if(end)e.entity().discard();
             else if(!e.entity().repelling())e.entity().followRegion(p);
             return end;
@@ -46,7 +47,17 @@ public final class PursuerManifestations {
     public static boolean near(ServerPlayer p,double radius){
         return active.values().stream().anyMatch(e->e.entity().isAlive()&&e.entity().level()==p.level()&&e.entity().distanceToSqr(p)<=radius*radius);
     }
-    public static boolean spawn(ServerPlayer p,boolean cave){
+    public static boolean spawn(ServerPlayer p,boolean cave){return spawn(p,cave,false);}
+    static boolean spawnNight(ServerPlayer p){return NocturnalPresenceRules.night(p.serverLevel().getDayTime())&&spawn(p,false,true);}
+    /** Only an ambient body can yield its slot to a special event. */
+    static void releaseNightPatrol(){
+        active.entrySet().removeIf(entry->{
+            var mob=entry.getValue().entity();
+            if(!mob.nightPatrol())return false;
+            mob.discard();return true;
+        });
+    }
+    private static boolean spawn(ServerPlayer p,boolean cave,boolean night){
         if(active(p))return true;
         if(!ManifestationController.free()||BlackoutEvents.eventActive()){ManifestationController.requestHumanoidExit();return false;}
         var level=p.serverLevel();
@@ -54,7 +65,7 @@ public final class PursuerManifestations {
         Vec3 eye=p.getEyePosition(),look=p.getLookAngle();
         double start=level.random.nextDouble()*Math.PI*2;
         // Search a bounded annulus, without loading chunks or teleporting a failed body.
-        for(int radius:(cave?new int[]{5,7,9}:new int[]{3,4,5,7,9}))for(int i=0;i<12;i++){
+        for(int radius:(night?new int[]{8,12,16}:cave?new int[]{5,7,9}:new int[]{3,4,5,7,9}))for(int i=0;i<12;i++){
             double a=start+i*Math.PI/6;
             var base=p.blockPosition().offset((int)Math.round(Math.cos(a)*radius),0,(int)Math.round(Math.sin(a)*radius));
             for(int dy:new int[]{0,1,-1,2,-2}){
@@ -66,7 +77,7 @@ public final class PursuerManifestations {
                 if(direction.lengthSqr()<9||direction.normalize().dot(look)>0.20)continue;
                 int block=wasthatyou.darkness.FunctionalDynamicLight.blockLight(level,q);
                 int sky=level.getBrightness(LightLayer.SKY,q);
-                if(DarknessRules.effectiveLight(block,sky,level.getDayTime())>0)continue;
+                if(!night&&DarknessRules.effectiveLight(block,sky,level.getDayTime())>0)continue;
                 // Cavern candidate must fit a generous open pocket, not a narrow shaft.
                 if(cave&&!chamber(level,q))continue;
                 var mob=EncounterEntities.LISTENER.create(level);
@@ -76,10 +87,22 @@ public final class PursuerManifestations {
                     mob.getBoundingBox().intersects(p.getBoundingBox())||seenByOtherPlayer(level,p,pos)){mob.discard();continue;}
                 var path=mob.getNavigation().createPath(p.blockPosition(),0);
                 if(cave&&(path==null||!path.canReach())){mob.discard();continue;}
-                if(!cave&&(path==null||path.getNodeCount()<2)){mob.discard();continue;}
+                if(!night&&!cave&&(path==null||path.getNodeCount()<2)){mob.discard();continue;}
+                if(night&&(path==null||path.getNodeCount()<2)){
+                    // A closed illuminated house need not be reachable: the creature only needs space to roam outside it.
+                    boolean roamable=false;
+                    for(int[] offset:new int[][]{{4,0},{-4,0},{0,4},{0,-4}}){
+                        var at=q.offset(offset[0],0,offset[1]);
+                        if(!level.hasChunkAt(at))continue;
+                        var local=mob.getNavigation().createPath(at,1);
+                        if(local!=null&&local.getNodeCount()>=2){roamable=true;break;}
+                    }
+                    if(!roamable){mob.discard();continue;}
+                }
                 // Route validation is not a sensory sample: do not give the AI the live target position.
                 mob.bind(new BlackoutRegion(p.blockPosition().getX(),p.blockPosition().getY(),p.blockPosition().getZ(),PursuerHuntRules.ROAM_RADIUS,PursuerHuntRules.ROAM_HEIGHT));
                 mob.markTemporary();mob.markNatural();
+                if(night)mob.beginNightPatrol(p);
                 if(level.addFreshEntity(mob)&&ManifestationController.owns(mob)){track(p,mob);mob.setYBodyRot(mob.getYRot());mob.setYHeadRot(mob.getYRot());return true;}
                 mob.discard();
             }
