@@ -126,16 +126,15 @@ public final class ObserverRuntime implements AutoCloseable {
             long core = elapsed(before);
             long cleanup = timer.getAsLong();
             input.clear();
-            long adapter = Math.addExact(adapterNanos, Math.addExact(overhead, elapsed(cleanup)));
-            adapterNanos = 0;
-            boolean suspend = budget.record(core, adapter);
             if (++windowTick == TickBudget.WINDOW) {
                 windowTick = 0;
                 int occupied = observer.summary().knowledge().occupied();
                 lastGrowth = occupied - occupiedAtBoundary;
                 occupiedAtBoundary = occupied;
             }
-            if (suspend) suspend(Fault.BUDGET);
+            long adapter = Math.addExact(adapterNanos, Math.addExact(overhead, elapsed(cleanup)));
+            adapterNanos = 0;
+            if (budget.record(core, adapter)) suspend(Fault.BUDGET);
         } catch (RuntimeException failure) {
             suspend(phase);
         }

@@ -62,11 +62,11 @@ public final class MindInitializer implements ModInitializer {
     }
 
     public static void acceptedSound(ServerLevel level, Vec3 position) {
+        long start = System.nanoTime();
         var server = level.getServer();
         if (!server.isSameThread()) return;
         var runtime = get(server);
         if (runtime == null || !runtime.active()) return;
-        long start = System.nanoTime();
         try {
             runtime.acceptedSound(level.dimension().location().toString(), position.x, position.y, position.z, start);
         } catch (RuntimeException failure) {
@@ -75,7 +75,8 @@ public final class MindInitializer implements ModInitializer {
     }
 
     private static void tick(MinecraftServer server) {
+        long start = System.nanoTime();
         var runtime = get(server);
-        if (runtime != null && runtime.active()) runtime.endTick(System.nanoTime());
+        if (runtime != null && runtime.active()) runtime.endTick(start);
     }
 }
