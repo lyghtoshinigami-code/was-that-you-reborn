@@ -65,6 +65,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Integer> ADVANCED_ATTACK=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private AdvancedAttack advancedAttack(){int id=entityData.get(ADVANCED_ATTACK);return id>=0&&id<ADVANCED_VALUES.length?ADVANCED_VALUES[id]:AdvancedAttack.NONE;}
     private int advancedSequence,nextAdvanceProbe,nextGapProbe,nextBoostProbe;
+    // A flat-ground burst supplements galloping; it is not a replacement for locomotion.
+    private static final int BURST_RUN_TICKS=30,BURST_RECOVERY_TICKS=100;
+    private int groundedRunTicks;
     private Vec3 leapFrom,leapTo;
     private int leapFlight,leapAge;
     private double leapHeight;
@@ -1052,7 +1055,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private boolean tryRouteLeap(Vec3 goal,boolean roaming){
         if(goal==null||!mobilityReady()||targeting()||uprightStage()!=0)return false;
         if(!inside(goal)||!level().hasChunkAt(BlockPos.containing(goal)))return false;
-        if(!tryGapLeap(goal)&&!tryForwardBurst(goal))return false;
+        // Patrol uses the authored walk unless terrain actually needs a crossing.
+        // Flat bursts are reserved for sustained fast navigation (including sound investigation).
+        if(!tryGapLeap(goal)&&(roaming||!tryForwardBurst(goal)))return false;
         leapRoamGoal=roaming?goal:null;
         System.out.println("[WTY PURSUER] ROUTE_LEAP mode="+(roaming?"ROAM":"NAVIGATE"));
         return true;
@@ -1126,6 +1131,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private void beginAuthoredLeap(AdvancedAttack style,ServerPlayer target,Vec3 landing,double height,int flight){
         beginAdvanced(style,target,landing);
+        groundedRunTicks=0;
+        nextBoostProbe=Math.max(nextBoostProbe,tickCount+flight+BURST_RECOVERY_TICKS);
         leapFrom=position();leapTo=landing;leapHeight=height;leapFlight=flight;leapAge=0;
         setNoGravity(true);setDeltaMovement(Vec3.ZERO);
     }
@@ -1200,7 +1207,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         double distance=delta.horizontalDistance();
         if(distance<0.15||distance>6.8||Math.abs(delta.y)>0.8)return false;
         Vec3 direction=new Vec3(delta.x,0,delta.z).normalize();
-        if(distance>=2.5&&distance<3.6&&advancedSequence%4==3){
+        if(distance>=2.5&&distance<3.6&&advancedSequence%4==3&&tickCount>=nextBoostProbe){
             Vec3 landing=position().add(direction.scale(Math.max(1.0,distance-1.2)));
             if(runningSegment(position(),landing)&&clearLeap(landing,1.0)){
                 beginAuthoredLeap(AdvancedAttack.LUNGE,target,landing,1.0,10);return true;
@@ -1301,27 +1308,28 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         if(best==null)return false;
         beginAuthoredLeap(AdvancedAttack.GAP,null,best.landing,best.height,best.flight);
-        nextGapProbe=tickCount+best.flight;nextBoostProbe=tickCount+best.flight;
+        // Keep gap traversal responsive; never reset the optional flat-burst recovery.
+        nextGapProbe=tickCount+best.flight+6;
         System.out.println("[WTY PURSUER] SHORTCUT span="+best.span+" routePreference="+saving);
         return true;
     }
     private boolean tryForwardBurst(Vec3 destination){
-        if(!mobilityReady()||tickCount<nextBoostProbe)return false;
-        nextBoostProbe=tickCount+4;
+        if(!mobilityReady()||!runIntent||groundedRunTicks<BURST_RUN_TICKS
+                ||getNavigation().isDone()||tickCount<nextBoostProbe)return false;
         Vec3 toward=destination.subtract(position());
         double distance=toward.horizontalDistance();
-        // The remaining route length only prevents overshooting its waypoint.
-        // No visibility, player proximity, attack cooldown or target is required.
-        if(distance<2.25)return false;
+        // Only a long, nearly level route warrants a burst. The route, not a
+        // player's position or visibility, owns the destination.
+        if(distance<9.0||Math.abs(toward.y)>1.0)return false;
+        nextBoostProbe=tickCount+12;
         Vec3 dir=new Vec3(toward.x,0,toward.z).normalize();
         double maxTravel=Math.min(7.0,distance-0.35);
-        for(double travel=maxTravel;travel>=1.8;travel-=0.75){
+        for(double travel=maxTravel;travel>=4.5;travel-=0.75){
             Vec3 landing=position().add(dir.scale(travel));
             if(!runningSegment(position(),landing)||!clearLeap(landing,1.25))continue;
             int flight=Mth.clamp((int)Math.ceil(travel/0.62),6,14);
             beginAuthoredLeap(AdvancedAttack.BOOST,null,landing,1.25,flight);
-            nextBoostProbe=tickCount+flight+1;
-            System.out.println("[WTY PURSUER] FORWARD_BURST travel="+travel+" flight="+flight);
+            System.out.println("[WTY PURSUER] FORWARD_BURST travel="+travel+" flight="+flight+" recovery="+BURST_RECOVERY_TICKS);
             return true;
         }
         return false;
@@ -1811,6 +1819,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         super.tick();
         if(!server)return;
         double horizontalMotion=position().subtract(before).horizontalDistance();
+        // Count actual ordinary ground travel, not an attack animation or an
+        // authored leap. Idle, patrol, targeting and light reactions reset it.
+        if(runIntent&&attackPose==0&&leapFrom==null&&onGround()
+                &&!getNavigation().isDone()&&!targeting()&&!repelling()&&!transforming()
+                &&lightMode==0&&uprightStage()==0&&!silenceIntro()&&horizontalMotion>0.03)
+            groundedRunTicks=Math.min(BURST_RUN_TICKS,groundedRunTicks+1);
+        else groundedRunTicks=0;
         entityData.set(LOCOMOTION,horizontalMotion>0.008&&!targeting()&&!repelling()&&!transforming()?(runIntent?2:1):0);
         if(visualReactionCooldown>0)visualReactionCooldown--;
         if(!ManifestationController.owns(this)){discard();return;}
