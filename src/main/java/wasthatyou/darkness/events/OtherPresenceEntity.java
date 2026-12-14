@@ -148,11 +148,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
     private void equipWoodTool(ServerLevel level,net.minecraft.world.level.block.state.BlockState state){
         var memory=PresenceMemory.get(level);String action=PresenceMemory.miningAction(state);
-        float best=getMainHandItem().getDestroySpeed(state);
+        boolean mining=instruction==PresenceTraining.Intent.MINE;
+        float best=mining&&!knownHarvestTool(level,state,getMainHandItem())?0:getMainHandItem().getDestroySpeed(state);
         int slot=-1;
         for(int i=0;i<inventory.getContainerSize();i++){
             var stack=inventory.getItem(i);
-            if(stack.isEmpty()||memory.skill(stack,action)==0)continue;
+            if(stack.isEmpty()||memory.skill(stack,action)==0||(mining&&!knownHarvestTool(level,state,stack)))continue;
             float speed=stack.getDestroySpeed(state);
             if(speed>best){best=speed;slot=i;}
         }
@@ -219,7 +220,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 }else{getNavigation().stop();if(instruction==PresenceTraining.Intent.COME)finishInstruction(level,true);}
                 lookAtPoint(p.getEyePosition());
             }
-            case WOOD -> {if(!workWood(level))finishInstruction(level,false);}
+            case WOOD,MINE -> {if(!workWood(level))finishInstruction(level,false);}
             case OBSERVE -> {if(hasLineOfSight(p)){lookAtPoint(p.getEyePosition());getNavigation().stop();}}
             case WAIT -> {getNavigation().stop();}
             case OPEN,CLOSE -> finishInstruction(level,doorInteraction(level,instruction==PresenceTraining.Intent.OPEN));
@@ -241,6 +242,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.MISS&&!hit.getBlockPos().equals(pos))return;
         var memory=PresenceMemory.get(level);
         memory.learnSkill(player.getMainHandItem(),PresenceMemory.miningAction(state));
+        memory.learnSkill(player.getMainHandItem(),blockSkill(state));
         if(state.is(net.minecraft.tags.BlockTags.LOGS)){
             memory.learnActivity(level,subject,pos,"wood_break_seen");
             observedWood=pos.immutable();observedWoodAge=age;
@@ -259,6 +261,22 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }
         return false;
     }
+    private static String blockSkill(net.minecraft.world.level.block.state.BlockState state){
+        return "mined_"+net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
+    }
+    private boolean knownHarvestTool(ServerLevel level,net.minecraft.world.level.block.state.BlockState state,net.minecraft.world.item.ItemStack stack){
+        return !stack.isEmpty()&&stack.isCorrectToolForDrops(state)&&stack.getDestroySpeed(state)>1&&PresenceMemory.get(level).skill(stack,blockSkill(state))>0;
+    }
+    private boolean practiceTarget(ServerLevel level,BlockPos pos){
+        if(instruction!=PresenceTraining.Intent.MINE)return naturalWood(level,pos);
+        if(!level.hasChunkAt(pos))return false;
+        var state=level.getBlockState(pos);
+        if(!state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_PICKAXE)||state.hasBlockEntity()||state.getDestroySpeed(level,pos)<=0)return false;
+        if(!net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace().equals("minecraft"))return false;
+        if(knownHarvestTool(level,state,getMainHandItem()))return true;
+        for(int i=0;i<inventory.getContainerSize();i++)if(knownHarvestTool(level,state,inventory.getItem(i)))return true;
+        return false;
+    }
     private void cancelWood(ServerLevel level){
         if(woodTarget!=null)level.destroyBlockProgress(getId(),woodTarget,-1);
         woodTarget=null;breakTicks=0;
@@ -271,7 +289,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         BlockPos origin=blockPosition();
         var candidates=new java.util.ArrayList<BlockPos>();
         for(BlockPos q:BlockPos.betweenClosed(origin.offset(-10,-2,-10),origin.offset(10,3,10))){
-            if(!level.hasChunkAt(q)||failedWood.containsKey(q)||!level.getBlockState(q).is(net.minecraft.tags.BlockTags.LOGS)||!visibleBlock(level,q)||!naturalWood(level,q))continue;
+            if(!level.hasChunkAt(q)||failedWood.containsKey(q)||!practiceTarget(level,q)||!visibleBlock(level,q))continue;
             candidates.add(q.immutable());
         }
         candidates.sort(java.util.Comparator.comparingDouble(q->distanceToSqr(Vec3.atCenterOf(q))+(observedWood!=null&&age-observedWoodAge<1200?Vec3.atCenterOf(q).distanceToSqr(Vec3.atCenterOf(observedWood))*.08:0)));
@@ -309,7 +327,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
     private boolean workWood(ServerLevel level){
         if(woodTarget==null&&!chooseWood(level))return false;
-        if(!naturalWood(level,woodTarget))return failWood(level,"target_changed");
+        if(!practiceTarget(level,woodTarget))return failWood(level,"target_changed");
         if(!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING))return failWood(level,"mobgriefing_disabled");
         if(age>=planDeadline)return failWood(level,"plan_timeout");
         Vec3 at=Vec3.atCenterOf(woodTarget);
@@ -327,9 +345,13 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(breakTicks==0){equipWoodTool(level,level.getBlockState(woodTarget));OtherPresenceConfig.log("BODY breaking wood="+woodTarget);}
         planPhase="breaking";getNavigation().stop();lookAtPoint(at);
         if(breakTicks%8==0)swing(net.minecraft.world.InteractionHand.MAIN_HAND);
-        int requiredTicks=Math.max(5,(int)Math.ceil(60.0/Math.max(1f,getMainHandItem().getDestroySpeed(level.getBlockState(woodTarget)))));
+        var currentState=level.getBlockState(woodTarget);
+        float hardness=currentState.getDestroySpeed(level,woodTarget);
+        int requiredTicks=Math.max(5,(int)Math.ceil(Math.max(.1f,hardness)*30.0/Math.max(1f,getMainHandItem().getDestroySpeed(currentState))));
+        if(requiredTicks>300)return failWood(level,"too_hard");
         level.destroyBlockProgress(getId(),woodTarget,Math.min(9,breakTicks*10/requiredTicks));
         if(++breakTicks>=requiredTicks){
+            boolean mining=instruction==PresenceTraining.Intent.MINE;
             BlockPos broken=woodTarget;cancelWood(level);woodPath=null;
             var state=level.getBlockState(broken);
             var tool=getMainHandItem();
@@ -339,12 +361,13 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(success){
                 if(harvest)net.minecraft.world.level.block.Block.dropResources(state,level,broken,blockEntity,this,tool);
                 PresenceMemory.get(level).learnSkill(tool,PresenceMemory.miningAction(state));
+                PresenceMemory.get(level).learnSkill(tool,blockSkill(state));
                 if(tool.getDestroySpeed(state)>1)tool.hurtAndBreak(1,this,net.minecraft.world.entity.EquipmentSlot.MAINHAND);
-                PresenceMemory.get(level).learnActivity(level,subject,broken,"wood_break_practiced");
+                PresenceMemory.get(level).learnActivity(level,subject,broken,mining?"mining_practiced":"wood_break_practiced");
             }
-            lastResult=success?"wood_completed":"break_rejected";planPhase="complete";
+            lastResult=success?(mining?"mining_completed":"wood_completed"):"break_rejected";planPhase="complete";
             OtherPresenceConfig.log("RESULT wood success="+success+" target="+broken);
-            if(training&&instruction==PresenceTraining.Intent.WOOD)finishInstruction(level,success);
+            if(training&&(instruction==PresenceTraining.Intent.WOOD||instruction==PresenceTraining.Intent.MINE))finishInstruction(level,success);
             else {curiosity.result(success);curiosity.action=PresenceCuriosity.Action.WATCH;}
             woodRetry=age+160;curiosity.nextDecision=age+40;return true;
         }

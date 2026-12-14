@@ -11,14 +11,14 @@ import java.util.concurrent.CompletableFuture;
 
 /** Optional local interpreter. No command execution, world access or raw chat retention. */
 final class PresenceTraining {
-    enum Intent { COME, FOLLOW, WOOD, OBSERVE, WAIT, FREE, OPEN, CLOSE, PICKUP, PLACE, PRAISE, RETRY, UNKNOWN }
+    enum Intent { COME, FOLLOW, WOOD, MINE, OBSERVE, WAIT, FREE, OPEN, CLOSE, PICKUP, PLACE, PRAISE, RETRY, UNKNOWN }
     private static final HttpClient HTTP=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     static CompletableFuture<Intent> interpret(String input){
         if(input.length()>240)return CompletableFuture.completedFuture(Intent.UNKNOWN);
         var json=new JsonObject();
         json.addProperty("model",System.getProperty("wty.qwen.model","qwen3.5:2b"));
         json.addProperty("stream",false);json.addProperty("think",false);
-        json.addProperty("prompt","Classifique a instrução em português em UMA palavra da lista: COME (vem cá), FOLLOW (segue), WOOD (pega madeira), OBSERVE (observe), WAIT (espere), FREE (livre/pare), OPEN (abra porta), CLOSE (feche porta), PICKUP (recolha), PLACE (coloque um bloco), PRAISE (elogio), RETRY (tente novamente), UNKNOWN. Não execute nada. Texto: "+input);
+        json.addProperty("prompt","Classifique a instrução em português em UMA palavra da lista: COME (vem cá), FOLLOW (segue), WOOD (pega madeira), MINE (minere pedra ou minério), OBSERVE (observe), WAIT (espere), FREE (livre/pare), OPEN (abra porta), CLOSE (feche porta), PICKUP (recolha), PLACE (coloque um bloco), PRAISE (elogio), RETRY (tente novamente), UNKNOWN. Não execute nada. Texto: "+input);
         var options=new JsonObject();options.addProperty("temperature",0);options.addProperty("num_predict",24);json.add("options",options);
         var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:11434/api/generate")).timeout(Duration.ofSeconds(15)).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.toString())).build();
         return HTTP.sendAsync(req,HttpResponse.BodyHandlers.ofString()).thenApply(response->{
@@ -33,6 +33,7 @@ final class PresenceTraining {
             case "vem ca","venha","come" -> Intent.COME;
             case "me segue","siga me","follow" -> Intent.FOLLOW;
             case "pega madeira","corta madeira","wood" -> Intent.WOOD;
+            case "minera","minere","minera pedra","pega minerio","mine" -> Intent.MINE;
             case "olha","observe","observe me" -> Intent.OBSERVE;
             case "espera","wait" -> Intent.WAIT;
             case "livre","pare","free" -> Intent.FREE;
