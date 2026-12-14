@@ -231,7 +231,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         aimPending=true;
     }
     boolean aimBlock(ServerLevel l,BlockPos pos){
-        if(!training)return true;
+        if(!training){lookAtPoint(Vec3.atCenterOf(pos));return true;}
         if(!l.hasChunkAt(pos))return false;
         var shape=l.getBlockState(pos).getShape(l,pos);
         if(shape.isEmpty())return false;
@@ -242,7 +242,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         aimAt(point);return false;
     }
     boolean aimPlacement(ServerLevel l,BlockPos pos){
-        if(!training)return true;
+        if(!training){lookAtPoint(Vec3.atCenterOf(pos));return true;}
         if(!l.hasChunkAt(pos)||!l.getBlockState(pos).isAir())return false;
         var current=crosshairRay(l,4.5);
         if(current.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK&&current.getBlockPos().relative(current.getDirection()).equals(pos))return true;
