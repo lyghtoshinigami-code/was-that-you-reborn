@@ -385,7 +385,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         return hit.getType()==net.minecraft.world.phys.HitResult.Type.MISS;
     }
     private int pickupDrop(ServerLevel level,net.minecraft.world.entity.item.ItemEntity item){
-        if(!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)||!item.isAlive()||item.hasPickUpDelay()||!touchingDrop(item)||!clearPickupContact(level,item))return 0;
+        if(!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)||!item.isAlive()||item.hasPickUpDelay()||!worthwhileDrop(item.getItem())||!touchingDrop(item)||!clearPickupContact(level,item))return 0;
         var before=item.getItem();int count=before.getCount();
         var remainder=inventory.addItem(before.copy());int taken=count-remainder.getCount();
         if(taken<=0)return 0;
@@ -873,8 +873,13 @@ public final class OtherPresenceEntity extends PathfinderMob {
         return false;
     }
     void rememberDrop(BlockPos pos){dropOrigin=pos.immutable();dropEarliest=age+10;dropUntil=age+180;nextDropRoute=age;trackedDropId=-1;}
+    private boolean worthwhileDrop(net.minecraft.world.item.ItemStack stack){
+        if(!training||!solo)return true;
+        if(stack.is(net.minecraft.world.item.Items.DIRT)&&carriedCount(x->x.is(net.minecraft.world.item.Items.DIRT))>=24)return false;
+        return true;
+    }
     private boolean eligibleDrop(net.minecraft.world.entity.item.ItemEntity item){
-        return item.isAlive()&&hasSpaceFor(item.getItem())&&failedDrops.getOrDefault(item.getId(),0)<=age;
+        return item.isAlive()&&worthwhileDrop(item.getItem())&&hasSpaceFor(item.getItem())&&failedDrops.getOrDefault(item.getId(),0)<=age;
     }
     private boolean routeToDrop(ServerLevel level,net.minecraft.world.entity.item.ItemEntity item){
         var center=item.blockPosition();
@@ -972,6 +977,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             lastHomeVisit=age;returningHome=false;
             if(night){
                 memory.recordHomeNight(day);
+                if(training&&!visionDark&&survival.needsLight(this,inventory)&&(playerBrain.goal()==PresencePlayerBrain.Goal.CRAFT||playerBrain.goal()==PresencePlayerBrain.Goal.SMELT||playerBrain.goal()==PresencePlayerBrain.Goal.FURNACE||playerBrain.goal()==PresencePlayerBrain.Goal.NONE))return false;
                 if(playerBrain.goal()!=PresencePlayerBrain.Goal.NONE){playerBrain.interrupt();autonomousMining=false;resourceTarget=null;foodTarget=null;cancelWood(level);exploreTarget=null;}
                 getNavigation().stop();planPhase="home_rest";return true;
             }
@@ -1081,7 +1087,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 else if(houseProject.needsPlanks(this,level)&&hasHouseTimber(level)&&playerBrain.available(PresencePlayerBrain.Goal.CRAFT,age))goal=PresencePlayerBrain.Goal.CRAFT;
                 else if(playerBrain.available(PresencePlayerBrain.Goal.WOOD,age))goal=PresencePlayerBrain.Goal.WOOD;
             }
-            if(solo&&permitted&&!hungry&&drop==null){
+            if(solo&&permitted&&drop==null&&(!hungry||carriedCount(x->x.is(net.minecraft.world.item.Items.WHEAT))>=3)){
                 var essential=survival.survivalGoal(this,level,inventory,pick,table,nearbyTable,stone,logs,planks,sticks);
                 if(essential!=PresencePlayerBrain.Goal.NONE&&playerBrain.available(essential,age))goal=essential;
             }
