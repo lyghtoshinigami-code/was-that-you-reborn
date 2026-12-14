@@ -25,6 +25,8 @@ final class PresenceTerrainRecovery {
     private BlockPos pillar,breaking;
     private Direction stair;
     String status(){return active?"escaping":"monitoring";}
+    int workProgress(){return breakTicks;}
+    void requestProbe(OtherPresenceEntity b,int age){anchor=b.position();since=age-100;nextCheck=age;retry=age;exitUntil=0;}
     private static boolean air(ServerLevel l,BlockPos p){
         return l.hasChunkAt(p)&&l.getBlockState(p).getCollisionShape(l,p).isEmpty()&&l.getFluidState(p).isEmpty();
     }

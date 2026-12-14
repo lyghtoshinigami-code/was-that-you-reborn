@@ -507,6 +507,7 @@ final class PresenceSurvival {
         }
         if(slot>=0)equip(body,inventory,slot);
     }
+    void replanMovement(){nextRetreat=0;nextAction=0;}
     private int disengageUntil;
     private LivingEntity disengagingFrom;
     private void retreat(OtherPresenceEntity body,LivingEntity danger,double desired){

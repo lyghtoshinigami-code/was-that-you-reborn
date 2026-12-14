@@ -125,6 +125,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private int mineReturnRetry,mineReturnProgressAge,mineReturnCooldown;
     private Vec3 mineReturnProgress;
     private int exploredLegs,nextOpportunityScan,nextCaveSearch,opportunityUntil;
+    private final PresenceProgressWatch progressWatch=new PresenceProgressWatch();
+    private int replanStreak,lastReplan=-1000;
+    private BlockPos replanRegion;
+    private final java.util.Map<BlockPos,Integer> rejectedRoutes=new java.util.HashMap<>();
     private PresencePlayerBrain.Goal noticedOpportunity=PresencePlayerBrain.Goal.NONE;
     private BlockPos caveTarget;
     private Vec3 caveProgress;
@@ -169,7 +173,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     public boolean playerLikeTarget(){return soloActive()&&ManifestationController.owns(this);}
     String diagnostics(){
         return String.format(java.util.Locale.ROOT,"training=%s action=%s instruction=%s curiosity=%.2f caution=%.2f confidence=%.2f boredom=%.2f persistence=%.2f wood=%s route=%s head=%s inventory=%s phase=%s result=%s failedTargets=%d gait=%s context=%s habits=%d/%d/%d/%d",
-            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" survival="+survival.status()+" brain="+playerBrain.status(age)+" solo="+solo+" home="+(level() instanceof ServerLevel l?PresenceMemory.get(l).home(l):null)+" affect="+temperament.status()+" dark="+visionDark+" house="+houseProject.status()+" mine="+(autonomousMining?(seekingStone?"stone":"ore")+":"+mineStock()+"/"+mineTargetStock+" stairs="+stairDepth+" next="+stairFoot:"none")+" recovery="+recovery.status()+" returning="+returningHome+" lastHomeNight="+(level() instanceof ServerLevel sl?PresenceMemory.get(sl).lastHomeNight():-1);
+            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" survival="+survival.status()+" brain="+playerBrain.status(age)+" solo="+solo+" home="+(level() instanceof ServerLevel l?PresenceMemory.get(l).home(l):null)+" affect="+temperament.status()+" dark="+visionDark+" house="+houseProject.status()+" mine="+(autonomousMining?(seekingStone?"stone":"ore")+":"+mineStock()+"/"+mineTargetStock+" stairs="+stairDepth+" next="+stairFoot:"none")+" recovery="+recovery.status()+" replans="+progressWatch.repairs()+" mineReturn="+mineReturning+" returning="+returningHome+" lastHomeNight="+(level() instanceof ServerLevel sl?PresenceMemory.get(sl).lastHomeNight():-1);
     }
     boolean startLesson(ServerPlayer p){
         if(!trainingFor(p)||!ManifestationController.owns(this))return false;
@@ -677,6 +681,26 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(mineReturnTrail.isEmpty())return;
         mineReturning=true;mineReturnProgress=position();mineReturnProgressAge=age;mineReturnRetry=age;
     }
+    private boolean alternateMineExit(ServerLevel l){
+        var it=mineReturnTrail.descendingIterator();
+        if(it.hasNext())it.next();
+        while(it.hasNext()){
+            var old=it.next();
+            if(!OtherPresenceEvents.validGround(l,old))continue;
+            var path=getNavigation().createPath(old,0);
+            if(path==null||!path.canReach()||!getNavigation().moveTo(path,.8))continue;
+            while(!mineReturnTrail.isEmpty()&&!mineReturnTrail.peekLast().equals(old))mineReturnTrail.removeLast();
+            mineReturnProgress=position();mineReturnProgressAge=age;mineReturnCooldown=0;
+            OtherPresenceConfig.log("MINE alternate exit waypoint="+old);return true;
+        }
+        return false;
+    }
+    private boolean blockedMineExit(ServerLevel l){
+        if(alternateMineExit(l))return true;
+        getNavigation().stop();lastRouteFailure=age;mineReturnCooldown=age+100;mineReturnProgressAge=age;
+        recovery.requestProbe(this,age);
+        return false;
+    }
     private boolean returnFromMine(ServerLevel l){
         if(!mineReturning||age<mineReturnCooldown)return false;
         while(!mineReturnTrail.isEmpty()){
@@ -685,14 +709,13 @@ public final class OtherPresenceEntity extends PathfinderMob {
             planPhase="return_from_mine";
             if(mineReturnProgress==null||position().distanceToSqr(mineReturnProgress)>.16){mineReturnProgress=position();mineReturnProgressAge=age;}
             if(age-mineReturnProgressAge>100){
-                getNavigation().stop();lastRouteFailure=age;mineReturnCooldown=age+140;mineReturnProgressAge=age;
-                return false;
+                return blockedMineExit(l);
             }
             if(getNavigation().isDone()&&age>=mineReturnRetry){
                 mineReturnRetry=age+12;
-                if(!OtherPresenceEvents.validGround(l,step)){lastRouteFailure=age;mineReturnCooldown=age+140;return false;}
+                if(!OtherPresenceEvents.validGround(l,step))return blockedMineExit(l);
                 var path=getNavigation().createPath(step,0);
-                if(path==null||!path.canReach()||!getNavigation().moveTo(path,.8)){lastRouteFailure=age;mineReturnCooldown=age+140;return false;}
+                if(path==null||!path.canReach()||!getNavigation().moveTo(path,.8))return blockedMineExit(l);
             }
             return true;
         }
@@ -1019,9 +1042,11 @@ public final class OtherPresenceEntity extends PathfinderMob {
             OtherPresenceConfig.log("RESULT "+lastResult);return;
         }
         if(age<curiosity.nextDecision-30||age%20!=0)return;
+        rejectedRoutes.entrySet().removeIf(x->x.getValue()<=age);
         Vec3 best=null;Path bestRoute=null;double score=-Double.MAX_VALUE;
         for(int i=0;i<(training?18:5);i++){
             Vec3 q=DefaultRandomPos.getPos(this,training?20:10,training?5:3);if(q==null||q.distanceToSqr(position())<4||training&&!lit(level,BlockPos.containing(q)))continue;
+            if(training&&rejectedRoutes.keySet().stream().anyMatch(old->old.distSqr(BlockPos.containing(q))<16))continue;
             double value=position().distanceToSqr(q)*.05;
             if(training){for(var past:visitedRegions)value-=Math.max(0,196-q.distanceToSqr(Vec3.atBottomCenterOf(past)))*.18;}
             for(BlockPos past:recentExplore)value-=Math.max(0,36-q.distanceToSqr(Vec3.atBottomCenterOf(past)))*.15;
@@ -1209,6 +1234,48 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
     private final PresenceTerrainRecovery recovery=new PresenceTerrainRecovery();
     net.minecraft.world.SimpleContainer recoveryInventory(){return inventory;}
+    private void superviseProgress(ServerLevel l,boolean automatic,boolean recovering){
+        if(!training||instruction!=PresenceTraining.Intent.FREE){progressWatch.reset();return;}
+        var goal=playerBrain.goal();
+        boolean waiting=isUsingItem()||!automatic&&!recovering&&(planPhase.equals("home_rest")||planPhase.equals("await_home_night")||goal==PresencePlayerBrain.Goal.REST||
+            planPhase.equals("gesture")||goal==PresencePlayerBrain.Goal.OBSERVE_MOB&&getNavigation().isDone());
+        var path=getNavigation().getPath();
+        BlockPos destination=path!=null&&!getNavigation().isDone()?path.getTarget():null;
+        if(mineReturning&&!automatic&&!recovering&&!mineReturnTrail.isEmpty())destination=mineReturnTrail.peekLast();
+        else if(woodTarget!=null)destination=woodTarget;
+        else if(caveTarget!=null)destination=caveTarget;
+        else if(exploreTarget!=null)destination=BlockPos.containing(exploreTarget);
+        else if(returningHome)destination=PresenceMemory.get(l).home(l);
+        else if(resourceTarget!=null&&resourceTarget.isAlive())destination=resourceTarget.blockPosition();
+        else if(foodTarget!=null)destination=foodTarget;
+        String action=automatic?"survival":recovering?"recovery":mineReturning?"mine_exit":returningHome?"home":regrouping?"regroup":
+            goal!=PresencePlayerBrain.Goal.NONE?goal.name():visionDark?"darkness":dropOrigin!=null?"pickup":destination!=null?"travel":"idle";
+        double remaining=destination==null?Double.POSITIVE_INFINITY:Math.sqrt(distanceToSqr(Vec3.atBottomCenterOf(destination)));
+        int work=recovering?recovery.workProgress():Math.max(breakTicks,brushTicks);
+        int limit=goal==PresencePlayerBrain.Goal.SMELT?520:action.equals("idle")?180:120;
+        if(!progressWatch.stalled(age,action,String.valueOf(destination),getX(),getY(),getZ(),remaining,work,limit,waiting))return;
+        var here=blockPosition();
+        if(replanRegion!=null&&here.distSqr(replanRegion)<25&&age-lastReplan<600)replanStreak++;
+        else replanStreak=1;
+        lastReplan=age;replanRegion=here.immutable();lastRouteFailure=age;
+        if(destination!=null)rejectedRoutes.put(destination.immutable(),age+600);
+        if(woodTarget!=null)failedWood.put(woodTarget.immutable(),age+600);
+        if(caveTarget!=null)recentCaves.put(caveTarget.immutable(),age+1200);
+        if(resourceTarget!=null)failedDrops.put(resourceTarget.getId(),age+200);
+        getNavigation().stop();
+        if(getMoveControl() instanceof PresenceMoveControl control)control.clearInput();
+        OtherPresenceConfig.log("WATCHDOG replan action="+action+" target="+destination+" attempt="+replanStreak);
+        PresenceMemory.get(l).learnTactic("stalled_"+action.toLowerCase(java.util.Locale.ROOT));
+        if(automatic){survival.replanMovement();return;}
+        if(goal!=PresencePlayerBrain.Goal.NONE){lastResult="watchdog_replan";endPlayerGoal(l,false);}
+        houseProject.rejectTarget(age);
+        dropOrigin=null;trackedDropId=-1;returningHome=false;homeRetry=age+160;regrouping=false;
+        gazeUntil=0;aimPending=false;cancelWood(l);woodPath=null;exploreTarget=null;caveTarget=null;
+        if(mineReturning){mineReturnCooldown=age+40;mineReturnProgressAge=age;}
+        planPhase="replanning";
+        if(recovering)recovery.cancel(this,l);
+        if(mineReturning||recovering||replanStreak>=2||visionDark)recovery.requestProbe(this,age);
+    }
     boolean recoveryMayProbe(){return PresenceActionRules.recoveryMayProbe(!getNavigation().isDone()||age-lastRouteFailure<160||mineReturning||planPhase.equals("too_dark"),age-lastBreakContact<10||stairFoot!=null&&autonomousMining||isUsingItem()||planPhase.equals("build_home")||planPhase.equals("smelt"),planPhase.equals("home_rest")||planPhase.equals("free_rest")||planPhase.equals("await_home_night"));}
     boolean mayRecoverBreak(ServerLevel l,BlockPos p){return canBreakResource(l,p);}
     void interruptForRecovery(ServerLevel level){
@@ -1556,6 +1623,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             }}else curiosityTick(level,p);
             if(age%10==0){equipObservedTorch(level,p);if(training)survival.equipArmor(this,level,inventory);}
             if(p!=null)observePlayerGait(level,p);updateLocomotion(level,p);if(training&&temperament.gesturing(age))setShiftKeyDown(temperament.crouching(age));updateAttention();
+            superviseProgress(level,automatic,recovering);
             flushCarried();
             if(age%100==0)OtherPresenceConfig.log("STATE "+diagnostics());
             if(!training&&age>=lifetime){cancelWood(level);requestExit();}

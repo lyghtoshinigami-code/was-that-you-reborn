@@ -23,6 +23,7 @@ final class PresenceHouseProject {
     private int routeProgressAge;
     private String palette="";
     String status(){return phase+":"+placed+" palette="+palette;}
+    void rejectTarget(int age){if(target!=null)failedTargets.put(target,age+400);target=null;routeProgress=null;stalled=0;}
     private static boolean material(ItemStack stack){
         if(!(stack.getItem() instanceof BlockItem item)||stack.isEmpty())return false;
         var s=item.getBlock().defaultBlockState();

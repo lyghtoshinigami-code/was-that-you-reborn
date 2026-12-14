@@ -10,6 +10,7 @@ import net.minecraft.tags.BlockTags;
 final class PresenceMoveControl extends MoveControl {
     private final OtherPresenceEntity body;
     PresenceMoveControl(OtherPresenceEntity body){super(body);this.body=body;}
+    void clearInput(){operation=Operation.WAIT;body.setZza(0);body.setXxa(0);body.setSpeed(0);}
     @Override public void tick(){
         if(!body.trainingActive()){super.tick();return;}
         if(operation==Operation.JUMPING){
