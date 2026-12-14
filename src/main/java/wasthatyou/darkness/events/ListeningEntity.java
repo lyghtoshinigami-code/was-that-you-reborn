@@ -1198,21 +1198,27 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         Vec3 here=position();
         if(!loadedBody(next)||!permittedSegment(here,next,tolerance(),bodyLight(here))
                 ||!level().noCollision(this,getBoundingBox().move(next.subtract(here)))){
-            cancelStrike();return false;
+            abortTraversal();return false;
         }
         authoredMotion=true;
         try{move(MoverType.SELF,next.subtract(here));}finally{authoredMotion=false;}
         setDeltaMovement(Vec3.ZERO);fallDistance=0;
-        if(position().distanceToSqr(next)>0.04){cancelStrike();return false;}
+        if(position().distanceToSqr(next)>0.04){abortTraversal();return false;}
         if(leapAge>=leapFlight){
-            if(!stableLanding(position())){cancelStrike();return false;}
+            if(!stableLanding(position())){abortTraversal();return false;}
             boolean heavyLanding=advancedAttack()==AdvancedAttack.GAP;
             float impactPower=(float)Math.max(1.5,Math.min(3.0,1.2+leapFrom.distanceTo(leapTo)*0.10+leapHeight*0.15));
             endAuthoredLeap();
             if(level() instanceof ServerLevel server){
                 if(heavyLanding){
                     // Vanilla explosion damage, knockback, sound and particles; NONE preserves terrain and creates no fire.
+                    var launched=server.getEntitiesOfClass(ServerPlayer.class,getBoundingBox().inflate(impactPower*2),p->p.isAlive()&&!p.isSpectator()&&!p.isCreative()&&p.distanceToSqr(this)<=impactPower*impactPower*4&&hasLineOfSight(p));
                     server.explode(this,getX(),getY()+0.15,getZ(),impactPower,false,Level.ExplosionInteraction.NONE);
+                    for(var p:launched){
+                        if(!p.isAlive())continue;
+                        Vec3 velocity=p.getDeltaMovement();
+                        p.setDeltaMovement(velocity.x,0.82,velocity.z);p.hurtMarked=true;
+                    }
                     server.sendParticles(ParticleTypes.CLOUD,getX(),getY()+0.2,getZ(),32,0.95,0.12,0.95,0.10);
                 }
                 BlockPos floor=BlockPos.containing(getX(),getY()-0.08,getZ());
@@ -1223,6 +1229,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             }
         }
         return true;
+    }
+    private void abortTraversal(){
+        cancelStrike();setNoGravity(false);setNoAi(false);getNavigation().stop();
+        navigationGoal=null;roamGoal=null;progressPath=null;progressOrigin=null;
+        nextGapProbe=Math.max(nextGapProbe,tickCount+100);navigationReplanAt=tickCount+5;nextHuntRoute=tickCount+5;roamRetry=tickCount+5;
+        setDeltaMovement(0,Math.min(0,getDeltaMovement().y),0);
     }
     private void finishMobilePose(){
         Vec3 resumeRoam=leapRoamGoal;leapRoamGoal=null;
@@ -1386,7 +1398,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private boolean tryGapLeap(Vec3 destination){
         if(!mobilityReady()||tickCount<nextGapProbe)return false;
-        nextGapProbe=tickCount+20;
+        nextGapProbe=tickCount+40;
         if(!stableLanding(position()))return false;
         Vec3 toward=destination.subtract(position());
         if(toward.horizontalDistance()<1.5&&Math.abs(toward.y)<1.25)return false;
@@ -1402,23 +1414,23 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         Path ordinary=huntRoute(destination);
         // On an obstructed or stalled route, consider changes of elevation as well as gaps.
-        if(ordinary==null||!ordinary.canReach()||roamStall>=8||Math.abs(toward.y)>2.0){
+        if(ordinary==null||!ordinary.canReach()||roamStall>=8){
             LeapShortcut recovery=probeRecoveryLeap(destination,direction);
             if(recovery!=null)candidates.add(recovery);
         }
         if(candidates.isEmpty())return false;
-        LeapShortcut best=null;double saving=0.0;
+        LeapShortcut best=null;double saving=ordinary!=null&&ordinary.canReach()?12.0:0.0;
         for(var candidate:candidates){
             double score=shortcutSaving(candidate,ordinary,destination);
             // A verified direct crossing remains useful even when vanilla proposes a descent.
-            if(candidate.span>=1.0&&candidate.landing.distanceTo(destination)<position().distanceTo(destination)-0.35)
+            if((ordinary==null||!ordinary.canReach())&&candidate.span>=1.0&&candidate.landing.distanceTo(destination)<position().distanceTo(destination)-0.75)
                 score=Math.max(score,1.0+candidate.span);
             if(score>saving){saving=score;best=candidate;}
         }
         if(best==null)return false;
         beginAuthoredLeap(AdvancedAttack.GAP,null,best.landing,best.height,best.flight);
         // Keep gap traversal responsive; never reset the optional flat-burst recovery.
-        nextGapProbe=tickCount+best.flight+6;
+        nextGapProbe=tickCount+best.flight+80;
         System.out.println("[WTY PURSUER] SHORTCUT span="+best.span+" routePreference="+saving);
         return true;
     }
@@ -1862,8 +1874,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         holdPosition();return false;
     }
     private void pursueOrWait(Vec3 destination){
+        boolean walking=navigate(destination,PursuerHuntRules.RUN_SPEED);
+        if(walking){setRunIntent(true);return;}
         if(tryRouteLeap(destination,false))return;
-        if(navigate(destination,PursuerHuntRules.RUN_SPEED)){setRunIntent(true);return;}
         if(playerLightBlocked(destination)){
             boundary(destination);return;
         }
