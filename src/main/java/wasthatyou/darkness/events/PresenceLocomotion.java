@@ -20,7 +20,7 @@ final class PresenceLocomotion {
         if(!moving)return Gait.IDLE;
         if(ledge)return Gait.CROUCH;
         if(working||!clear)return Gait.WALK;
-        return (urgent||longTrip||sprintHabit)&&!pause?Gait.RUN:Gait.WALK;
+        return (urgent||longTrip&&sprintHabit)&&!pause?Gait.RUN:Gait.WALK;
     }
     static double speed(Gait gait){return switch(gait){
         case IDLE,WALK -> .25;

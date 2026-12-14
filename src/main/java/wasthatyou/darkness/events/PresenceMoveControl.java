@@ -27,7 +27,7 @@ final class PresenceMoveControl extends MoveControl {
         var axes=PresenceMovementInput.project(dx,dz,body.getYRot());
         // Backward and sideways input cannot initiate sprinting.
         if(axes.forward()<.7f)body.setSprinting(false);
-        float speed=(float)(speedModifier*body.getAttributeValue(Attributes.MOVEMENT_SPEED));
+        float speed=(float)(Math.min(speedModifier,body.isSprinting()?1.1:.95)*body.getAttributeValue(Attributes.MOVEMENT_SPEED));
         body.setSpeed(speed);
         body.setZza(axes.forward());body.setXxa(axes.strafe());
         BlockPos pos=body.blockPosition();
