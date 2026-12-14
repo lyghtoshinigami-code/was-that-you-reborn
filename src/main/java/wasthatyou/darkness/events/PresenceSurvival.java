@@ -609,6 +609,27 @@ final class PresenceSurvival {
         }
         furnace=null;furnaceJobSince=-1;return -1;
     }
+    // Native player sweep feedback, once per confirmed sword hit.
+    // Cosmetic only: no extra area damage, no particles on mining swings.
+    private boolean meleeHit(OtherPresenceEntity body,ServerLevel level,LivingEntity target){
+        boolean sweep=body.trainingActive()&&body.onGround()&&!body.isSprinting()
+            &&body.getMainHandItem().getItem() instanceof net.minecraft.world.item.SwordItem;
+        boolean hit=body.doHurtTarget(target);
+        if(hit&&sweep){
+            var delta=target.position().subtract(body.position());
+            var direction=new Vec3(delta.x,0,delta.z).normalize();
+            if(direction.lengthSqr()<.001){
+                double yaw=Math.toRadians(body.getYRot());
+                direction=new Vec3(-Math.sin(yaw),0,Math.cos(yaw));
+            }
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.SWEEP_ATTACK,
+                body.getX()+direction.x,body.getY()+body.getBbHeight()*.5,body.getZ()+direction.z,
+                0,direction.x,0,direction.z,0);
+            level.playSound(null,body.getX(),body.getY(),body.getZ(),
+                net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_SWEEP,net.minecraft.sounds.SoundSource.PLAYERS,1f,1f);
+        }
+        return hit;
+    }
     private void equipBestSword(OtherPresenceEntity body,SimpleContainer inventory,PresenceMemory memory,boolean freeUse){
         int best=swordTier(body.getMainHandItem()),slot=-1;
         for(int i=0;i<inventory.getContainerSize();i++){
@@ -654,7 +675,7 @@ final class PresenceSurvival {
         }
         if(age<nextHit){retreat(body,creeper,safe);return 0;}
         body.getNavigation().stop();if(!body.aimEntity(level,creeper))return 0;nextHit=age+20;body.swing(InteractionHand.MAIN_HAND);
-        if(body.doHurtTarget(creeper)){
+        if(meleeHit(body,level,creeper)){
             memory.learnSkill(body.getMainHandItem(),"melee");
             if(!creeper.isAlive()){memory.learnTactic("creeper_defeated");retreatingCreeper=null;combatTarget=null;last="creeper_defeated";return 1;}
         }
@@ -743,7 +764,7 @@ final class PresenceSurvival {
         body.getNavigation().stop();
         if(age<nextHit||!body.aimEntity(level,target))return 0;
         nextHit=age+20;body.swing(InteractionHand.MAIN_HAND);
-        if(body.doHurtTarget(target)){
+        if(meleeHit(body,level,target)){
             PresenceMemory.get(level).learnSkill(body.getMainHandItem(),"melee");
             last=attacker?"provoked_defense":"obstruction_response";
             // One response to obstruction, and a bounded response to actual attacks.
@@ -764,7 +785,7 @@ final class PresenceSurvival {
         }
         body.getNavigation().stop();if(age<nextHit||!body.aimEntity(level,target))return 0;
         nextHit=age+20;body.swing(InteractionHand.MAIN_HAND);
-        if(body.doHurtTarget(target)){
+        if(meleeHit(body,level,target)){
             PresenceMemory.get(level).learnSkill(body.getMainHandItem(),"melee");
             last="free_mob_interaction";
             if(!target.isAlive())return 1;
@@ -803,7 +824,7 @@ final class PresenceSurvival {
         if(age<nextHit||!body.aimEntity(level,target))return 0;nextHit=age+20;
         body.swing(InteractionHand.MAIN_HAND);
         if(spar){boolean ok=target.hurt(level.damageSources().mobAttack(body),1f);combatTarget=null;return ok?1:-1;}
-        boolean hit=body.doHurtTarget(target);
+        boolean hit=meleeHit(body,level,target);
         if(hit){memory.learnSkill(body.getMainHandItem(),"melee");last="melee";if(!target.isAlive()){combatTarget=null;return 1;}}
         return 0;
     }
