@@ -77,6 +77,19 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         }
         if (!library.isFile() || !expandedLibrary(parser.parse(library), bones))
             throw new GradleException('Biblioteca Pursuer de 30 clipes ausente ou incompativel. Coloque pursuer.animation (1).json em ' + folder + ' (ou use -PwtyPursuerAnimationDir=...).')
+        File discovery = new File(library.parentFile, 'testing_light.animation.json')
+        def data = parser.parse(library)
+        def clip = parser.parse(discovery).animations['animation.pursuer.testing_light']
+        if (clip.animation_length != 8.4 || !bones.containsAll(clip.bones.keySet()))
+            throw new GradleException('Testing light clip incompatible with original V9.7 geometry.')
+        if (data.animations['animation.pursuer.testing_light'] != clip) {
+            data.animations['animation.pursuer.testing_light'] = clip
+            File tmp = File.createTempFile('wty-discovery-', '.tmp', library.parentFile)
+            try {
+                tmp.setText(JsonOutput.toJson(data), 'UTF-8')
+                Files.move(tmp.toPath(), library.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } finally { Files.deleteIfExists(tmp.toPath()) }
+        }
         marker.parentFile.mkdirs()
         marker.setText('V9.7 Walk Attack Swipe\n', 'US-ASCII')
         runMarker.setText(clipDigest(parser.parse(library).animations['animation.pursuer.run']) + '\n', 'US-ASCII')
