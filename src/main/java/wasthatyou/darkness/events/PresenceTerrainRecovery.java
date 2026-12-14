@@ -123,7 +123,7 @@ final class PresenceTerrainRecovery {
         if(pillar!=null){
             if(age>=pillarUntil){pillar=null;pillarFailures++;retry=age+20;return true;}
             if(b.getY()>=pillar.getY()+1.0&&l.getBlockState(pillar).isAir()&&material(b.getMainHandItem())&&l.getEntities(b,new AABB(pillar)).isEmpty()){
-                var held=b.getMainHandItem();var state=((BlockItem)held.getItem()).getBlock().defaultBlockState();
+                var held=b.getMainHandItem();var state=PresencePlacement.orient(((BlockItem)held.getItem()).getBlock().defaultBlockState(),b.getDirection(),Direction.UP);
                 if(l.setBlockAndUpdate(pillar,state)){
                     PresenceMemory.get(l).placedWood(l,pillar,false);
                     b.swing(InteractionHand.MAIN_HAND);PresenceMemory.get(l).learnSkill(held,"pillar_escape");held.shrink(1);

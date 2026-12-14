@@ -329,7 +329,7 @@ final class PresenceSurvival {
             if(!level.hasChunkAt(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
             if(!body.aimPlacement(level,pos)){if(body.aimPending())return false;continue;}
             equip(body,inventory,slot);animate(body,pos);
-            if(!level.setBlockAndUpdate(pos,Blocks.FURNACE.defaultBlockState()))return false;
+            if(!level.setBlockAndUpdate(pos,body.orientedPlacement(level,Blocks.FURNACE.defaultBlockState(),pos)))return false;
             PresenceMemory.get(level).rememberFurnace(level,pos);
             body.getMainHandItem().shrink(1);inventory.setChanged();last="furnace_placed";return true;
         }
@@ -525,7 +525,7 @@ final class PresenceSurvival {
                 if(!state.canSurvive(level,q))continue;
                 if(!body.aimPlacement(level,q))return false;
                 equip(body,inventory,chestSlot);
-                if(level.setBlockAndUpdate(q,state)){body.getMainHandItem().shrink(1);inventory.setChanged();PresenceMemory.get(level).rememberStorage(level,q);animate(body,q);last="chest_placed";return true;}
+                if(level.setBlockAndUpdate(q,body.orientedPlacement(level,state,q))){body.getMainHandItem().shrink(1);inventory.setChanged();PresenceMemory.get(level).rememberStorage(level,q);animate(body,q);last="chest_placed";return true;}
             }
             return false;
         }

@@ -193,7 +193,7 @@ final class PresenceHouseProject {
             if(!b.aimPlacement(l,q)){if(b.aimPending())return 0;failedTargets.put(q,age+200);target=null;routeProgress=null;return -1;}
             nextPlace=age+10;b.getNavigation().stop();
             if(!chooseMaterial(b,pillar(site,q))){target=null;return -1;}
-            var stack=b.getMainHandItem();BlockState state=((BlockItem)stack.getItem()).getBlock().defaultBlockState();
+            var stack=b.getMainHandItem();BlockState state=b.orientedPlacement(l,((BlockItem)stack.getItem()).getBlock().defaultBlockState(),q);
             if(!state.canSurvive(l,q)||!l.setBlockAndUpdate(q,state)){target=null;return -1;}
             memory.placedWood(l,q,true);
             b.swing(InteractionHand.MAIN_HAND);stack.shrink(1);b.recoveryInventory().setChanged();target=null;stalled=0;routeProgress=null;phase="building";return 1;
