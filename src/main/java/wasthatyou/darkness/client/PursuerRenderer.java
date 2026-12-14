@@ -10,17 +10,26 @@ import wasthatyou.darkness.events.ListeningEntity;
 /** Pursuer V5.1: original exported rig and base texture. No emissive layer in DEAD SILENCE. */
 final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
     private final PursuerMorphPlayer morphPlayer;
+    private final PursuerMorphOther morphOther;
     private ListeningEntity discoveryRenderEntity;
     private org.joml.Matrix4f discoveryCameraToWorld;
     PursuerRenderer(EntityRendererProvider.Context context){
         super(context,new PursuerModel());
         morphPlayer=new PursuerMorphPlayer(context);
+        morphOther=new PursuerMorphOther(context);
         addRenderLayer(new PursuerEyesLayer(this));
         withScale(0.70f);
         shadowRadius=0.55f;
     }
     @Override public void render(ListeningEntity entity,float yaw,float partialTick,PoseStack poses,MultiBufferSource buffers,int light){
         withScale(0.70f);
+        if(entity.transforming()&&entity.v9Preview()){
+            float seconds=Math.min(8.5f,(entity.morphAge()+partialTick)/20f);
+            shadowRadius=seconds<6.4f?0.55f*Math.max(0.15f,1f-Math.max(0,seconds-5.15f)/1.25f):0.25f;
+            if(seconds<6.4f)super.render(entity,yaw,partialTick,poses,buffers,light);
+            if(seconds>=5.9f)morphOther.render(entity,partialTick,seconds,poses,buffers,light);
+            return;
+        }
         if(entity.transforming()){
             float seconds=Math.min(5.2f,(entity.morphAge()+partialTick)/20f);
             shadowRadius=seconds<3.78f?0.55f:0.25f;
