@@ -113,7 +113,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private Vec3 previousPlayerSample;
     private boolean previousPlayerGround=true;
     private int lastHop=-100,nextGaitSample;
-    private int nextHabitChoice,walkUntil,nextScan,scanUntil,sprintUntil;
+    private int nextHabitChoice,walkUntil,nextScan,scanUntil;
     private boolean sprintHabit;
     private Vec3 scanGaze;
     private int workBatch,workDone;
@@ -136,7 +136,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private BlockPos workOrigin;
     private int lastProgressLog;
     private Vec3 gaitSamplePosition;
-    private double measuredTravel,walkCalibration=.18,runCalibration=.24;
+    private double measuredTravel;
     private int gaitSamples,bodyTurnUntil;
     private BlockPos brushTarget;
     private int brushTicks,brushCleared;
@@ -363,7 +363,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             learnedSneak=memory.locomotionSamples(subject,"local","crouch");
         }
         boolean working=woodTarget!=null&&getEyePosition().distanceToSqr(Vec3.atCenterOf(woodTarget))<20||resourceTarget!=null&&distanceToSqr(resourceTarget)<9||planPhase.equals("harvest_food");
-        boolean longTrip=moving&&path.getNodeCount()-path.getNextNodeIndex()>12;
+        boolean longTrip=moving&&path.getNodeCount()-path.getNextNodeIndex()>5;
         boolean ledge=false;
         if(moving&&ahead.horizontalDistanceSqr()>.01&&Math.abs(ahead.y)<.6){
             var dir=ahead.multiply(1,0,1).normalize();
@@ -371,32 +371,16 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(level.hasChunkAt(step)&&level.getBlockState(step.below()).getCollisionShape(level,step.below()).isEmpty()&&level.getBlockState(step.below(2)).getCollisionShape(level,step.below(2)).isEmpty())ledge=true;
         }
         if(age>=nextHabitChoice){
-            nextHabitChoice=age+160+freeChoiceRandom.nextInt(160);
-            sprintHabit=survival.hunger()>12&&freeChoiceRandom.nextDouble()<(learnedRun+learnedHop>learnedWalk?.22:.12);
-            sprintUntil=age+25+freeChoiceRandom.nextInt(25);
-            if(!sprintHabit)walkUntil=age+100;
+            nextHabitChoice=age+40+freeChoiceRandom.nextInt(100);
+            sprintHabit=survival.hunger()>6&&freeChoiceRandom.nextDouble()<(learnedRun+learnedHop>learnedWalk?.8:.6);
+            if(freeChoiceRandom.nextInt(5)==0)walkUntil=age+20+freeChoiceRandom.nextInt(30);
         }
-        var next=training?PresenceLocomotion.player(moving,regrouping||planPhase.equals("survival"),working||planPhase.equals("inspect_cave")||planPhase.equals("return_from_mine")||playerBrain.goal()==PresencePlayerBrain.Goal.MINE||playerBrain.goal()==PresencePlayerBrain.Goal.WOOD,ledge,safeRun&&survival.hunger()>10,longTrip&&level.canSeeSky(blockPosition()),sprintHabit&&age<sprintUntil,age<walkUntil&&!planPhase.equals("survival")):PresenceLocomotion.choose(moving,urgent,cautious,safeRun,learnedWalk,learnedRun,learnedHop,learnedSneak);
+        var next=training?PresenceLocomotion.player(moving,regrouping||planPhase.equals("survival"),working||planPhase.equals("inspect_cave")||planPhase.equals("return_from_mine"),ledge,safeRun&&survival.hunger()>6,longTrip,sprintHabit,age<walkUntil&&!planPhase.equals("survival")):PresenceLocomotion.choose(moving,urgent,cautious,safeRun,learnedWalk,learnedRun,learnedHop,learnedSneak);
         if(next!=gait){measuredTravel=0;gaitSamples=0;gait=next;OtherPresenceConfig.log("LOCOMOTION gait="+gait+" context="+gaitContext+" learned="+learnedWalk+"/"+learnedRun+"/"+learnedHop+"/"+learnedSneak);}
-        // Calibrate against actual ground displacement, not only the navigation multiplier.
-        // Vanilla player targets: approximately 4.3 b/s walking and 5.6 b/s sprinting.
-        Vec3 now=position();
-        if(training&&gaitSamplePosition!=null&&moving&&safeRun&&onGround()&&!horizontalCollision&&!working&&gait!=PresenceLocomotion.Gait.CROUCH&&(gait!=PresenceLocomotion.Gait.RUN||isSprinting())){
-            double delta=now.subtract(gaitSamplePosition).horizontalDistance();
-            if(delta>.035&&delta<.6){
-                measuredTravel+=delta;gaitSamples++;
-                if(gaitSamples>=12){
-                    double target=gait==PresenceLocomotion.Gait.RUN?.280:.216;
-                    double factor=net.minecraft.util.Mth.clamp(target/(measuredTravel/gaitSamples),.90,1.10);
-                    if(gait==PresenceLocomotion.Gait.RUN)runCalibration=net.minecraft.util.Mth.clamp(runCalibration*factor,.10,.28);
-                    else walkCalibration=net.minecraft.util.Mth.clamp(walkCalibration*factor,.08,.24);
-                    measuredTravel=0;gaitSamples=0;
-                }
-            }
-        }else{measuredTravel=0;gaitSamples=0;}
-        gaitSamplePosition=now;
-        double desiredSpeed=training&&(gait==PresenceLocomotion.Gait.WALK||gait==PresenceLocomotion.Gait.IDLE)?walkCalibration:training&&gait==PresenceLocomotion.Gait.RUN?runCalibration:PresenceLocomotion.speed(gait);
-        locomotionSpeed+=(desiredSpeed-locomotionSpeed)*.25;
+        // Player movement attributes are not blocks/tick. Vanilla travel and friction
+        // convert .10 into walking speed and apply the sprint modifier exactly once.
+        double desiredSpeed=training?PresenceLocomotion.playerBaseSpeed(gait):PresenceLocomotion.speed(gait);
+        locomotionSpeed=training?desiredSpeed:locomotionSpeed+(desiredSpeed-locomotionSpeed)*.25;
         var attribute=getAttribute(Attributes.MOVEMENT_SPEED);if(attribute!=null)attribute.setBaseValue(locomotionSpeed);
         boolean forwardTravel=!training||!moving||PresenceMovementInput.project(ahead.x,ahead.z,getYRot()).forward()>.7;
         setSprinting(forwardTravel&&(gait==PresenceLocomotion.Gait.RUN||gait==PresenceLocomotion.Gait.RUN_JUMP));

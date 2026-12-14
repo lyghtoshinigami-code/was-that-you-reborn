@@ -20,8 +20,10 @@ final class PresenceLocomotion {
         if(!moving)return Gait.IDLE;
         if(ledge)return Gait.CROUCH;
         if(working||!clear)return Gait.WALK;
-        return (urgent||longTrip&&sprintHabit)&&!pause?Gait.RUN:Gait.WALK;
+        return (urgent||longTrip||sprintHabit)&&!pause?Gait.RUN:Gait.WALK;
     }
+    // Same base speed for walking and sprinting: LivingEntity adds the vanilla sprint modifier.
+    static double playerBaseSpeed(Gait gait){return gait==Gait.CROUCH?.03:.10;}
     static double speed(Gait gait){return switch(gait){
         case IDLE,WALK -> .25;
         case RUN,RUN_JUMP -> .32;
