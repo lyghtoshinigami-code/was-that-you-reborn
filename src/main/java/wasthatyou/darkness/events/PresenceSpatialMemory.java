@@ -64,7 +64,7 @@ final class PresenceSpatialMemory {
         return out;
     }
     boolean nearKnown(ServerLevel l,BlockPos p){
-        for(var s:sites.values())if(s.dimension().equals(dimension(l))&&p.distSqr(s.entry())<64)return true;
+        for(var s:sites.values())if(s.dimension().equals(dimension(l))&&s.retry()<=l.getGameTime()&&p.distSqr(s.entry())<64)return true;
         return false;
     }
     boolean protects(ServerLevel l,BlockPos p){

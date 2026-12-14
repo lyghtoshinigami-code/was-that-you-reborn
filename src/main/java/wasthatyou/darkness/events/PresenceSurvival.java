@@ -39,6 +39,16 @@ final class PresenceSurvival {
     private int blockedTableUntil;
     boolean smeltingWork(){return furnace!=null;}
     void resetWorkAttempt(){furnace=null;furnaceJobSince=-1;furnaceRouteAt=0;tableRouteAt=0;}
+    private BlockPos rejectedFurnace;
+    private int rejectedFurnaceUntil;
+    PresenceIronPlan.Task ironTask(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv,PresenceStrategy.Stock stock,PresenceStrategy.Objective objective,boolean search){
+        boolean tools=objective==PresenceStrategy.Objective.IRON_TOOLS;
+        int cost=tools?(stock.pick()<3?3:stock.sword()<3?2:3):Math.min(8,stock.armorCost());
+        var known=knownFurnace(b,l);
+        var f=known!=null&&l.getBlockEntity(known) instanceof FurnaceBlockEntity furnaceEntity?furnaceEntity:null;
+        boolean ready=f!=null&&(!f.getItem(1).isEmpty()||l.getBlockState(known).getValue(net.minecraft.world.level.block.AbstractFurnaceBlock.LIT));
+        return PresenceIronPlan.choose(new PresenceIronPlan.Supply(stock.logs(),stock.planks(),stock.sticks(),stock.stone(),stock.torches(),total(b,inv,PresenceSurvival::coal),stock.rawIron(),stock.iron(),cost,tools,knowsCraftingTable(b,l),total(b,inv,x->x.is(Items.CRAFTING_TABLE))>0,known!=null,total(b,inv,x->x.is(Items.FURNACE))>0,f!=null&&!f.getItem(2).isEmpty(),f!=null&&!f.getItem(0).isEmpty(),ready,search));
+    }
     private boolean hasFuel(OtherPresenceEntity b,SimpleContainer inv){return total(b,inv,this::fuel)>0;}
     private BlockPos ownFurnace(ServerLevel l){
         var pos=PresenceMemory.get(l).workFurnace(l);
@@ -47,9 +57,9 @@ final class PresenceSurvival {
     }
     private BlockPos knownFurnace(OtherPresenceEntity b,ServerLevel l){
         var own=ownFurnace(l);
-        if(own!=null&&l.hasChunkAt(own)&&b.distanceToSqr(Vec3.atCenterOf(own))<=64*64)return own;
+        if(own!=null&&l.hasChunkAt(own)&&b.distanceToSqr(Vec3.atCenterOf(own))<=64*64&&!(own.equals(rejectedFurnace)&&age<rejectedFurnaceUntil))return own;
         // Do not adopt someone else's occupied furnace.
-        return nearby(b,l,p->l.getBlockEntity(p) instanceof FurnaceBlockEntity f&&f.getItem(0).isEmpty()&&f.getItem(2).isEmpty());
+        return nearby(b,l,p->!(p.equals(rejectedFurnace)&&age<rejectedFurnaceUntil)&&l.getBlockEntity(p) instanceof FurnaceBlockEntity f&&f.getItem(0).isEmpty()&&f.getItem(2).isEmpty());
     }
     private boolean approachStation(OtherPresenceEntity b,ServerLevel l,BlockPos station,double speed){
         if(!b.getNavigation().isDone())return true;
@@ -489,7 +499,7 @@ final class PresenceSurvival {
         if(!body.aimBlock(level,table))return false;
         body.lookAtPoint(Vec3.atCenterOf(table));
         if(total(body,inventory,x->x.is(Items.WHEAT))>=3&&recipe(body,level,inventory,3,1,List.of(x->x.is(Items.WHEAT),x->x.is(Items.WHEAT),x->x.is(Items.WHEAT)),x->x.is(Items.BREAD),instructed))return true;
-        if(wantsFurnace(body,inventory)&&total(body,inventory,x->x.is(Items.FURNACE))==0&&nearby(body,level,p->level.getBlockEntity(p) instanceof FurnaceBlockEntity)==null&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,stone,null,stone,stone,stone,stone),x->x.is(Items.FURNACE),instructed))return true;
+        if(wantsFurnace(body,inventory)&&total(body,inventory,x->x.is(Items.FURNACE))==0&&knownFurnace(body,level)==null&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,stone,null,stone,stone,stone,stone),x->x.is(Items.FURNACE),instructed))return true;
         if(storageNeeded(body,level,inventory)&&total(body,inventory,x->x.is(Items.CHEST))==0&&nearby(body,level,p->ownedChest(level,p))==null&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(plank,plank,plank,plank,null,plank,plank,plank,plank),x->x.is(Items.CHEST),instructed))return true;
         int pick=bestTier(body,inventory,PresenceSurvival::pickTier),sword=bestTier(body,inventory,PresenceSurvival::swordTier);
         Predicate<ItemStack> iron=x->x.is(Items.IRON_INGOT);
@@ -551,7 +561,7 @@ final class PresenceSurvival {
         if(pos==null||!(level.getBlockEntity(pos) instanceof FurnaceBlockEntity f)){furnace=null;furnaceJobSince=-1;return -1;}
         if(!pos.equals(furnace)){furnace=pos;furnaceJobSince=age;}
         if(body.distanceToSqr(Vec3.atCenterOf(pos))>10||!body.visibleBlock(level,pos)){
-            if(age>=furnaceRouteAt){furnaceRouteAt=age+15;if(!approachStation(body,level,pos,.85))return -1;}
+            if(age>=furnaceRouteAt){furnaceRouteAt=age+15;if(!approachStation(body,level,pos,.85)){rejectedFurnace=pos.immutable();rejectedFurnaceUntil=age+600;return -1;}}
             return 0;
         }
         body.getNavigation().stop();
