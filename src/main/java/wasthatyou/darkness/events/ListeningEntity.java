@@ -1804,7 +1804,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private boolean tickDiscovery(ServerLevel world,int ownLight){
         if(lightMode==5){
             var witness=world.getServer().getPlayerList().getPlayer(discoveryWitness);
-            if(!PursuerAdaptation.available(world)||!discoveryWitnessValid(witness)||ownLight>tolerance()){
+            if(!PursuerAdaptation.available(world)||!discoveryWitnessValid(witness)||ownLight>3){
                 stopDiscovery();return true;
             }
             holdPosition();entityData.set(LOCOMOTION,0);
@@ -1819,7 +1819,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return true;
         }
         if(tickCount<discoveryRetry||acousticOnly()||nightPatrol()||!v9Preview()
-            ||attackPose>0||ownLight>tolerance()||!onGround()||!PursuerAdaptation.available(world))return false;
+            ||attackPose>0||ownLight>3||!onGround()||!PursuerAdaptation.available(world))return false;
         for(ServerPlayer witness:world.players()){
             if(!discoveryWitnessValid(witness))continue;
             cancelStrike();lowerPosture();holdPosition();faceBoundary(witness.position());
