@@ -51,6 +51,14 @@ public final class PresenceMemory extends SavedData {
         while(evidence.size()>LIMIT)evidence.remove(evidence.keySet().iterator().next());
         setDirty();OtherPresenceConfig.log("LEARN "+kind+" count="+evidence.get(key).count()+" position="+pos);
     }
+    public void learnActivity(ServerLevel level,UUID player,BlockPos pos,String activity){
+        record(level,activity,player,pos,"direct_experience",0);
+    }
+    public int activityKnowledge(UUID player,String activity){
+        int total=0;
+        for(var e:evidence.values())if(e.kind().equals(activity)&&e.player().equals(player.toString()))total+=Math.min(10,e.count());
+        return Math.min(100,total);
+    }
     public int size(){return evidence.size();}
     public java.util.List<Evidence> snapshot(){return java.util.List.copyOf(evidence.values());}
     /** Historical familiarity only; never supplies a current position or hidden route. */
