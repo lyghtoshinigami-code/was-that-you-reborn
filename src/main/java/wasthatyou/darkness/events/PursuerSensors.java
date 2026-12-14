@@ -79,16 +79,16 @@ final class PursuerSensors {
             if(!eligible.test(p))continue;
             Vec3 position=p.position();
             double distance=mob.position().distanceTo(position);
-            if(distance>PursuerHuntRules.ACTION_HEARING)continue;
+            if(distance>PursuerHuntRules.ACTION_HEARING*mob.hearingMultiplier())continue;
             UUID id=p.getUUID();present.add(id);
             FootSample prior=footsteps.put(id,new FootSample(position,now));
             if(prior==null||now-prior.tick()<1||now-prior.tick()>PursuerHuntRules.HEARING_SAMPLE_TICKS+2)continue;
             Vec3 delta=position.subtract(prior.position());
             // Server onGround may briefly be false at steps/slabs. Verify physical support as a fallback.
             boolean supported=p.onGround()||!level.noCollision(p,p.getBoundingBox().move(0,-0.16,0));
-            if(Math.abs(delta.y)>1.5||!PursuerPerception.walkingSample(true,p.isShiftKeyDown(),
-                    supported&&!p.getAbilities().flying&&!p.isPassenger(),delta.horizontalDistanceSqr()))continue;
-            int range=PursuerHuntRules.hearingRange(true,p.isSprinting());
+            if(Math.abs(delta.y)>1.5||!PursuerPerception.walkingSample(true,p.isShiftKeyDown()&&mob.hearingMultiplier()==1,
+                    supported&&!p.getAbilities().flying&&!p.isPassenger(),delta.horizontalDistanceSqr()*mob.hearingMultiplier()*mob.hearingMultiplier()))continue;
+            int range=PursuerHuntRules.hearingRange(true,p.isSprinting())*mob.hearingMultiplier();
             if(distance<best&&PursuerPerception.canHear(true,true,distance,range)){
                 nearest=new HeardStep(p,position);best=distance;
             }
