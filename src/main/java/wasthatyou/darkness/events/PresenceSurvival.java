@@ -168,6 +168,43 @@ final class PresenceSurvival {
         for(int i=0;i<inventory.getContainerSize();i++)inventory.setItem(i,trial.getItem(i));
         inventory.setChanged();animate(body,pos);last="harvested_and_replanted";return true;
     }
+    private static int armorScore(ItemStack stack){
+        if(!(stack.getItem() instanceof net.minecraft.world.item.ArmorItem armor))return -1;
+        return armor.getDefense()*100+Math.max(0,stack.getMaxDamage()-stack.getDamageValue())/20;
+    }
+    void equipArmor(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
+        for(int i=0;i<inventory.getContainerSize();i++){
+            var candidate=inventory.getItem(i);
+            if(!(candidate.getItem() instanceof net.minecraft.world.item.ArmorItem armor))continue;
+            var slot=armor.getEquipmentSlot();var old=body.getItemBySlot(slot);
+            if(armorScore(candidate)<=armorScore(old))continue;
+            if(candidate.getCount()!=1)continue;
+            inventory.setItem(i,old);body.setItemSlot(slot,candidate);
+            PresenceMemory.get(level).learnSkill(candidate,"equip_armor");inventory.setChanged();
+        }
+    }
+    boolean needsSmelting(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
+        if(furnace!=null){
+            if(level.hasChunkAt(furnace)&&level.getBlockEntity(furnace) instanceof FurnaceBlockEntity&&body.distanceToSqr(Vec3.atCenterOf(furnace))<=10)return true;
+            furnace=null;expectedSmelt=ItemStack.EMPTY;
+        }
+        return find(inventory,x->x.is(Items.RAW_IRON)||x.is(Items.RAW_GOLD)||x.is(Items.RAW_COPPER))>=0&&find(inventory,x->x.is(Items.COAL)||x.is(Items.CHARCOAL))>=0&&nearby(body,level,p->level.getBlockEntity(p) instanceof FurnaceBlockEntity f&&f.getItem(0).isEmpty()&&f.getItem(1).isEmpty()&&f.getItem(2).isEmpty())!=null;
+    }
+    boolean shouldPlaceFurnace(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
+        return find(inventory,x->x.is(Items.FURNACE))>=0&&find(inventory,x->x.is(Items.RAW_IRON)||x.is(Items.RAW_GOLD)||x.is(Items.RAW_COPPER))>=0&&nearby(body,level,p->level.getBlockEntity(p) instanceof FurnaceBlockEntity)==null;
+    }
+    boolean placeFurnace(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
+        if(!permitted(level))return false;
+        int slot=find(inventory,x->x.is(Items.FURNACE));if(slot<0)return false;
+        for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
+            var pos=body.blockPosition().relative(dir,2);
+            if(!level.hasChunkAt(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
+            equip(body,inventory,slot);animate(body,pos);
+            if(!level.setBlockAndUpdate(pos,Blocks.FURNACE.defaultBlockState()))return false;
+            body.getMainHandItem().shrink(1);inventory.setChanged();last="furnace_placed";return true;
+        }
+        return false;
+    }
     boolean hasCraftingTable(OtherPresenceEntity body,ServerLevel level){
         return nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE))!=null;
     }
@@ -209,7 +246,8 @@ final class PresenceSurvival {
     boolean wantsUpgrade(OtherPresenceEntity body,SimpleContainer inventory){
         int sword=bestTier(body,inventory,PresenceSurvival::swordTier),pick=bestTier(body,inventory,PresenceSurvival::pickTier);
         int wood=count(inventory,x->x.is(ItemTags.PLANKS)),stone=count(inventory,x->x.is(Items.COBBLESTONE)||x.is(Items.COBBLED_DEEPSLATE));
-        int iron=count(inventory,x->x.is(Items.IRON_INGOT));
+        int iron=count(inventory,x->x.is(Items.IRON_INGOT)),diamond=count(inventory,x->x.is(Items.DIAMOND));
+        if(pick<4&&diamond>=3||sword<4&&diamond>=2)return true;
         return sword==0&&wood>=2||pick==0&&wood>=3||sword<2&&stone>=2||pick<2&&stone>=3||sword<3&&iron>=2||pick<3&&iron>=3;
     }
     boolean craft(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,boolean instructed){
@@ -227,6 +265,9 @@ final class PresenceSurvival {
         body.lookAtPoint(Vec3.atCenterOf(table));
         int pick=bestTier(body,inventory,PresenceSurvival::pickTier),sword=bestTier(body,inventory,PresenceSurvival::swordTier);
         Predicate<ItemStack> iron=x->x.is(Items.IRON_INGOT);
+        Predicate<ItemStack> diamond=x->x.is(Items.DIAMOND);
+        if(pick<4&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(diamond,diamond,diamond,null,stick,null,null,stick,null),x->x.is(Items.DIAMOND_PICKAXE),instructed))return true;
+        if(sword<4&&recipe(body,level,inventory,1,3,List.of(diamond,diamond,stick),x->x.is(Items.DIAMOND_SWORD),instructed))return true;
         if(pick<3&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(iron,iron,iron,null,stick,null,null,stick,null),x->x.is(Items.IRON_PICKAXE),instructed))return true;
         if(pick<2&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,null,stick,null,null,stick,null),x->x.is(Items.STONE_PICKAXE),instructed))return true;
         if(pick<1&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(plank,plank,plank,null,stick,null,null,stick,null),x->x.is(Items.WOODEN_PICKAXE),instructed))return true;
@@ -269,7 +310,7 @@ final class PresenceSurvival {
         if(pos==null||!(level.getBlockEntity(pos) instanceof FurnaceBlockEntity f)||!f.getItem(0).isEmpty()||!f.getItem(1).isEmpty()||!f.getItem(2).isEmpty())return -1;
         int fuel=find(inventory,s->s.is(Items.COAL)||s.is(Items.CHARCOAL));if(fuel<0)return -1;
         for(int i=0;i<inventory.getContainerSize();i++){
-            if(i==fuel)continue;var stack=inventory.getItem(i);if(stack.isEmpty())continue;
+            if(i==fuel)continue;var stack=inventory.getItem(i);if(stack.isEmpty()||body.soloActive()&&!stack.is(Items.RAW_IRON)&&!stack.is(Items.RAW_GOLD)&&!stack.is(Items.RAW_COPPER))continue;
             var input=new SingleRecipeInput(stack.copyWithCount(1));
             var match=level.getRecipeManager().getRecipeFor(RecipeType.SMELTING,input,level);
             if(match.isEmpty()||!f.canPlaceItem(0,stack)||!f.canPlaceItem(1,inventory.getItem(fuel)))continue;

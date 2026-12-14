@@ -26,7 +26,8 @@ public final class PresenceMemory extends SavedData {
     private final LinkedHashMap<String,Evidence> evidence=new LinkedHashMap<>();
     private final LinkedHashMap<String,Integer> skills=new LinkedHashMap<>();
     private static final int SKILL_LIMIT=1024;
-    private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(38,net.minecraft.world.item.ItemStack.EMPTY);
+    private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(42,net.minecraft.world.item.ItemStack.EMPTY);
+    private static final net.minecraft.world.entity.EquipmentSlot[] ARMOR={net.minecraft.world.entity.EquipmentSlot.FEET,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.HEAD};
     private BlockPos home;
     private String homeDimension="";
     private long lastHomeNight=Long.MIN_VALUE;
@@ -43,11 +44,12 @@ public final class PresenceMemory extends SavedData {
         for(int i=0;i<36;i++)inventory.setItem(i,carried.get(i).copy());
         body.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,carried.get(36).copy());
         body.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND,carried.get(37).copy());
+        for(int i=0;i<4;i++)body.setItemSlot(ARMOR[i],carried.get(38+i).copy());
     }
     void storeInventory(net.minecraft.world.SimpleContainer inventory,OtherPresenceEntity body){
         boolean changed=false;
-        for(int i=0;i<38;i++){
-            var stack=i<36?inventory.getItem(i):i==36?body.getMainHandItem():body.getOffhandItem();
+        for(int i=0;i<42;i++){
+            var stack=i<36?inventory.getItem(i):i==36?body.getMainHandItem():i==37?body.getOffhandItem():body.getItemBySlot(ARMOR[i-38]);
             if(!net.minecraft.world.item.ItemStack.matches(carried.get(i),stack)){carried.set(i,stack.copy());changed=true;}
         }
         if(changed)setDirty();

@@ -373,13 +373,25 @@ public final class OtherPresenceEntity extends PathfinderMob {
         var state=level.getBlockState(pos);
         if(!state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_PICKAXE)||state.hasBlockEntity()||state.getDestroySpeed(level,pos)<=0)return false;
         if(!net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace().equals("minecraft"))return false;
-        if(autonomousMining){
-            // Initial autonomous practice is limited to ordinary exposed natural stone.
-            if(!state.is(net.minecraft.world.level.block.Blocks.STONE)&&!state.is(net.minecraft.world.level.block.Blocks.DEEPSLATE))return false;
-        }
+        if(autonomousMining&&orePriority(state)==0&&!state.is(net.minecraft.world.level.block.Blocks.STONE)&&!state.is(net.minecraft.world.level.block.Blocks.DEEPSLATE))return false;
+        if(autonomousMining&&orePriority(state)==0&&carriedCount(x->x.is(net.minecraft.world.item.Items.COBBLESTONE)||x.is(net.minecraft.world.item.Items.COBBLED_DEEPSLATE))>=12)return false;
         if(knownHarvestTool(level,state,getMainHandItem()))return true;
         for(int i=0;i<inventory.getContainerSize();i++)if(knownHarvestTool(level,state,inventory.getItem(i)))return true;
         return false;
+    }
+    private int orePriority(net.minecraft.world.level.block.state.BlockState state){
+        var id=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        if(!id.getNamespace().equals("minecraft"))return 0;
+        String name=id.getPath();
+        if(name.startsWith("deepslate_"))name=name.substring(10);
+        return switch(name){
+            case "diamond_ore" -> 120;
+            case "iron_ore" -> carriedCount(x->x.is(net.minecraft.world.item.Items.RAW_IRON)||x.is(net.minecraft.world.item.Items.IRON_INGOT))<12?105:55;
+            case "coal_ore" -> carriedCount(x->x.is(net.minecraft.world.item.Items.COAL)||x.is(net.minecraft.world.item.Items.CHARCOAL))<12?95:40;
+            case "gold_ore","emerald_ore" -> 75;
+            case "redstone_ore","lapis_ore","copper_ore" -> 45;
+            default -> 0;
+        };
     }
     private void cancelWood(ServerLevel level){
         if(woodTarget!=null)level.destroyBlockProgress(getId(),woodTarget,-1);
@@ -396,7 +408,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(!level.hasChunkAt(q)||failedWood.containsKey(q)||!practiceTarget(level,q)||!visibleBlock(level,q))continue;
             candidates.add(q.immutable());
         }
-        candidates.sort(java.util.Comparator.comparingDouble(q->distanceToSqr(Vec3.atCenterOf(q))+(observedWood!=null&&age-observedWoodAge<1200?Vec3.atCenterOf(q).distanceToSqr(Vec3.atCenterOf(observedWood))*.08:0)));
+        candidates.sort(java.util.Comparator.comparingDouble(q->distanceToSqr(Vec3.atCenterOf(q))-(brainMining()?orePriority(level.getBlockState(q))*2.0:0)+(observedWood!=null&&age-observedWoodAge<1200?Vec3.atCenterOf(q).distanceToSqr(Vec3.atCenterOf(observedWood))*.08:0)));
         int checked=0;
         for(BlockPos q:candidates){
             if(++checked>6)break;
@@ -466,6 +478,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(harvest)net.minecraft.world.level.block.Block.dropResources(state,level,broken,blockEntity,this,tool);
                 PresenceMemory.get(level).learnSkill(tool,PresenceMemory.miningAction(state));
                 PresenceMemory.get(level).learnSkill(tool,blockSkill(state));
+                if(mining&&orePriority(state)>0)PresenceMemory.get(level).learnActivity(level,subject,broken,"ore_mined_"+net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath());
                 if(tool.getDestroySpeed(state)>1)tool.hurtAndBreak(1,this,net.minecraft.world.entity.EquipmentSlot.MAINHAND);
                 PresenceMemory.get(level).learnActivity(level,subject,broken,mining?"mining_practiced":"wood_break_practiced");
             }
@@ -601,7 +614,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             var drop=permitted?visibleResource(level):null;
             boolean hungry=solo&&survival.hunger()<17&&carriedCount(s->s.has(net.minecraft.core.component.DataComponents.FOOD))<3;
             var crop=permitted&&hungry?survival.findFood(this,level):null;
-            var goal=playerBrain.choose(age,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null,survival.wantsUpgrade(this,inventory));
+            var goal=playerBrain.choose(age,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null,survival.wantsUpgrade(this,inventory),survival.needsSmelting(this,level,inventory),survival.shouldPlaceFurnace(this,level,inventory));
             if(goal==PresencePlayerBrain.Goal.FOOD){foodTarget=crop;resourceProgress=position();resourceProgressAge=age;}
             playerBrain.start(goal,age);cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
             if(goal==PresencePlayerBrain.Goal.COLLECT){resourceTarget=drop;resourceProgress=position();resourceProgressAge=age;}
@@ -645,6 +658,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
             case CRAFT -> {
                 planPhase="craft";boolean ok=survival.craft(this,level,inventory,true);
                 lastResult=ok?"crafted":"craft_unavailable";endPlayerGoal(level,ok);
+            }
+            case FURNACE -> {
+                planPhase="place_furnace";boolean ok=survival.placeFurnace(this,level,inventory);lastResult=ok?"furnace_placed":"furnace_unavailable";endPlayerGoal(level,ok);
+            }
+            case SMELT -> {
+                planPhase="smelt";int result=survival.smelt(this,level,inventory);if(result!=0){lastResult=result>0?"smelted":"smelt_unavailable";endPlayerGoal(level,result>0);}
             }
             case STATION -> {
                 planPhase="place_station";boolean ok=survival.placeCraftingTable(this,level,inventory);
@@ -751,7 +770,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(regrouping){planPhase="regroup";if(age%20==0)getNavigation().moveTo(p,1.1);}
                 else playerTick(level,p);
             }}else curiosityTick(level,p);
-            if(age%10==0)equipObservedTorch(level,p);
+            if(age%10==0){equipObservedTorch(level,p);if(training)survival.equipArmor(this,level,inventory);}
             if(p!=null)observePlayerGait(level,p);updateLocomotion(level,p);updateAttention();
             flushCarried();
             if(age%100==0)OtherPresenceConfig.log("STATE "+diagnostics());
