@@ -59,6 +59,16 @@ public final class PresenceMemory extends SavedData {
         for(var e:evidence.values())if(e.kind().equals(activity)&&e.player().equals(player.toString()))total+=Math.min(10,e.count());
         return Math.min(100,total);
     }
+    public void observeLocomotion(ServerLevel level,UUID player,String context,String gait){
+        // Compact aggregate, independent of position; preserve existing evidence budget.
+        record(level,"locomotion_"+context+"_"+gait,player,BlockPos.ZERO,"observed_gait",10);
+    }
+    public int locomotionSamples(UUID player,String context,String gait){
+        int count=0;
+        String kind="locomotion_"+context+"_"+gait;
+        for(var e:evidence.values())if(e.kind().equals(kind)&&e.player().equals(player.toString()))count+=e.count();
+        return count;
+    }
     public int size(){return evidence.size();}
     public java.util.List<Evidence> snapshot(){return java.util.List.copyOf(evidence.values());}
     /** Historical familiarity only; never supplies a current position or hidden route. */
