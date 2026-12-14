@@ -507,7 +507,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 destination=Vec3.atBottomCenterOf(q);
             }else destination=DefaultRandomPos.getPos(this,7,3);
             if(destination==null||!inside(destination)||position().distanceToSqr(destination)<2.25
-                    ||!nightPatrol()&&PursuerHuntRules.avoidPatrol(bodyLight(destination),tolerance()))continue;
+                    ||PursuerHuntRules.avoidPatrol(bodyLight(destination),tolerance()))continue;
             if(tryRouteLeap(destination,true)){roamGoal=destination;roamStall=0;return true;}
             Path path=route(destination);
             if(path!=null&&getNavigation().moveTo(path,PursuerHuntRules.PATROL_SPEED)){
@@ -1464,7 +1464,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private Path route(Vec3 target){
         if(!inside(target)||!level().hasChunkAt(BlockPos.containing(target)))return null;
-        if(!nightPatrol()&&bodyLight(target)>tolerance())return null;
+        if(bodyLight(target)>tolerance())return null;
         var path=getNavigation().createPath(BlockPos.containing(target.x,target.y,target.z),0);
         if(path==null||!path.canReach())return null;
         if(failedWaypoint!=null&&tickCount<avoidUntil){
@@ -1541,7 +1541,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 if(depart&&delta<0.5)continue;
                 if(!depart&&current>0&&light>=current&&current<=safe)continue;
                 if(!depart&&current==0&&light==0)continue;
-                int rank=depart?light:light;
+                int rank=light;
                 double score=depart?delta-origin.distanceTo(point)*0.1:
                     -origin.distanceTo(point)-point.distanceTo(anchor)*0.12;
                 candidates.add(new Candidate(point,rank,score));
@@ -1793,7 +1793,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         Vec3 dir=position().add(0,1.2,0).subtract(p.getEyePosition());
         if(dir.normalize().dot(p.getLookAngle())<0.65)return false;
         int light=playerLight(p);
-        return light>7&&light<PursuerAdaptation.repelThreshold()&&
+        return light>tolerance()&&light<PursuerAdaptation.repelThreshold()&&
             wasthatyou.darkness.LightPlacement.torchReaches(p.serverLevel(),p.blockPosition(),BlockPos.containing(p.getEyePosition()),light);
     }
     private void stopDiscovery(){
@@ -1803,7 +1803,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private boolean tickDiscovery(ServerLevel world,int ownLight){
         if(lightMode==5){
             var witness=world.getServer().getPlayerList().getPlayer(discoveryWitness);
-            if(!PursuerAdaptation.available(world)||!discoveryWitnessValid(witness)||ownLight>7){
+            if(!PursuerAdaptation.available(world)||!discoveryWitnessValid(witness)||ownLight>tolerance()){
                 stopDiscovery();return true;
             }
             holdPosition();faceBoundary(witness.position());entityData.set(LOCOMOTION,0);
@@ -1817,8 +1817,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             }
             return true;
         }
-        if(tickCount<discoveryRetry||tickCount%10!=0||!natural||acousticOnly()||nightPatrol()||!v9Preview()
-            ||lightMode!=2||attackPose>0||uprightStage()>0||ownLight>7||!onGround()||!PursuerAdaptation.available(world))return false;
+        if(tickCount<discoveryRetry||tickCount%10!=0||acousticOnly()||nightPatrol()||!v9Preview()
+            ||lightMode!=2||attackPose>0||uprightStage()>0||ownLight>tolerance()||!onGround()||!PursuerAdaptation.available(world))return false;
         for(ServerPlayer witness:world.players()){
             if(!discoveryWitnessValid(witness))continue;
             cancelStrike();holdPosition();faceBoundary(witness.position());
