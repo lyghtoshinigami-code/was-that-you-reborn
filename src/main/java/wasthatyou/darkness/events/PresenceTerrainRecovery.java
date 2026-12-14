@@ -87,7 +87,7 @@ final class PresenceTerrainRecovery {
             if(slot>=0)equip(b,slot);
         }
         b.getNavigation().stop();b.lookAtPoint(Vec3.atCenterOf(target));
-        if(breakTicks%8==0)b.swing(InteractionHand.MAIN_HAND);
+        if(breakTicks%6==0)b.swingBlock();
         var tool=b.getMainHandItem();
         boolean harvest=!state.requiresCorrectToolForDrops()||tool.isCorrectToolForDrops(state);
         int needed=Math.max(5,(int)Math.ceil(state.getDestroySpeed(l,target)*(harvest?30:100)/Math.max(1f,tool.getDestroySpeed(state))));

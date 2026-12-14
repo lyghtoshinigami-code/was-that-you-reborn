@@ -14,6 +14,22 @@ import net.minecraft.world.level.pathfinder.Path;
 
 /** Embodied curiosity experiment; shared memory records only witnessed actions. */
 public final class OtherPresenceEntity extends PathfinderMob {
+    private static final net.minecraft.network.syncher.EntityDataAccessor<Integer> BLOCK_SWING=
+        net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.INT);
+    private int blockSwingSerial,lastBlockSwingAge=-100;
+    @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder){
+        super.defineSynchedData(builder);builder.define(BLOCK_SWING,0);
+    }
+    public int blockSwingAnimation(){return getEntityData().get(BLOCK_SWING);}
+    // A separate synchronized pulse for mining, not a locomotion animation.
+    void swingBlock(){
+        swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        if(!level().isClientSide){
+            lastBlockSwingAge=age;
+            if(++blockSwingSerial<=0)blockSwingSerial=1;
+            getEntityData().set(BLOCK_SWING,blockSwingSerial);
+        }
+    }
     private PresenceRules.Mode mode=PresenceRules.Mode.PERIPHERAL;
     private UUID subject;
     private int lifetime,age,exitAge,looked;
@@ -522,7 +538,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(!lit(level,pos)||!removableBrush(level,pos,target)||brushCleared>=5||getEyePosition().distanceToSqr(Vec3.atCenterOf(pos))>16)return false;
         if(!pos.equals(brushTarget)){if(brushTarget!=null)level.destroyBlockProgress(getId(),brushTarget,-1);brushTarget=pos.immutable();brushTicks=0;}
         getNavigation().stop();lookAtPoint(Vec3.atCenterOf(pos));planPhase="clear_vegetation";
-        if(brushTicks==0||brushTicks%6==0)swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        if(brushTicks%6==0)swingBlock();
         var state=level.getBlockState(pos);
         int needed=Math.max(3,(int)Math.ceil(state.getDestroySpeed(level,pos)*30/Math.max(1f,getMainHandItem().getDestroySpeed(state))));
         level.destroyBlockProgress(getId(),pos,Math.min(9,brushTicks*10/needed));
@@ -604,7 +620,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }
         if(breakTicks==0){equipWoodTool(level,level.getBlockState(woodTarget));OtherPresenceConfig.log("BODY breaking wood="+woodTarget);}
         planPhase="breaking";getNavigation().stop();lookAtPoint(at);
-        if(breakTicks%8==0)swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        if(breakTicks%6==0)swingBlock();
         var currentState=level.getBlockState(woodTarget);
         float hardness=currentState.getDestroySpeed(level,woodTarget);
         int requiredTicks=Math.max(5,(int)Math.ceil(Math.max(.1f,hardness)*30.0/Math.max(1f,getMainHandItem().getDestroySpeed(currentState))));
@@ -1010,6 +1026,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(p==null&&!soloActive()||p!=null&&!training&&p.distanceToSqr(this)>80*80){flushCarried();discard();return;}
         if(p==null&&instruction!=PresenceTraining.Intent.FREE){instruction=PresenceTraining.Intent.FREE;survival.pauseForLesson(this);cancelWood(level);getNavigation().stop();}
         age++;
+        if(blockSwingAnimation()!=0&&age-lastBlockSwingAge>=8)getEntityData().set(BLOCK_SWING,0);
         if(mode==PresenceRules.Mode.CURIOSITY&&!exiting){
             if(!inventoryRestored){PresenceMemory.get(level).restoreInventory(inventory,this);inventoryRestored=true;}
             if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);

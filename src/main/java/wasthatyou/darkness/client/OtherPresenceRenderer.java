@@ -30,28 +30,31 @@ final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,Humano
     }
     private static final class PresencePlayerModel extends PlayerModel<OtherPresenceEntity>{
         PresencePlayerModel(net.minecraft.client.model.geom.ModelPart root){super(root,false);}
-        private int animatedId=-1;
-        private float lastAge,travelPhase,travelAmount;
+        private int animatedId=-1,lastBlockSwing;
+        private float miningStart=-100;
         @Override public void setupAnim(OtherPresenceEntity mob,float limbSwing,float limbSwingAmount,float age,float yaw,float pitch){
+            if(animatedId!=mob.getId()){animatedId=mob.getId();lastBlockSwing=0;miningStart=-100;}
+            int pulse=mob.blockSwingAnimation();
+            if(pulse!=0&&pulse!=lastBlockSwing){miningStart=age;}
+            lastBlockSwing=pulse;
+            float progress=(age-miningStart)/6f;
+            boolean mining=progress>=0&&progress<1&&!mob.isUsingItem();
+            // Restore the exact vanilla player walk/run cycle. Suppress the
+            // generic attack pose only during the explicit block-swing pulse.
+            float vanillaAttack=attackTime;
+            if(mining)attackTime=0;
             crouching=mob.isShiftKeyDown();
             super.setupAnim(mob,limbSwing,limbSwingAmount,age,yaw,pitch);
-            // Client movement interpolation is authoritative for gait; do not
-            // depend solely on MobRenderer's potentially weak limbSwingAmount.
-            if(animatedId!=mob.getId()){animatedId=mob.getId();lastAge=age;travelPhase=0;travelAmount=0;}
-            float dt=Mth.clamp(age-lastAge,0f,2f);lastAge=age;
-            double dx=mob.getX()-mob.xo,dz=mob.getZ()-mob.zo;
-            float speed=(float)Math.sqrt(dx*dx+dz*dz);
-            float target=Mth.clamp(Math.max(limbSwingAmount*1.8f,speed*5.0f),0f,1f);
-            travelAmount=Mth.lerp(Mth.clamp(dt*.45f,0f,1f),travelAmount,target);
-            travelPhase+=dt*(.18f+Math.max(speed,limbSwingAmount*.2f)*3.1f);
-            if(!mob.isInWater()&&!mob.isPassenger()&&!mob.isFallFlying()){
-                float a=Mth.cos(travelPhase)*1.35f*travelAmount;
-                rightLeg.xRot=a;leftLeg.xRot=-a;
-                boolean rightUsing=mob.isUsingItem()&&mob.getUsedItemHand()==net.minecraft.world.InteractionHand.MAIN_HAND;
-                boolean leftUsing=mob.isUsingItem()&&mob.getUsedItemHand()==net.minecraft.world.InteractionHand.OFF_HAND;
-                if(!rightUsing&&attackTime<=.001f)rightArm.xRot=-a;
-                if(!leftUsing)leftArm.xRot=a;
-                rightPants.copyFrom(rightLeg);leftPants.copyFrom(leftLeg);
+            attackTime=vanillaAttack;
+            if(mining){
+                float arc=Mth.sin(progress*(float)Math.PI);
+                var arm=mob.getMainArm()==net.minecraft.world.entity.HumanoidArm.RIGHT?rightArm:leftArm;
+                float side=mob.getMainArm()==net.minecraft.world.entity.HumanoidArm.RIGHT?1f:-1f;
+                // First-person-like repeated strike in third person; the
+                // actual equipped item follows the model part automatically.
+                arm.xRot=Mth.lerp(arc,arm.xRot,-1.65f+head.xRot*.35f);
+                arm.yRot-=side*.18f*arc;
+                arm.zRot+=side*.10f*arc;
                 rightSleeve.copyFrom(rightArm);leftSleeve.copyFrom(leftArm);
             }
         }
