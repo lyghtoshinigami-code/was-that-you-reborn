@@ -11,7 +11,7 @@ import wasthatyou.darkness.events.OtherPresenceEntity;
 
 /** Provisional charcoal silhouette; no player skin or Pursuer art. */
 final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,HumanoidModel<OtherPresenceEntity>>{
-    private static final ResourceLocation TEXTURE=ResourceLocation.fromNamespaceAndPath("was-that-you","other_presence_runtime");
+    static final ResourceLocation TEXTURE=ResourceLocation.fromNamespaceAndPath("was-that-you","other_presence_runtime");
     OtherPresenceRenderer(EntityRendererProvider.Context context){
         super(context,new HumanoidModel<>(context.bakeLayer(ModelLayers.ZOMBIE)),0.25f);
         var img=new NativeImage(64,64,false);
