@@ -35,9 +35,10 @@ final class PresenceTerrainRecovery {
     }
     private Path exit(OtherPresenceEntity b,ServerLevel l){
         var origin=b.blockPosition();
-        for(int r=1;r<=3;r++)for(var d:Direction.Plane.HORIZONTAL)for(int y:new int[]{0,1,-1,2,-2}){
+        boolean enclosed=!l.canSeeSky(origin);
+        for(int r=1;r<=5;r++)for(var d:Direction.Plane.HORIZONTAL)for(int y:new int[]{1,2,3,0,-1}){
             var p=origin.relative(d,r).above(y);
-            if(!OtherPresenceEvents.validGround(l,p)||!air(l,p))continue;
+            if(!OtherPresenceEvents.validGround(l,p)||!air(l,p)||enclosed&&y<=0&&!l.canSeeSky(p))continue;
             var path=b.getNavigation().createPath(p,0);
             if(path!=null&&path.canReach()&&path.getNodeCount()>1)return path;
         }
@@ -71,12 +72,12 @@ final class PresenceTerrainRecovery {
         }
         if(stair==null)return false;
         var foot=origin.relative(stair).above();var head=foot.above();
-        if(air(l,foot)&&air(l,head)){
+        if(air(l,foot)&&air(l,head)&&air(l,head.above())){
             clearBreak(b,l);stair=null;
             var path=b.getNavigation().createPath(foot,0);
             return path!=null&&path.canReach()&&b.getNavigation().moveTo(path,1.0);
         }
-        var target=air(l,foot)?head:foot;
+        var target=!air(l,head)?head:!air(l,foot)?foot:head.above();
         if(!diggable(b,l,target)||!b.visibleBlock(l,target)){clearBreak(b,l);stair=null;return false;}
         if(!target.equals(breaking)){clearBreak(b,l);breaking=target;}
         var state=l.getBlockState(target);
@@ -110,7 +111,8 @@ final class PresenceTerrainRecovery {
         if(!active){
             if(age<retry||age<nextCheck||age-since<100||!b.onGround()||b.isInWater()||b.isInLava())return false;
             nextCheck=age+100;
-            if(exit(b,l)!=null)return false;
+            var escape=exit(b,l);
+            if(escape!=null){if(!l.canSeeSky(b.blockPosition())&&b.getNavigation().moveTo(escape,1.0)){exitUntil=age+100;return true;}return false;}
             b.interruptForRecovery(l);active=true;stair=null;
             PresenceMemory.get(l).learnTactic("terrain_trapped");
             OtherPresenceConfig.log("RECOVERY trapped at "+b.blockPosition());

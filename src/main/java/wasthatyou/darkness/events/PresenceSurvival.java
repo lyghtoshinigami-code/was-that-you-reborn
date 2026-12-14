@@ -507,17 +507,19 @@ final class PresenceSurvival {
         }
         if(slot>=0)equip(body,inventory,slot);
     }
+    private int disengageUntil;
+    private LivingEntity disengagingFrom;
     private void retreat(OtherPresenceEntity body,LivingEntity danger,double desired){
         if(age<nextRetreat&&!body.getNavigation().isDone())return;
         nextRetreat=age+8;
-        Vec3 best=null;double current=body.distanceToSqr(danger),score=current;
-        for(int i=0;i<8;i++){
+        net.minecraft.world.level.pathfinder.Path best=null;double current=body.distanceToSqr(danger),score=current;
+        for(int i=0;i<14;i++){
             Vec3 pos=net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(body,8,3);
             if(pos==null)continue;
             double d=pos.distanceToSqr(danger.position());
-            if(d>score){score=d;best=pos;}
+            if(d>score){var route=body.getNavigation().createPath(BlockPos.containing(pos),0);if(route!=null&&route.canReach()){score=d;best=route;}}
         }
-        if(best!=null)body.getNavigation().moveTo(best.x,best.y,best.z,1.25);
+        if(best!=null)body.getNavigation().moveTo(best,1.1);
     }
     private int kite(OtherPresenceEntity body,ServerLevel level,Creeper creeper){
         var memory=PresenceMemory.get(level);
@@ -615,10 +617,11 @@ final class PresenceSurvival {
     }
     int leisureCombat(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,LivingEntity target){
         if(!body.soloActive()||target==null||!permitted(level)||target.level()!=level||!target.isAlive()||body.distanceToSqr(target)>196||!leisureCandidate(body,target,true))return -1;
-        if(body.getHealth()<body.getMaxHealth()*.35f){retreat(body,target,8);return -1;}
+        if(body.getHealth()<body.getMaxHealth()*.55f){retreat(body,target,8);return 0;}
         equipBestSword(body,inventory,PresenceMemory.get(level),true);
         body.lookAtPoint(target.getEyePosition());
         if(target instanceof Creeper creeper)return kite(body,level,creeper);
+        if(target instanceof Enemy&&age<nextHit){retreat(body,target,4);return 0;}
         if(!body.isWithinMeleeAttackRange(target)){
             if(age%10==0||body.getNavigation().isDone())body.getNavigation().moveTo(target,1.0);
             return 0;
@@ -653,9 +656,10 @@ final class PresenceSurvival {
         if(!body.perceives(target)){body.getNavigation().stop();combatTarget=null;return -1;}
         body.lookAtPoint(target.getEyePosition());
         if(!spar&&body.soloActive()&&target instanceof Creeper creeper)return kite(body,level,creeper);
-        if(!spar&&body.soloActive()&&body.getHealth()<6){
+        if(!spar&&body.soloActive()&&body.getHealth()<body.getMaxHealth()*.55f){
             retreat(body,target,8);last="combat_retreat";return 0;
         }
+        if(!spar&&body.soloActive()&&age<nextHit){retreat(body,target,4);return 0;}
         if(!body.isWithinMeleeAttackRange(target)||!body.perceives(target)){
             if(age%10==0)body.getNavigation().moveTo(target,1.1);return 0;
         }
@@ -674,7 +678,12 @@ final class PresenceSurvival {
                 if(away!=null)body.getNavigation().moveTo(away.x,away.y,away.z,1.2);}
             last="escape_hazard";return true;
         }
+        if(body.soloActive()&&disengagingFrom!=null){
+            if(disengagingFrom.isAlive()&&disengagingFrom.level()==level&&body.distanceToSqr(disengagingFrom)<64&&age<disengageUntil){body.lookAtPoint(disengagingFrom.getEyePosition());retreat(body,disengagingFrom,8);return true;}
+            disengagingFrom=null;
+        }
         if(body.soloActive()&&activeThreat(body,level)){
+            if(combatTarget!=null&&body.getHealth()<body.getMaxHealth()*.7f){disengagingFrom=combatTarget;disengageUntil=age+160;retreat(body,combatTarget,8);return true;}
             return fight(body,level,inventory,player,false,false)==0;
         }
         if(body.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()&&body.distanceToSqr(m)<100&&body.perceives(m)&&body.tickCount-body.getLastHurtByMobTimestamp()<100){

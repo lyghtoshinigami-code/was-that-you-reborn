@@ -50,7 +50,7 @@ final class PresencePlayerBrain {
         Goal essential=foundation(logs,planks,sticks,pick,table,nearbyTable,drop,food&&hungry,permitted,g->available(g,tick));
         if(essential!=Goal.NONE)return essential;
         var weights=new EnumMap<Goal,Double>(Goal.class);
-        weights.put(Goal.EXPLORE,1.5);
+        weights.put(Goal.EXPLORE,4.0);
         weights.put(Goal.REST,.25);
         if(mob)weights.put(Goal.OBSERVE_MOB,1.8);
         if(permitted){
@@ -84,7 +84,7 @@ final class PresencePlayerBrain {
         for(var entry:weights.entrySet()){draw-=entry.getValue();if(draw<0)return entry.getKey();}
         return Goal.EXPLORE;
     }
-    void start(Goal next,int tick){if(previous==next)repetitions++;else{previous=next;repetitions=1;}goal=next;deadline=tick+(next==Goal.EXPLORE?260:next==Goal.COLLECT?180:next==Goal.SMELT?500:next==Goal.WOOD||next==Goal.MINE?1800:440);}
+    void start(Goal next,int tick){if(previous==next)repetitions++;else{previous=next;repetitions=1;}goal=next;deadline=tick+(next==Goal.EXPLORE?1300:next==Goal.COLLECT?180:next==Goal.SMELT?500:next==Goal.WOOD||next==Goal.MINE?1800:440);}
     void finish(int tick,boolean success){
         if(goal!=Goal.NONE){
             int streak=success?0:Math.min(5,failures.getOrDefault(goal,0)+1);
