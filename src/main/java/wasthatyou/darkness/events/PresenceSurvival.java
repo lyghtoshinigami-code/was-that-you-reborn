@@ -126,8 +126,28 @@ final class PresenceSurvival {
         for(int i=0;i<used.length;i++)inventory.setItem(i,trial.getItem(i));
         inventory.setChanged();memory.learnSkill(out,skill);body.swing(InteractionHand.MAIN_HAND);last="crafted "+out.getItem();return true;
     }
+    boolean hasCraftingTable(OtherPresenceEntity body,ServerLevel level){
+        return nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE))!=null;
+    }
+    boolean placeCraftingTable(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
+        if(!permitted(level))return false;
+        int slot=find(inventory,s->s.is(Items.CRAFTING_TABLE));if(slot<0)return false;
+        for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
+            var pos=body.blockPosition().relative(dir,2);
+            if(!level.hasChunkAt(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
+            equip(body,inventory,slot);animate(body,pos);
+            if(!level.setBlockAndUpdate(pos,Blocks.CRAFTING_TABLE.defaultBlockState()))return false;
+            body.getMainHandItem().shrink(1);inventory.setChanged();last="station_placed";return true;
+        }
+        return false;
+    }
     boolean craft(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,boolean instructed){
-        Predicate<ItemStack> log=s->s.is(ItemTags.LOGS),plank=s->s.is(ItemTags.PLANKS),stick=s->s.is(Items.STICK),stone=s->s.is(Items.COBBLESTONE);
+        // Put the held stack back if space exists so recipes can use all carried ingredients.
+        if(!body.getMainHandItem().isEmpty()){
+            int empty=-1;for(int i=0;i<inventory.getContainerSize();i++)if(inventory.getItem(i).isEmpty()){empty=i;break;}
+            if(empty>=0){inventory.setItem(empty,body.getMainHandItem());body.setItemSlot(EquipmentSlot.MAINHAND,ItemStack.EMPTY);}
+        }
+        Predicate<ItemStack> log=s->s.is(ItemTags.LOGS),plank=s->s.is(ItemTags.PLANKS),stick=s->s.is(Items.STICK),stone=s->s.is(Items.COBBLESTONE)||s.is(Items.COBBLED_DEEPSLATE);
         if(count(inventory,plank)<12&&recipe(body,level,inventory,1,1,List.of(log),plank,instructed))return true;
         if(count(inventory,stick)<8&&recipe(body,level,inventory,1,2,List.of(plank,plank),stick,instructed))return true;
         if(count(inventory,s->s.is(Items.CRAFTING_TABLE))==0&&nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE))==null&&recipe(body,level,inventory,2,2,List.of(plank,plank,plank,plank),s->s.is(Items.CRAFTING_TABLE),instructed))return true;
@@ -226,10 +246,10 @@ final class PresenceSurvival {
             return fight(body,level,inventory,player,false,false)==0;
         if(tick<nextAction)return false;
         if(hunger<14||body.getHealth()<body.getMaxHealth()-4){
-            int result=eat(body,level,inventory,false);if(result==0)return true;
+            int result=eat(body,level,inventory,training);if(result==0)return true;
         }
         nextAction=tick+100;
-        if(training&&craft(body,level,inventory,false))return true;
+        // The player brain owns ordinary work; this layer only preempts for survival.
         return false;
     }
 }
