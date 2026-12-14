@@ -44,6 +44,20 @@ public final class OtherPresenceEvents {
                 if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: enable companion first"));return 0;}
                 return mob.submitInstruction(p,com.mojang.brigadier.arguments.StringArgumentType.getString(c,"text"))?1:0;
             })));
+            root.then(Commands.literal("casa").executes(c->{
+                var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
+                if(mob==null||!mob.rememberHome(p)){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: ative o companheiro e fique em um piso livre dentro da casa."));return 0;}
+                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: casa registrada em "+p.blockPosition()),false);return 1;
+            }));
+            root.then(Commands.literal("solo").then(Commands.literal("on").executes(c->{
+                var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
+                if(mob==null||!mob.soloMode(p,true)){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: ative o companheiro e registre /wtypresence casa antes."));return 0;}
+                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: autonomia independente ativa. Mantenha a região carregada."),false);return 1;
+            })).then(Commands.literal("off").executes(c->{
+                var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
+                if(mob==null||!mob.soloMode(p,false))return 0;
+                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: autonomia independente desativada."),false);return 1;
+            })));
             root.then(Commands.literal("status").executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
                 if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: no training body"));return 0;}

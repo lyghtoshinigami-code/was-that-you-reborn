@@ -4,7 +4,7 @@ import java.util.EnumMap;
 
 /** Bounded needs-driven planner for the training humanoid, independent of player commands. */
 final class PresencePlayerBrain {
-    enum Goal { NONE, COLLECT, WOOD, CRAFT, STATION, MINE, EXPLORE }
+    enum Goal { NONE, COLLECT, FOOD, WOOD, CRAFT, STATION, MINE, EXPLORE }
     private final EnumMap<Goal,Integer> retry=new EnumMap<>(Goal.class);
     private final EnumMap<Goal,Integer> failures=new EnumMap<>(Goal.class);
     private Goal goal=Goal.NONE;
@@ -13,7 +13,8 @@ final class PresencePlayerBrain {
     boolean ready(int tick){return tick>=nextDecision;}
     boolean expired(int tick){return goal!=Goal.NONE&&tick>=deadline;}
     boolean available(Goal g,int tick){return tick>=retry.getOrDefault(g,0);}
-    Goal choose(int tick,int logs,int planks,int sticks,int stone,boolean pick,boolean table,boolean nearbyTable,boolean drop,boolean permitted){
+    Goal choose(int tick,int logs,int planks,int sticks,int stone,boolean pick,boolean table,boolean nearbyTable,boolean drop,boolean permitted,boolean food){
+        if(permitted&&food&&available(Goal.FOOD,tick))return Goal.FOOD;
         if(permitted&&drop&&available(Goal.COLLECT,tick))return Goal.COLLECT;
         boolean canCraft=logs>0&&planks<12||planks>=2&&sticks<8||planks>=4&&!table&&!nearbyTable||nearbyTable&&sticks>=2&&(stone>=3||planks>=3);
         if(!pick&&canCraft&&available(Goal.CRAFT,tick))return Goal.CRAFT;

@@ -27,7 +27,15 @@ public final class PresenceMemory extends SavedData {
     private final LinkedHashMap<String,Integer> skills=new LinkedHashMap<>();
     private static final int SKILL_LIMIT=1024;
     private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(38,net.minecraft.world.item.ItemStack.EMPTY);
+    private BlockPos home;
+    private String homeDimension="";
     private PresenceMemory(){}
+    BlockPos home(ServerLevel level){
+        return home!=null&&homeDimension.equals(level.dimension().location().toString())?home:null;
+    }
+    void rememberHome(ServerLevel level,BlockPos pos){
+        home=pos.immutable();homeDimension=level.dimension().location().toString();setDirty();
+    }
     void restoreInventory(net.minecraft.world.SimpleContainer inventory,OtherPresenceEntity body){
         for(int i=0;i<36;i++)inventory.setItem(i,carried.get(i).copy());
         body.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,carried.get(36).copy());
@@ -83,6 +91,7 @@ public final class PresenceMemory extends SavedData {
             if(!key.isBlank()&&count>0)m.skills.put(key,Math.min(100,count));
         }
         net.minecraft.world.ContainerHelper.loadAllItems(n.getCompound("carried"),m.carried,provider);
+        if(n.contains("home",Tag.TAG_LONG)&&n.contains("home_dimension",Tag.TAG_STRING)){m.home=BlockPos.of(n.getLong("home"));m.homeDimension=n.getString("home_dimension");}
         return m;
     }
     @Override public CompoundTag save(CompoundTag n,HolderLookup.Provider provider){
@@ -96,6 +105,7 @@ public final class PresenceMemory extends SavedData {
         }
         n.put("skills",learned);
         var items=new CompoundTag();net.minecraft.world.ContainerHelper.saveAllItems(items,carried,provider);n.put("carried",items);
+        if(home!=null){n.putLong("home",home.asLong());n.putString("home_dimension",homeDimension);}
         return n;
     }
     private void record(ServerLevel level,String kind,UUID player,BlockPos pos,String detail,int interval){

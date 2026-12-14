@@ -39,6 +39,7 @@ final class PresenceSurvival {
         eating=ItemStack.EMPTY;combatTarget=null;
     }
     void advanceAge(int tick){age=tick;if(age%400==0)hunger=Math.max(0,hunger-1);}
+    int hunger(){return hunger;}
     String status(){return "hunger="+hunger+",last="+last+",furnace="+furnace;}
     private static boolean permitted(ServerLevel level){return level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);}
     private static int find(SimpleContainer inventory,Predicate<ItemStack> test){
@@ -126,6 +127,41 @@ final class PresenceSurvival {
         for(int i=0;i<used.length;i++)inventory.setItem(i,trial.getItem(i));
         inventory.setChanged();memory.learnSkill(out,skill);body.swing(InteractionHand.MAIN_HAND);last="crafted "+out.getItem();return true;
     }
+    boolean ripeFood(ServerLevel level,BlockPos pos){
+        if(!level.hasChunkAt(pos))return false;
+        var state=level.getBlockState(pos);
+        return (state.is(Blocks.CARROTS)||state.is(Blocks.POTATOES))&&state.getBlock() instanceof net.minecraft.world.level.block.CropBlock crop&&crop.isMaxAge(state);
+    }
+    BlockPos findFood(OtherPresenceEntity body,ServerLevel level){
+        BlockPos best=null;double distance=81;
+        var origin=body.blockPosition();
+        for(BlockPos pos:BlockPos.betweenClosed(origin.offset(-8,-2,-8),origin.offset(8,2,8))){
+            double d=body.distanceToSqr(Vec3.atCenterOf(pos));
+            if(d<distance&&ripeFood(level,pos)&&body.visibleBlock(level,pos)){best=pos.immutable();distance=d;}
+        }
+        return best;
+    }
+    boolean harvestFood(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,BlockPos pos){
+        if(!permitted(level)||!ripeFood(level,pos)||!body.visibleBlock(level,pos)||body.distanceToSqr(Vec3.atCenterOf(pos))>6.25)return false;
+        var state=level.getBlockState(pos);
+        var crop=(net.minecraft.world.level.block.CropBlock)state.getBlock();
+        var seed=state.is(Blocks.CARROTS)?Items.CARROT:Items.POTATO;
+        var drops=net.minecraft.world.level.block.Block.getDrops(state,level,pos,null,body,ItemStack.EMPTY);
+        boolean replanted=false;
+        var trial=new SimpleContainer(inventory.getContainerSize());
+        for(int i=0;i<inventory.getContainerSize();i++)trial.setItem(i,inventory.getItem(i).copy());
+        int harvested=0;
+        for(var raw:drops){
+            var stack=raw.copy();
+            if(!replanted&&stack.is(seed)){stack.shrink(1);replanted=true;}
+            if(stack.isEmpty())continue;
+            if(!trial.addItem(stack.copy()).isEmpty())return false;
+            harvested+=stack.getCount();
+        }
+        if(!replanted||harvested==0||!level.setBlockAndUpdate(pos,crop.getStateForAge(0)))return false;
+        for(int i=0;i<inventory.getContainerSize();i++)inventory.setItem(i,trial.getItem(i));
+        inventory.setChanged();animate(body,pos);last="harvested_and_replanted";return true;
+    }
     boolean hasCraftingTable(OtherPresenceEntity body,ServerLevel level){
         return nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE))!=null;
     }
@@ -203,7 +239,7 @@ final class PresenceSurvival {
         return -1;
     }
     int fight(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,ServerPlayer player,boolean spar,boolean instructed){
-        if(spar)combatTarget=player;
+        if(spar){if(player==null)return -1;combatTarget=player;}
         else if(combatTarget==null||!combatTarget.isAlive()||body.distanceToSqr(combatTarget)>144||!(combatTarget instanceof Monster)){
             combatTarget=null;
             if(body.getLastHurtByMob() instanceof Monster m&&m.isAlive()&&body.distanceToSqr(m)<144&&body.hasLineOfSight(m))combatTarget=m;
