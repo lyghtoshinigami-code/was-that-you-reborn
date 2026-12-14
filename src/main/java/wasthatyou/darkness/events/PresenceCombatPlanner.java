@@ -20,13 +20,20 @@ final class PresenceCombatPlanner {
     private String phase="idle";
     private int enemies=1;
     private String weapon="HAND";
-    String status(int age){return age-calledAt>2?"idle":phase+"/"+weapon+" threats="+enemies;}
+    private PresenceCombatTactics.Style style=PresenceCombatTactics.Style.SINGLE_BURST;
+    private String mobType="unknown";
+    private float previousHealth=-1;
+    private int coverUntil,coverRetry;
+    PresenceCombatTactics.Style style(){return style;}
+    String mobType(){return mobType;}
+    void outcome(ServerLevel l,String result){PresenceMemory.get(l).learnTactic(PresenceCombatTactics.key(mobType,style,result));}
+    String status(int age){return age-calledAt>2?"idle":phase+"/"+weapon+" strategy="+style+" threats="+enemies;}
     static PresenceCombatRules.Weapon profile(ItemStack x){
         var kind=PresenceCombatRules.Kind.HAND;double damage=1,speed=4;
-        if(x.is(net.minecraft.tags.ItemTags.SWORDS)){
+        if(x.getItem() instanceof net.minecraft.world.item.SwordItem){
             kind=PresenceCombatRules.Kind.SWORD;speed=1.6;
             damage=x.is(Items.NETHERITE_SWORD)?8:x.is(Items.DIAMOND_SWORD)?7:x.is(Items.IRON_SWORD)?6:x.is(Items.STONE_SWORD)?5:4;
-        }else if(x.is(net.minecraft.tags.ItemTags.AXES)){
+        }else if(x.getItem() instanceof net.minecraft.world.item.AxeItem){
             kind=PresenceCombatRules.Kind.AXE;
             damage=x.is(Items.NETHERITE_AXE)?10:x.is(Items.WOODEN_AXE)||x.is(Items.GOLDEN_AXE)?7:9;
             speed=x.is(Items.WOODEN_AXE)||x.is(Items.STONE_AXE)?.8:x.is(Items.IRON_AXE)?.9:1;
@@ -44,19 +51,25 @@ final class PresenceCombatPlanner {
     boolean begin(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv,LivingEntity target,int age,boolean hunt){
         calledAt=age;
         boolean changed=!target.getUUID().equals(targetId);
-        if(changed){release(b,inv);targetId=target.getUUID();jumping=false;selectedAt=-100;routeAt=age;guardNext=age;}
+        if(changed){release(b,inv);targetId=target.getUUID();jumping=false;selectedAt=-100;routeAt=age;guardNext=age;coverUntil=0;coverRetry=age;previousHealth=b.getHealth();}
         enemies=threats(b,l,target);
+        if(previousHealth>=0&&b.getHealth()<previousHealth)outcome(l,"hurt");
+        previousHealth=b.getHealth();
+        mobType=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).getPath();
+        boolean shield=b.getOffhandItem().is(Items.SHIELD),sword=b.getMainHandItem().getItem() instanceof net.minecraft.world.item.SwordItem;
+        for(int i=0;i<inv.getContainerSize();i++){var stack=inv.getItem(i);shield|=stack.is(Items.SHIELD);sword|=stack.getItem() instanceof net.minecraft.world.item.SwordItem;}
+        style=PresenceCombatTactics.select(mobType,hunt,enemies,b.getHealth()/b.getMaxHealth(),shield,sword,PresenceMemory.get(l)::tactic);
         if(!changed&&age-selectedAt<20)return false;
         selectedAt=age;
         var held=b.getMainHandItem();var w=profile(held);
-        double best=PresenceCombatRules.score(w,hunt,enemies,target.getHealth(),hunt);
+        double best=weaponScore(w,hunt,target.getHealth());
         int slot=-1;
         for(int i=0;i<inv.getContainerSize();i++){
             var x=inv.getItem(i);
             if(x.isEmpty())continue;
             var candidate=profile(x);
             if(candidate.kind()==PresenceCombatRules.Kind.HAND)continue;
-            double value=PresenceCombatRules.score(candidate,hunt,enemies,target.getHealth(),hunt);
+            double value=weaponScore(candidate,hunt,target.getHealth());
             if(value>best+.01){best=value;slot=i;}
         }
         if(slot>=0){
@@ -65,6 +78,12 @@ final class PresenceCombatPlanner {
         }
         weapon=profile(b.getMainHandItem()).kind().name();
         return slot>=0;
+    }
+    private double weaponScore(PresenceCombatRules.Weapon w,boolean hunt,double hp){
+        double score=PresenceCombatRules.score(w,hunt,enemies,hp,PresenceCombatTactics.allowsCritical(style));
+        if(style==PresenceCombatTactics.Style.GROUP_SWEEP&&w.kind()==PresenceCombatRules.Kind.SWORD)score+=8;
+        if(style==PresenceCombatTactics.Style.SPACING&&w.kind()==PresenceCombatRules.Kind.SWORD)score+=3;
+        return score;
     }
     boolean criticalReady(OtherPresenceEntity b,ServerLevel l,LivingEntity target,int age,boolean hunt){
         var w=profile(b.getMainHandItem());
@@ -75,8 +94,8 @@ final class PresenceCombatPlanner {
             if(age-jumpAt>4&&b.onGround()){jumping=false;return true;}
             phase="critical_jump";return false;
         }
-        if(w.kind()!=PresenceCombatRules.Kind.HAND&&age-jumpAt>30&&b.onGround()&&
-            PresenceCombatRules.critical(hunt,enemies,target.getHealth(),w.damage(),safe&&b.getHealth()>b.getMaxHealth()*.65f&&l.noCollision(b,b.getBoundingBox().move(0,1.1,0)))){
+        if(PresenceCombatTactics.allowsCritical(style)&&w.kind()!=PresenceCombatRules.Kind.HAND&&age-jumpAt>30&&b.onGround()&&
+            PresenceCombatRules.critical(hunt,enemies,target.getHealth(),w.damage(),safe&&b.getHealth()>b.getMaxHealth()*.55f&&l.noCollision(b,b.getBoundingBox().move(0,1.1,0)))){
             b.getNavigation().stop();b.setSprinting(false);b.getJumpControl().jump();jumpAt=age;jumping=true;phase="critical_jump";return false;
         }
         return true;
@@ -87,7 +106,14 @@ final class PresenceCombatPlanner {
     }
     void phase(String value){phase=value;}
     boolean crowded(){return enemies>=2;}
-    boolean shouldRetreat(OtherPresenceEntity b){return PresenceCombatRules.retreat(b.getHealth()/b.getMaxHealth(),enemies);}
+    boolean shouldRetreat(OtherPresenceEntity b){return style==PresenceCombatTactics.Style.WITHDRAW;}
+    boolean cover(OtherPresenceEntity b,ServerLevel l,LivingEntity target,int age){
+        if(age<coverUntil&&!b.getNavigation().isDone()){phase="cover";return true;}
+        if(age<coverRetry)return false;
+        coverRetry=age+80;
+        if(!reposition(b,l,target,age,true))return false;
+        coverUntil=age+30;return true;
+    }
     static boolean ranged(LivingEntity target){
         return target instanceof net.minecraft.world.entity.monster.AbstractSkeleton||target instanceof net.minecraft.world.entity.monster.Pillager||target instanceof net.minecraft.world.entity.monster.Blaze;
     }
@@ -99,7 +125,7 @@ final class PresenceCombatPlanner {
             }
             release(b,inv);guardNext=age+16;return false;
         }
-        if(age<guardNext||!cooldown&&!ranged(target)||b.distanceToSqr(target)>100)return false;
+        if(age<guardNext||!cooldown&&style!=PresenceCombatTactics.Style.SHIELD_APPROACH||b.distanceToSqr(target)>100)return false;
         if(!b.getOffhandItem().is(Items.SHIELD)){
             for(int i=0;i<inv.getContainerSize();i++)if(inv.getItem(i).is(Items.SHIELD)){
                 var old=b.getOffhandItem();b.setItemSlot(EquipmentSlot.OFFHAND,inv.getItem(i));inv.setItem(i,old);shieldSlot=i;inv.setChanged();break;

@@ -615,7 +615,7 @@ final class PresenceSurvival {
     // Cosmetic only: no extra area damage, no particles on mining swings.
     private boolean meleeHit(OtherPresenceEntity body,ServerLevel level,LivingEntity target){
         boolean critical=body.trainingActive()&&combat.consumeCritical(body);
-        boolean sweep=body.trainingActive()&&PresenceCombatRules.sweep(body.onGround(),body.isSprinting(),critical,PresenceCombatPlanner.profile(body.getMainHandItem()).kind());
+        boolean sweep=body.trainingActive()&&body.getMainHandItem().getItem() instanceof SwordItem&&PresenceCombatRules.sweep(body.onGround(),body.isSprinting(),critical,PresenceCombatRules.Kind.SWORD);
         // Keep the vanilla Mob attack pipeline, including enchantments and armor.
         var attribute=body.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
         var critId=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("wasthatyou","training_critical");
@@ -626,7 +626,7 @@ final class PresenceSurvival {
             level.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT,target.getX(),target.getY()+target.getBbHeight()*.5,target.getZ(),8,.25,.3,.25,.1);
             level.playSound(null,body.getX(),body.getY(),body.getZ(),net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_CRIT,net.minecraft.sounds.SoundSource.PLAYERS,1f,1f);
         }
-        if(hit&&sweep){
+        if(hit&&sweep&&body.getMainHandItem().getItem() instanceof SwordItem){
             var delta=target.position().subtract(body.position());
             var direction=new Vec3(delta.x,0,delta.z).normalize();
             if(direction.lengthSqr()<.001){
@@ -639,7 +639,7 @@ final class PresenceSurvival {
             level.playSound(null,body.getX(),body.getY(),body.getZ(),
                 net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_SWEEP,net.minecraft.sounds.SoundSource.PLAYERS,1f,1f);
         }
-        if(hit&&sweep&&target instanceof Enemy){
+        if(hit&&sweep&&body.getMainHandItem().getItem() instanceof SwordItem&&target instanceof Enemy){
             // No friendly fire on passive animals or players from an autonomous sweep.
             for(var mob:level.getEntitiesOfClass(Mob.class,target.getBoundingBox().inflate(1,.25,1))){
                 if(mob==target||mob==body||!(mob instanceof Enemy)||!mob.isAlive()||mob.getTarget()!=body||body.distanceToSqr(mob)>9||!body.perceives(mob))continue;
@@ -662,13 +662,14 @@ final class PresenceSurvival {
         }
         if(combat.guard(body,level,inventory,target,age,age<nextHit))return 0;
         if(!body.isWithinMeleeAttackRange(target)){
-            if( target instanceof Enemy&&PresenceCombatPlanner.ranged(target)&&body.getHealth()<body.getMaxHealth()*.8f&&combat.reposition(body,level,target,age,true))return 0;
+            if(combat.style()==PresenceCombatTactics.Style.COVER_APPROACH&&combat.cover(body,level,target,age))return 0;
             if(age%10==0||body.getNavigation().isDone())body.getNavigation().moveTo(target,.9);
             combat.phase("approach");return 0;
         }
         if(age<nextHit){
-            if(target instanceof Enemy){
-                if(!combat.reposition(body,level,target,age,false))retreat(body,target,3);
+            // Hold ground against an ordinary isolated mob. Space out only when the selected tactic requires it.
+            if(PresenceCombatTactics.wantsSpacing(combat.style())&&target instanceof Enemy){
+                if(!combat.reposition(body,level,target,age,false))body.getNavigation().stop();
             }else body.getNavigation().stop();
             combat.phase("cooldown");return 0;
         }
@@ -679,9 +680,9 @@ final class PresenceSurvival {
         if(meleeHit(body,level,target)){
             memory.learnSkill(body.getMainHandItem(),"melee");
             memory.learnTactic("combat_"+type+"_"+PresenceCombatPlanner.profile(body.getMainHandItem()).kind().name().toLowerCase(java.util.Locale.ROOT)+"_hit");
-            last=hunt?"planned_hunt":"planned_defense";combat.phase("hit");
-            if(!target.isAlive()){memory.learnTactic("combat_"+type+"_defeated");combat.release(body,inventory);return 1;}
-        }else memory.learnTactic("combat_"+type+"_miss");
+            combat.outcome(level,"hit");last=hunt?"planned_hunt":"planned_defense";combat.phase("hit");
+            if(!target.isAlive()){memory.learnTactic("combat_"+type+"_defeated");combat.outcome(level,"win");combat.release(body,inventory);return 1;}
+        }else {memory.learnTactic("combat_"+type+"_miss");combat.outcome(level,"miss");}
         return 0;
     }
     private void equipBestSword(OtherPresenceEntity body,SimpleContainer inventory,PresenceMemory memory,boolean freeUse){
@@ -783,7 +784,7 @@ final class PresenceSurvival {
             target instanceof net.minecraft.world.entity.npc.Villager||target instanceof Enemy;
     }
     LivingEntity findFoodMob(OtherPresenceEntity body,ServerLevel level){
-        if(body.getHealth()<body.getMaxHealth()*.55f)return null;
+        if(body.getHealth()<body.getMaxHealth()*.35f)return null;
         LivingEntity best=null;double distance=144;
         for(var target:level.getEntitiesOfClass(LivingEntity.class,body.getBoundingBox().inflate(12))){
             if(!leisureCandidate(body,target,true))continue;
@@ -794,7 +795,7 @@ final class PresenceSurvival {
         return best;
     }
     LivingEntity findLeisureMob(OtherPresenceEntity body,ServerLevel level,boolean combat){
-        if(combat&&body.getHealth()<body.getMaxHealth()*.75f)return null;
+        if(combat&&body.getHealth()<body.getMaxHealth()*.5f)return null;
         LivingEntity best=null;double distance=144;
         for(var target:level.getEntitiesOfClass(LivingEntity.class,body.getBoundingBox().inflate(12))){
             if(!leisureCandidate(body,target,combat)||combat&&target instanceof Enemy)continue;
@@ -894,11 +895,11 @@ final class PresenceSurvival {
             last="escape_hazard";return true;
         }
         if(body.soloActive()&&disengagingFrom!=null){
-            if(disengagingFrom.isAlive()&&disengagingFrom.level()==level&&body.distanceToSqr(disengagingFrom)<64&&age<disengageUntil){body.lookAtPoint(disengagingFrom.getEyePosition());retreat(body,disengagingFrom,8);return true;}
+            if(disengagingFrom.isAlive()&&disengagingFrom.level()==level&&body.distanceToSqr(disengagingFrom)<36&&age<disengageUntil&&body.getHealth()<body.getMaxHealth()*.45f){body.lookAtPoint(disengagingFrom.getEyePosition());retreat(body,disengagingFrom,8);return true;}
             disengagingFrom=null;
         }
         if(body.soloActive()&&activeThreat(body,level)){
-            if(combatTarget!=null&&body.getHealth()<body.getMaxHealth()*.55f){combat.release(body,inventory);disengagingFrom=combatTarget;disengageUntil=age+160;retreat(body,combatTarget,8);return true;}
+            if(combatTarget!=null&&body.getHealth()<body.getMaxHealth()*.35f){combat.release(body,inventory);disengagingFrom=combatTarget;disengageUntil=age+80;retreat(body,combatTarget,6);return true;}
             return fight(body,level,inventory,player,false,false)==0;
         }
         if(body.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()&&body.distanceToSqr(m)<100&&body.perceives(m)&&body.tickCount-body.getLastHurtByMobTimestamp()<100){

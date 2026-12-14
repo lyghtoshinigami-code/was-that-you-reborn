@@ -19,6 +19,6 @@ final class PresenceCombatRules {
     static boolean critical(boolean hunt,int enemies,double health,double damage,boolean safe){
         return safe&&enemies<=1&&(hunt||health>damage)&&health>damage&&health<=damage*3;
     }
-    static boolean retreat(double hp,int enemies){return hp<.55||enemies>=3&&hp<.8;}
+    static boolean retreat(double hp,int enemies){return hp<.35||enemies>=3&&hp<.55;}
     static boolean sweep(boolean ground,boolean sprint,boolean crit,Kind kind){return ground&&!sprint&&!crit&&kind==Kind.SWORD;}
 }

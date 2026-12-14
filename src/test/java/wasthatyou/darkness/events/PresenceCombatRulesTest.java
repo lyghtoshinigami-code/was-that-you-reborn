@@ -13,8 +13,10 @@ class PresenceCombatRulesTest {
         assertTrue(PresenceCombatRules.critical(true,1,10,9,true));
         assertFalse(PresenceCombatRules.critical(true,1,8,9,true));
         assertFalse(PresenceCombatRules.critical(true,2,10,9,true));
-        assertTrue(PresenceCombatRules.retreat(.5,1));
-        assertTrue(PresenceCombatRules.retreat(.7,3));
+        assertFalse(PresenceCombatRules.retreat(.5,1));
+        assertTrue(PresenceCombatRules.retreat(.3,1));
+        assertFalse(PresenceCombatRules.retreat(.7,3));
+        assertTrue(PresenceCombatRules.retreat(.5,3));
         assertFalse(PresenceCombatRules.sweep(true,false,true,PresenceCombatRules.Kind.SWORD));
     }
 }
