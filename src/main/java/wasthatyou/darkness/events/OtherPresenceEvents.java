@@ -22,6 +22,7 @@ public final class OtherPresenceEvents {
     public static void initialize(){
         ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;});
         ServerTickEvents.END_SERVER_TICK.register(OtherPresenceEvents::tick);
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((entity,level)->PresenceHostileTargets.install(entity));
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,blockEntity)->{
             if(!(world instanceof ServerLevel level)||!(player instanceof ServerPlayer subject))return;
             for(var mob:level.getEntitiesOfClass(OtherPresenceEntity.class,new net.minecraft.world.phys.AABB(pos).inflate(40)))
@@ -52,7 +53,7 @@ public final class OtherPresenceEvents {
             root.then(Commands.literal("solo").then(Commands.literal("on").executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
                 if(mob==null||!mob.soloMode(p,true)){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: ative o companheiro e registre /wtypresence casa antes."));return 0;}
-                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: autonomia independente ativa. Mantenha a região carregada."),false);return 1;
+                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: autonomia independente ativa. Retorno a cada duas noites; chunks móveis ativos."),false);return 1;
             })).then(Commands.literal("off").executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
                 if(mob==null||!mob.soloMode(p,false))return 0;
@@ -86,6 +87,7 @@ public final class OtherPresenceEvents {
     private static boolean eligible(ServerPlayer p){return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!p.isSleeping()&&p.serverLevel().dimension().equals(Level.OVERWORLD);}
     private static void schedule(ServerLevel l){next=l.getGameTime()+OtherPresenceConfig.minInterval+l.random.nextInt(OtherPresenceConfig.maxInterval-OtherPresenceConfig.minInterval+1);}
     private static void tick(MinecraftServer s){
+        PresenceSoloChunks.tick();
         var l=s.overworld();
         if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()){wasBusy=true;return;}
         if(wasBusy){wasBusy=false;schedule(l);return;}

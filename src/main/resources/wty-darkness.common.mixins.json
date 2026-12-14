@@ -8,7 +8,8 @@
     "BlackoutLightQueryMixin",
     "BlackoutRawLightMixin",
     "EncounterSoundEventMixin",
-    "DeadSilenceEntitySoundMixin"
+    "DeadSilenceEntitySoundMixin",
+    "MobTargetSelectorAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -11,7 +11,7 @@ public final class ManifestationController {
     private ManifestationController(){}
     public static void initialize(){
         ServerLifecycleEvents.SERVER_STARTING.register(s->{body=null;comparisons.clear();});
-        ServerLifecycleEvents.SERVER_STOPPING.register(s->stop());
+        ServerLifecycleEvents.SERVER_STOPPING.register(s->{PresenceSoloChunks.clear();stop();});
         ServerEntityEvents.ENTITY_LOAD.register((entity,world)->{
             if(!(entity instanceof ListeningEntity)&&!(entity instanceof OtherPresenceEntity))return;
             if(entity instanceof ListeningEntity mob&&mob.comparisonPreview()){
@@ -26,6 +26,7 @@ public final class ManifestationController {
         ServerEntityEvents.ENTITY_UNLOAD.register((entity,world)->{if(body==entity)body=null;comparisons.remove(entity);});
     }
     public static Form form(){return body==null||!body.isAlive()?Form.NONE:body instanceof ListeningEntity?Form.PURSUER:Form.HUMANOID;}
+    static OtherPresenceEntity soloBody(){return body instanceof OtherPresenceEntity other&&other.playerLikeTarget()?other:null;}
     static ListeningEntity listener(){
         return body instanceof ListeningEntity mob&&owns(mob)?mob:null;
     }

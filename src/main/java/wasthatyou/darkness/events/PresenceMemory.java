@@ -29,12 +29,15 @@ public final class PresenceMemory extends SavedData {
     private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(38,net.minecraft.world.item.ItemStack.EMPTY);
     private BlockPos home;
     private String homeDimension="";
+    private long lastHomeNight=Long.MIN_VALUE;
+    long lastHomeNight(){return lastHomeNight;}
+    void recordHomeNight(long day){if(lastHomeNight!=day){lastHomeNight=day;setDirty();}}
     private PresenceMemory(){}
     BlockPos home(ServerLevel level){
         return home!=null&&homeDimension.equals(level.dimension().location().toString())?home:null;
     }
     void rememberHome(ServerLevel level,BlockPos pos){
-        home=pos.immutable();homeDimension=level.dimension().location().toString();setDirty();
+        home=pos.immutable();homeDimension=level.dimension().location().toString();lastHomeNight=Math.floorDiv(level.getDayTime(),24000L);setDirty();
     }
     void restoreInventory(net.minecraft.world.SimpleContainer inventory,OtherPresenceEntity body){
         for(int i=0;i<36;i++)inventory.setItem(i,carried.get(i).copy());
@@ -92,6 +95,7 @@ public final class PresenceMemory extends SavedData {
         }
         net.minecraft.world.ContainerHelper.loadAllItems(n.getCompound("carried"),m.carried,provider);
         if(n.contains("home",Tag.TAG_LONG)&&n.contains("home_dimension",Tag.TAG_STRING)){m.home=BlockPos.of(n.getLong("home"));m.homeDimension=n.getString("home_dimension");}
+        if(n.contains("last_home_night",Tag.TAG_LONG))m.lastHomeNight=n.getLong("last_home_night");
         return m;
     }
     @Override public CompoundTag save(CompoundTag n,HolderLookup.Provider provider){
@@ -105,7 +109,7 @@ public final class PresenceMemory extends SavedData {
         }
         n.put("skills",learned);
         var items=new CompoundTag();net.minecraft.world.ContainerHelper.saveAllItems(items,carried,provider);n.put("carried",items);
-        if(home!=null){n.putLong("home",home.asLong());n.putString("home_dimension",homeDimension);}
+        if(home!=null){n.putLong("home",home.asLong());n.putString("home_dimension",homeDimension);n.putLong("last_home_night",lastHomeNight);}
         return n;
     }
     private void record(ServerLevel level,String kind,UUID player,BlockPos pos,String detail,int interval){
