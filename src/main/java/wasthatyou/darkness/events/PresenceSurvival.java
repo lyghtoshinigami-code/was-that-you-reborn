@@ -727,6 +727,30 @@ final class PresenceSurvival {
         }
         return best;
     }
+    int respondToProvocation(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,LivingEntity target,boolean attacker){
+        if(!target.isAlive()||target.level()!=level||!body.perceives(target))return -1;
+        if(body.getHealth()<body.getMaxHealth()*.45f){
+            if(attacker){retreat(body,target,6);return 0;}
+            return -1;
+        }
+        equipBestSword(body,inventory,PresenceMemory.get(level),true);
+        body.lookAtPoint(target.getEyePosition());
+        if(!body.isWithinMeleeAttackRange(target)){
+            if(!attacker)return -1; // never chase an incidental animal
+            if(age%10==0||body.getNavigation().isDone())body.getNavigation().moveTo(target,.85);
+            return 0;
+        }
+        body.getNavigation().stop();
+        if(age<nextHit||!body.aimEntity(level,target))return 0;
+        nextHit=age+20;body.swing(InteractionHand.MAIN_HAND);
+        if(body.doHurtTarget(target)){
+            PresenceMemory.get(level).learnSkill(body.getMainHandItem(),"melee");
+            last=attacker?"provoked_defense":"obstruction_response";
+            // One response to obstruction, and a bounded response to actual attacks.
+            return 1;
+        }
+        return -1;
+    }
     int leisureCombat(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,LivingEntity target){
         if(!body.soloActive()||target==null||!permitted(level)||target.level()!=level||!target.isAlive()||body.distanceToSqr(target)>196||!leisureCandidate(body,target,true))return -1;
         if(body.getHealth()<body.getMaxHealth()*.55f){retreat(body,target,8);return 0;}

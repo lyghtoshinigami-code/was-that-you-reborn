@@ -12,6 +12,10 @@ import net.minecraft.world.phys.Vec3;
 /** Simulated affect: bounded, decaying state that changes decisions, not consciousness. */
 final class PresenceTemperament {
     private double curiosity=.55,confidence=.45,frustration=.1,fear=.1,contentment=.4;
+    private final PresenceAnger anger=new PresenceAnger();
+    PresenceAnger anger(){return anger;}
+    void provoked(java.util.UUID who,int age){anger.damaged(who,age);frustration=limit(frustration+.12);}
+    void obstructed(java.util.UUID who,int age){anger.blocked(who,age);frustration=limit(frustration+.08);}
     private float lastHealth=20;
     private int nextSample,nextGesture,gestureUntil,gestureStart,repeatCount,lastContact;
     private boolean previousCrouch,previousSwing,gestureBegan;
