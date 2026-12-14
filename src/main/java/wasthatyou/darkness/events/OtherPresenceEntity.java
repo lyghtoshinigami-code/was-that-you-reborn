@@ -29,7 +29,23 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private boolean training;
     private PresenceTraining.Intent instruction=PresenceTraining.Intent.FREE,previousInstruction=PresenceTraining.Intent.FREE;
     private int instructionUntil,requestSerial,requestTick=-1000;
-    private final net.minecraft.world.SimpleContainer inventory=new net.minecraft.world.SimpleContainer(36);
+    private final net.minecraft.world.SimpleContainer inventory=new net.minecraft.world.SimpleContainer(36){
+        @Override public boolean stillValid(net.minecraft.world.entity.player.Player player){
+            return player instanceof ServerPlayer p&&trainingFor(p)&&ManifestationController.owns(OtherPresenceEntity.this)&&p.level()==OtherPresenceEntity.this.level()&&inventoryRestored;
+        }
+        @Override public void stopOpen(net.minecraft.world.entity.player.Player player){
+            if(isAlive()&&ManifestationController.owns(OtherPresenceEntity.this))flushCarried();
+        }
+    };
+    boolean openCarriedInventory(ServerPlayer player){
+        if(!trainingFor(player)||!ManifestationController.owns(this)||!(level() instanceof ServerLevel server)||player.level()!=server)return false;
+        if(!inventoryRestored){PresenceMemory.get(server).restoreInventory(inventory,this);inventoryRestored=true;}
+        return player.openMenu(new net.minecraft.world.SimpleMenuProvider(
+            (id,playerInventory,viewer)->inventory.stillValid(viewer)?
+                new net.minecraft.world.inventory.ChestMenu(net.minecraft.world.inventory.MenuType.GENERIC_9x4,id,playerInventory,inventory,4):null,
+            net.minecraft.network.chat.Component.literal("The Other Presence - Inventário")
+        )).isPresent();
+    }
     private boolean inventoryRestored;
     private int lessonSamples,lessonStartSkills,lastLessonSkillCount;
     private BlockPos lessonFocus;

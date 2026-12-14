@@ -79,6 +79,13 @@ public final class OtherPresenceEvents {
                 if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: nenhum humanoide em treinamento ativo."));return 0;}
                 c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(mob.inventorySummary()),false);return 1;
             }));
+            for(String alias:new String[]{"abrir","open"})root.then(Commands.literal(alias).executes(c->{
+                var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
+                if(mob==null||!mob.openCarriedInventory(p)){
+                    c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: nenhum humanoide seu disponível nesta dimensão."));return 0;
+                }
+                return 1;
+            }));
             root.then(Commands.literal("status").executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
                 if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: no training body"));return 0;}
