@@ -24,7 +24,32 @@ public final class PresenceMemory extends SavedData {
     private static final int LIMIT=512;
     public record Evidence(String key,String kind,String player,String dimension,long pos,int count,long first,long last){}
     private final LinkedHashMap<String,Evidence> evidence=new LinkedHashMap<>();
+    private final LinkedHashMap<String,Integer> skills=new LinkedHashMap<>();
+    private static final int SKILL_LIMIT=1024;
     private PresenceMemory(){}
+    private static String skillKey(net.minecraft.world.item.ItemStack stack,String action){
+        return BuiltInRegistries.ITEM.getKey(stack.getItem())+"|"+action;
+    }
+    public int skill(net.minecraft.world.item.ItemStack stack,String action){
+        return skills.getOrDefault(skillKey(stack,action),0);
+    }
+    public void learnSkill(net.minecraft.world.item.ItemStack stack,String action){
+        if(stack.isEmpty())return;
+        String key=skillKey(stack,action);
+        int value=skills.getOrDefault(key,0);
+        if(value>=100)return;
+        skills.remove(key);skills.put(key,value+1);
+        while(skills.size()>SKILL_LIMIT)skills.remove(skills.keySet().iterator().next());
+        setDirty();
+    }
+    public int skillCount(){return skills.size();}
+    public static String miningAction(net.minecraft.world.level.block.state.BlockState state){
+        return state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_AXE)?"mine_axe":
+            state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_PICKAXE)?"mine_pickaxe":
+            state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_SHOVEL)?"mine_shovel":
+            state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_HOE)?"mine_hoe":
+            "mine_"+BuiltInRegistries.BLOCK.getKey(state.getBlock());
+    }
     public static PresenceMemory get(ServerLevel level){
         return level.getServer().overworld().getDataStorage().computeIfAbsent(new Factory<>(PresenceMemory::new,PresenceMemory::load,null),"wty_shared_presence_memory");
     }
@@ -33,14 +58,24 @@ public final class PresenceMemory extends SavedData {
         for(int i=Math.max(0,list.size()-LIMIT);i<list.size();i++){
             var t=list.getCompound(i);var e=new Evidence(t.getString("key"),t.getString("kind"),t.getString("player"),t.getString("dimension"),t.getLong("pos"),t.getInt("count"),t.getLong("first"),t.getLong("last"));
             m.evidence.put(e.key(),e);
-        }return m;
+        }
+        var learned=n.getList("skills",Tag.TAG_COMPOUND);
+        for(int i=Math.max(0,learned.size()-SKILL_LIMIT);i<learned.size();i++){
+            var t=learned.getCompound(i);String key=t.getString("key");int count=t.getInt("count");
+            if(!key.isBlank()&&count>0)m.skills.put(key,Math.min(100,count));
+        }
+        return m;
     }
     @Override public CompoundTag save(CompoundTag n,HolderLookup.Provider provider){
         var list=new ListTag();
         for(var e:evidence.values()){
             var t=new CompoundTag();t.putString("key",e.key());t.putString("kind",e.kind());t.putString("player",e.player());t.putString("dimension",e.dimension());
             t.putLong("pos",e.pos());t.putInt("count",e.count());t.putLong("first",e.first());t.putLong("last",e.last());list.add(t);
-        }n.put("observations",list);return n;
+        }n.put("observations",list);
+        var learned=new ListTag();for(var e:skills.entrySet()){
+            var t=new CompoundTag();t.putString("key",e.getKey());t.putInt("count",e.getValue());learned.add(t);
+        }
+        n.put("skills",learned);return n;
     }
     private void record(ServerLevel level,String kind,UUID player,BlockPos pos,String detail,int interval){
         long now=level.getGameTime();String dim=level.dimension().location().toString();

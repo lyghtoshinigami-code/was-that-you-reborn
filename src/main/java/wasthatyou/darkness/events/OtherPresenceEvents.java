@@ -23,14 +23,14 @@ public final class OtherPresenceEvents {
         ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;});
         ServerTickEvents.END_SERVER_TICK.register(OtherPresenceEvents::tick);
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,blockEntity)->{
-            if(!(world instanceof ServerLevel level)||!(player instanceof ServerPlayer subject)||!state.is(net.minecraft.tags.BlockTags.LOGS))return;
+            if(!(world instanceof ServerLevel level)||!(player instanceof ServerPlayer subject))return;
             for(var mob:level.getEntitiesOfClass(OtherPresenceEntity.class,new net.minecraft.world.phys.AABB(pos).inflate(40)))
-                mob.observeWoodBreak(level,subject,pos);
+                mob.observeBlockBreak(level,subject,pos,state);
         });
         CommandRegistrationCallback.EVENT.register((d,r,e)->{
             var root=Commands.literal("wtypresence").requires(s->s.hasPermission(2));
             for(var mode:PresenceRules.Mode.values())root.then(Commands.literal(mode.name().toLowerCase(java.util.Locale.ROOT)).executes(c->{var p=c.getSource().getPlayerOrException();boolean ok=mode==PresenceRules.Mode.CURIOSITY?spawnCuriosityTest(p,false):spawn(p,mode,true);if(ok)c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: "+mode+" spawned"),false);else c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: spawn failed | form="+ManifestationController.form()+" | blackout="+BlackoutEvents.eventActive()+" | check free ground"));return ok?1:0;}));
-            root.then(Commands.literal("memory").executes(c->{var p=c.getSource().getPlayerOrException();c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY evidence: "+PresenceMemory.get(p.serverLevel()).size()+" | form: "+ManifestationController.form()),false);return 1;}));
+            root.then(Commands.literal("memory").executes(c->{var p=c.getSource().getPlayerOrException();c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY evidence: "+PresenceMemory.get(p.serverLevel()).size()+" | skills: "+PresenceMemory.get(p.serverLevel()).skillCount()+" | form: "+ManifestationController.form()),false);return 1;}));
             root.then(Commands.literal("companion").then(Commands.literal("on").executes(c->{
                 var p=c.getSource().getPlayerOrException();boolean ok=spawnCuriosityTest(p,true);
                 if(ok)c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY training enabled. /wtypresence teach <text>"),false);
