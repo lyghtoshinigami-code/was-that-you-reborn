@@ -18,6 +18,9 @@ final class PresenceHouseProject {
     private int nextSiteSearch,nextPlace,nextRoute,stalled,placed;
     private String phase="planning";
     private BlockPos target;
+    private final java.util.Map<BlockPos,Integer> failedTargets=new java.util.HashMap<>();
+    private Vec3 routeProgress;
+    private int routeProgressAge;
     String status(){return phase+":"+placed;}
     private static boolean material(ItemStack stack){
         if(!(stack.getItem() instanceof BlockItem item)||stack.isEmpty())return false;
@@ -89,26 +92,29 @@ final class PresenceHouseProject {
         var memory=PresenceMemory.get(l);var site=memory.houseSite(l);
         if(site==null||memory.houseComplete(l))return -1;
         var design=design(site);
+        failedTargets.entrySet().removeIf(x->x.getValue()<=age);
         placed=0;
         for(var q:design){if(!l.hasChunkAt(q)){phase="return_to_site";break;}if(l.getBlockState(q).isSolidRender(l,q))placed++;}
         if(placed==design.size()){memory.finishHouse(l,site);phase="complete";target=null;return 1;}
         if(!chooseMaterial(b)){phase="needs_material";return -1;}
         if(target==null||!l.hasChunkAt(target)||!l.getBlockState(target).isAir()){
             target=null;
-            for(var q:design){if(!l.hasChunkAt(q)||!l.getBlockState(q).isAir()||!supported(l,q))continue;
+            for(var q:design){if(!l.hasChunkAt(q)||!l.getBlockState(q).isAir()||!supported(l,q)||failedTargets.containsKey(q)||b.getBoundingBox().intersects(new AABB(q)))continue;
                 if(target==null||b.getEyePosition().distanceToSqr(Vec3.atCenterOf(q))<b.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)))target=q;
             }
         }
         if(target==null){phase="site_unavailable";return -1;}
         var q=target;
+        if(routeProgress==null||routeProgress.distanceToSqr(b.position())>.16){routeProgress=b.position();routeProgressAge=age;}
+        if(age-routeProgressAge>80){failedTargets.put(q,age+200);target=null;routeProgress=null;b.getNavigation().stop();phase="replan";return -1;}
         if(b.getEyePosition().distanceToSqr(Vec3.atCenterOf(q))<=16&&b.visibleBlock(l,q)&&!b.getBoundingBox().intersects(new AABB(q))&&l.getEntities(b,new AABB(q)).isEmpty()){
             if(age<nextPlace)return 0;
             nextPlace=age+10;b.getNavigation().stop();b.lookAtPoint(Vec3.atCenterOf(q));
             var stack=b.getMainHandItem();BlockState state=((BlockItem)stack.getItem()).getBlock().defaultBlockState();
             if(!state.canSurvive(l,q)||!l.setBlockAndUpdate(q,state)){target=null;return -1;}
-            b.swing(InteractionHand.MAIN_HAND);stack.shrink(1);b.recoveryInventory().setChanged();target=null;stalled=0;phase="building";return 1;
+            b.swing(InteractionHand.MAIN_HAND);stack.shrink(1);b.recoveryInventory().setChanged();target=null;stalled=0;routeProgress=null;phase="building";return 1;
         }
-        if(age>=nextRoute||b.getNavigation().isDone()){
+        if(age>=nextRoute&&b.getNavigation().isDone()){
             nextRoute=age+20;boolean routed=false;
             for(int radius=1;radius<=3&&!routed;radius++)for(var d:Direction.Plane.HORIZONTAL){
                 var stand=new BlockPos(q.getX(),site.getY(),q.getZ()).relative(d,radius);
@@ -120,7 +126,7 @@ final class PresenceHouseProject {
                 var path=b.getNavigation().createPath(stand,0);
                 if(path!=null&&path.canReach()&&b.getNavigation().moveTo(path,.9)){routed=true;stalled=0;break;}
             }
-            if(!routed&&++stalled>=4){stalled=0;target=null;phase="replan";return -1;}
+            if(!routed&&++stalled>=4){stalled=0;failedTargets.put(q,age+200);target=null;routeProgress=null;phase="replan";return -1;}
         }
         phase="approach";return 0;
     }

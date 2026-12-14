@@ -500,14 +500,14 @@ final class PresenceSurvival {
         return 0;
     }
     boolean autonomous(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,ServerPlayer player,int tick,boolean training){
-        if(!eating.isEmpty())return eat(body,level,inventory,false)==0;
+        if(!eating.isEmpty()){eat(body,level,inventory,false);return true;}
         if(body.isOnFire()||body.isInLava()){
             if(tick>=nextAction){nextAction=tick+30;var away=net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(body,7,3);
                 if(away!=null)body.getNavigation().moveTo(away.x,away.y,away.z,1.2);}
             last="escape_hazard";return true;
         }
         if(body.soloActive()&&activeThreat(body,level)){
-            fight(body,level,inventory,player,false,false);return true;
+            return fight(body,level,inventory,player,false,false)==0;
         }
         if(body.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()&&body.distanceToSqr(m)<100&&body.perceives(m)&&body.tickCount-body.getLastHurtByMobTimestamp()<100){
             combatTarget=m;return fight(body,level,inventory,player,false,false)==0;

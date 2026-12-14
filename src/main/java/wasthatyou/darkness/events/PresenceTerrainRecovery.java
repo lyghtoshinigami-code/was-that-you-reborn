@@ -20,6 +20,8 @@ final class PresenceTerrainRecovery {
     private Vec3 anchor;
     private int since,nextCheck,retry,pillarUntil,breakTicks;
     private boolean active;
+    private int pillarFailures,exitUntil;
+    void cancel(OtherPresenceEntity b,ServerLevel l){clearBreak(b,l);active=false;pillar=null;stair=null;exitUntil=0;}
     private BlockPos pillar,breaking;
     private Direction stair;
     String status(){return active?"escaping":"monitoring";}
@@ -45,9 +47,7 @@ final class PresenceTerrainRecovery {
         if(!l.hasChunkAt(p))return false;
         var home=PresenceMemory.get(l).home(l);
         if(home!=null&&Math.abs(p.getX()-home.getX())<=5&&Math.abs(p.getZ()-home.getZ())<=5&&Math.abs(p.getY()-home.getY())<=3)return false;
-        var s=l.getBlockState(p);
-        return !s.hasBlockEntity()&&s.getDestroySpeed(l,p)>=0&&s.getFluidState().isEmpty()&&
-            (s.is(Blocks.DIRT)||s.is(Blocks.GRASS_BLOCK)||s.is(Blocks.STONE)||s.is(Blocks.COBBLESTONE)||s.is(Blocks.DEEPSLATE)||s.is(Blocks.SAND)||s.is(Blocks.GRAVEL));
+        return b.mayRecoverBreak(l,p);
     }
     private void clearBreak(OtherPresenceEntity b,ServerLevel l){
         if(breaking!=null)l.destroyBlockProgress(b.getId(),breaking,-1);
@@ -102,6 +102,8 @@ final class PresenceTerrainRecovery {
     }
     boolean tick(OtherPresenceEntity b,ServerLevel l,int age){
         if(anchor==null||anchor.distanceToSqr(b.position())>1){anchor=b.position();since=age;}
+        if(exitUntil>age&&!b.getNavigation().isDone())return true;
+        if(!active&&!b.recoveryMayProbe()){anchor=b.position();since=age;return false;}
         if(!l.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)){
             clearBreak(b,l);active=false;pillar=null;return false;
         }
@@ -114,12 +116,12 @@ final class PresenceTerrainRecovery {
             OtherPresenceConfig.log("RECOVERY trapped at "+b.blockPosition());
         }
         if(pillar!=null){
-            if(age>=pillarUntil){pillar=null;retry=age+20;return true;}
+            if(age>=pillarUntil){pillar=null;pillarFailures++;retry=age+20;return true;}
             if(b.getY()>=pillar.getY()+1.0&&l.getBlockState(pillar).isAir()&&material(b.getMainHandItem())&&l.getEntities(b,new AABB(pillar)).isEmpty()){
                 var held=b.getMainHandItem();var state=((BlockItem)held.getItem()).getBlock().defaultBlockState();
                 if(l.setBlockAndUpdate(pillar,state)){
                     b.swing(InteractionHand.MAIN_HAND);PresenceMemory.get(l).learnSkill(held,"pillar_escape");held.shrink(1);
-                    b.recoveryInventory().setChanged();OtherPresenceConfig.log("RECOVERY pillar placed "+pillar);
+                    b.recoveryInventory().setChanged();pillarFailures=0;OtherPresenceConfig.log("RECOVERY pillar placed "+pillar);
                 }
                 pillar=null;retry=age+15;
             }
@@ -129,12 +131,12 @@ final class PresenceTerrainRecovery {
         if(breaking==null){
             var path=exit(b,l);
             if(path!=null&&b.getNavigation().moveTo(path,1.0)){
-                active=false;stair=null;anchor=b.position();since=age;retry=age+100;
+                active=false;stair=null;anchor=b.position();since=age;retry=age+100;exitUntil=age+100;pillarFailures=0;
                 PresenceMemory.get(l).learnTactic("terrain_escape_route");OtherPresenceConfig.log("RECOVERY exit route found");return true;
             }
         }
         var base=b.blockPosition();
-        if(l.getBlockState(base).isAir()&&air(l,base.above())&&air(l,base.above(2))){
+        if(pillarFailures<2&&l.getBlockState(base).isAir()&&air(l,base.above())&&air(l,base.above(2))){
             if(!material(b.getMainHandItem())){
                 var inv=b.recoveryInventory();
                 for(int i=0;i<inv.getContainerSize();i++)if(material(inv.getItem(i))){equip(b,i);break;}
@@ -145,7 +147,7 @@ final class PresenceTerrainRecovery {
             }
         }
         if(digStair(b,l))return true;
-        clearBreak(b,l);active=false;stair=null;retry=age+100;since=age;
+        clearBreak(b,l);active=false;stair=null;retry=age+100;since=age;pillarFailures=0;
         OtherPresenceConfig.log("RECOVERY no viable route at "+base);return false;
     }
 }

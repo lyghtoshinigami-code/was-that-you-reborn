@@ -84,11 +84,11 @@ final class PresencePlayerBrain {
         for(var entry:weights.entrySet()){draw-=entry.getValue();if(draw<0)return entry.getKey();}
         return Goal.EXPLORE;
     }
-    void start(Goal next,int tick){if(previous==next)repetitions++;else{previous=next;repetitions=1;}goal=next;deadline=tick+(next==Goal.EXPLORE?260:next==Goal.COLLECT?180:next==Goal.SMELT?500:next==Goal.WOOD||next==Goal.MINE?1000:440);}
+    void start(Goal next,int tick){if(previous==next)repetitions++;else{previous=next;repetitions=1;}goal=next;deadline=tick+(next==Goal.EXPLORE?260:next==Goal.COLLECT?180:next==Goal.SMELT?500:next==Goal.WOOD||next==Goal.MINE?1800:440);}
     void finish(int tick,boolean success){
         if(goal!=Goal.NONE){
             int streak=success?0:Math.min(5,failures.getOrDefault(goal,0)+1);
-            failures.put(goal,streak);retry.put(goal,tick+(success?30:80*streak));
+            failures.put(goal,streak);retry.put(goal,tick+PresenceActionRules.retryDelay(success,streak));
         }
         goal=Goal.NONE;nextDecision=tick+(success?12:20);
     }
