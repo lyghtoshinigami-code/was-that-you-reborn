@@ -1,6 +1,12 @@
 package wasthatyou.darkness.events;
 
-/** Explicit prerequisites, rather than random free-goal selection. */
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import static wasthatyou.darkness.events.PresenceKnowledge.*;
+import static wasthatyou.darkness.events.PresenceStrategy.Objective;
+
+/** Resolve one missing dependency at a time. Every success causes a new inventory read. */
 final class PresenceIronPlan {
     enum Task { NONE, WOOD, CRAFT, STATION, FURNACE, SMELT, STONE, IRON, SEARCH }
     record Supply(int logs,int planks,int sticks,int stone,int torches,int coal,
@@ -8,32 +14,91 @@ final class PresenceIronPlan {
                   boolean tableKnown,boolean tableCarried,boolean furnaceKnown,
                   boolean furnaceCarried,boolean furnaceOutput,boolean furnaceInput,
                   boolean furnaceReady,boolean search) {}
-    static Task table(Supply s){
-        if(s.tableKnown())return Task.CRAFT;
-        if(s.tableCarried())return Task.STATION;
-        return s.logs()>0||s.planks()>=4?Task.CRAFT:Task.WOOD;
+
+    record Plan(Objective objective, List<PresenceKnowledge> steps) {
+        Plan { steps=List.copyOf(steps); }
+        PresenceKnowledge next() { return steps.isEmpty()?OTHER:steps.getFirst(); }
+        Task task() {
+            return switch(next()) {
+                case LOG -> Task.WOOD;
+                case STONE -> Task.STONE;
+                case ORE -> Task.IRON;
+                case SCOUT -> Task.SEARCH;
+                case SET_TABLE -> Task.STATION;
+                case SET_KILN -> Task.FURNACE;
+                case REFINE, TEND, CHARCOAL -> Task.SMELT;
+                case OTHER -> Task.NONE;
+                default -> Task.CRAFT;
+            };
+        }
     }
-    static Task furnace(Supply s){
-        if(s.furnaceKnown())return Task.SMELT;
-        if(s.furnaceCarried())return Task.FURNACE;
-        if(s.stone()<8)return Task.STONE;
-        return table(s);
+
+    static Plan resolve(PresenceStrategy.Stock s, PresenceIronPlan.Supply supply) {
+        var objective=PresenceStrategy.objective(s);
+        if(objective==Objective.MAINTAIN) return new Plan(objective,List.of());
+        var goal=s.pick()==0 ? (s.stone()>=3?STONE_PICK:WOOD_PICK) : s.pick()==1?STONE_PICK :
+            s.pick()<3?IRON_PICK:s.sword()<3?IRON_SWORD:s.axe()<3?IRON_AXE:ARMOR;
+        return resolve(objective,goal,supply);
     }
-    static Task choose(Supply s){
-        if(s.furnaceOutput()||s.furnaceInput()&&s.furnaceReady())return Task.SMELT;
-        if(s.iron()>=s.nextCost()){
-            if(s.toolCraft()&&s.sticks()<2)return s.planks()>=2||s.logs()>0?Task.CRAFT:Task.WOOD;
-            return table(s);
+
+    // Compatibility view for callers that only know the next iron purchase.
+    static Task choose(Supply supply){
+        var goal=!supply.toolCraft()?ARMOR:supply.nextCost()==2?IRON_SWORD:IRON_PICK;
+        return resolve(supply.toolCraft()?Objective.IRON_TOOLS:Objective.IRON_ARMOR,goal,supply).task();
+    }
+
+    private static Plan resolve(Objective objective,PresenceKnowledge goal,Supply supply) {
+        var chain=new ArrayList<PresenceKnowledge>();
+        chain.add(goal);
+        if(objective==Objective.IRON_TOOLS||objective==Objective.IRON_ARMOR) {
+            if(supply.furnaceOutput() || supply.furnaceInput()) {
+                chain.add(TEND);
+                if(!supply.furnaceOutput()&&!supply.furnaceReady()&&supply.coal()+supply.logs()+supply.planks()==0)
+                    chain.add(LOG);
+            } else if(supply.iron()<supply.nextCost()) {
+                chain.add(REFINE);
+                if(supply.rawIron()==0) {
+                    chain.add(ORE);
+                    if(supply.torches()<4) chain.add(TORCH);
+                    else if(supply.search()) chain.add(SCOUT);
+                }
+            }
         }
-        if(s.rawIron()>0||s.furnaceInput()){
-            if(s.coal()==0&&s.planks()==0&&s.logs()==0&&!s.furnaceReady())return Task.WOOD;
-            return furnace(s);
+        // Resolve the blocking input first. Future steps are conditional, never an execution queue.
+        while(true) {
+            var skill=chain.getLast();
+            var missing=requires(skill,supply);
+            if(missing==null) break;
+            if(chain.contains(missing)) throw new IllegalStateException("Cyclic recipe dependency");
+            chain.add(missing);
         }
-        if(s.torches()<4){
-            if(s.coal()>0)return s.sticks()>0||s.planks()>=2||s.logs()>0?Task.CRAFT:Task.WOOD;
-            if(s.logs()==0||s.logs()==1&&s.planks()==0)return Task.WOOD;
-            return furnace(s);
+        Collections.reverse(chain);
+        return new Plan(objective,chain);
+    }
+    private static PresenceKnowledge requires(PresenceKnowledge skill, Supply supply) {
+        if(skill==STONE_PICK && supply.stone()<3) return STONE;
+        if(skill==KILN && supply.stone()<8) return STONE;
+        if(skill==TORCH && supply.coal()==0) return CHARCOAL;
+        if(skill==CHARCOAL || skill==REFINE) {
+            int fuel=supply.coal()+supply.planks()+supply.logs();
+            if(skill==CHARCOAL && (supply.logs()==0 || !supply.furnaceReady()&&fuel<2)) return LOG;
+            if(!supply.furnaceReady() && fuel==0) return LOG;
+            if(!supply.furnaceKnown()) return supply.furnaceCarried()?SET_KILN:KILN;
         }
-        return s.search()?Task.SEARCH:Task.IRON;
+        if(skill.bench()&&!supply.tableKnown()) return supply.tableCarried()?SET_TABLE:TABLE;
+        int sticks=switch(skill) {
+            case TORCH, IRON_SWORD -> 1;
+            case WOOD_PICK, STONE_PICK, IRON_PICK, IRON_AXE -> 2;
+            default -> 0;
+        };
+        if(supply.sticks()<sticks) return STICKS;
+        int planks=switch(skill) {
+            case TABLE -> 4;
+            case WOOD_PICK -> 3;
+            case STICKS -> 2;
+            default -> 0;
+        };
+        if(supply.planks()<planks) return supply.logs()>0?BOARDS:LOG;
+        return null;
     }
 }

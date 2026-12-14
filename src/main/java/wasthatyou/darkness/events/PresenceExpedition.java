@@ -25,6 +25,12 @@ final class PresenceExpedition {
         return List.copyOf(routes);
     }
 
+    // A survey can be abandoned after three distinct legs without yield. A partial load
+    // also allows an earlier voluntary return. Safety and full-load returns are mandatory.
+    static boolean reviewFrontier(int legs,boolean partial,int torches,int trailSize){
+        return (partial||legs>=3)&&legs<16&&torches>=2&&trailSize>0&&trailSize<42;
+    }
+
     private final PresenceAdvisor advisor=new PresenceAdvisor();
     private int passes,nextPass;
     boolean surveyDue(int tick){return tick>=nextPass;}
@@ -33,6 +39,7 @@ final class PresenceExpedition {
         return ++passes>=6;
     }
     void reset(){passes=nextPass=0;advisor.invalidate();}
+    void changedOptions(){advisor.invalidate();}
     void refused(Route route){advisor.refused(route);}
     String status(){return advisor.status();}
 

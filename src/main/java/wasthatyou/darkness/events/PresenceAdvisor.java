@@ -21,7 +21,7 @@ final class PresenceAdvisor {
         TRAIL("revisit earlier workings","remembered trail",140,"reach last waypoint","changed path"),
         STAIR("excavate a descent","supported face and usable pick",240,"stand on step","unsafe floor"),
         FRONTIER("continue surveying","marked return trail and light",120,"reach next opening","depleted"),
-        RETURN("return to refine partial yield","carried ore and exit trail",120,"reach origin","lost trail");
+        RETURN("bank partial yield or abandon fruitless survey","exit trail and ore or three fruitless legs",120,"reach origin","lost trail");
 
         final Skill contract;
         Route(String purpose,String requires,int ticks,String success,String failure){
@@ -30,7 +30,7 @@ final class PresenceAdvisor {
     }
     record Skill(String id,String purpose,String requires,int ticks,String success,String failure) {}
     record Outcome(PresenceKnowledge skill,PresenceExperience.Result result,int gained) {}
-    record Context(PresenceProgression.Plan plan, PresenceStrategy.Stock stock,int coal,int health,int hunger,
+    record Context(PresenceIronPlan.Plan plan, PresenceStrategy.Stock stock,int coal,int health,int hunger,
                    int minePriority,int surveyPriority,boolean sky,boolean dark,int knownSites,int productiveSites,
                    String mood,List<Outcome> recent,List<Route> alternatives) {
         Context {
@@ -68,11 +68,12 @@ final class PresenceAdvisor {
         status="invalidated";
     }
     void refused(Route route){
-        veto=route+"_no_longer_feasible";cachedKey=null;status="executor_veto";
+        invalidate();veto=route+"_no_longer_feasible";status="executor_veto";
     }
     List<Route> order(Key now,int tick) {
         var context=now.context();
         if(model==null)return context.alternatives();
+        if(cachedKey!=null&&(!now.equals(cachedKey)||tick>=expires))cachedKey=null;
         if(pending!=null){
             if(!pendingKey.equals(now)||tick-sent>600){invalidate();status="stale";}
             else if(pending.isDone()){
@@ -116,6 +117,7 @@ final class PresenceAdvisor {
             Minecraft survival. Propose a hierarchical plan. Rank every available route once,
             safest productive first. Revise failed strategies. Known sites are not promised ore.
             Then list the conditional steps in prerequisite-first order for the objective.
+            RETURN postpones unfinished dependencies until the next expedition.
             No arguments, targets or extra fields. Java rechecks every step and can veto.
             Limits: visible blocks, reach 4, own inventory, one body, preserve exit light.
             """+"State "+gson.toJson(c)+"\nSkills "+gson.toJson(catalog)+"\nLast veto "+previousVeto;

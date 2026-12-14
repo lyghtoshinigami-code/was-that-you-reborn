@@ -9,7 +9,7 @@ import static wasthatyou.darkness.events.PresencePlayerBrain.Goal;
 /** Recomputed evidence, bounded urgency, outcome feedback and commitment.
  * An absent candidate is not executable; a high score never makes it feasible. */
 final class PresenceDynamicPriority {
-    enum Trigger { ORE, CAVE, SHORTAGE, THREAT, STALL, HARVEST }
+    enum Trigger { ORE, CAVE, SHORTAGE, THREAT, STALL }
     private record Pulse(Goal goal,double strength,int start,int duration) {
         double value(int now) {
             long elapsed=(long)now-start;

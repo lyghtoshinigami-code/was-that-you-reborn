@@ -19,6 +19,7 @@ import net.minecraft.world.phys.Vec3;
 final class PresenceTerrainRecovery {
     private Vec3 anchor;
     private int since,nextCheck,retry,pillarUntil,breakTicks;
+    private net.minecraft.world.level.block.state.BlockState breakingState;
     private boolean active;
     private int pillarFailures,exitUntil;
     void cancel(OtherPresenceEntity b,ServerLevel l){clearBreak(b,l);active=false;pillar=null;stair=null;exitUntil=0;}
@@ -54,7 +55,7 @@ final class PresenceTerrainRecovery {
     }
     private void clearBreak(OtherPresenceEntity b,ServerLevel l){
         if(breaking!=null)l.destroyBlockProgress(b.getId(),breaking,-1);
-        breaking=null;breakTicks=0;
+        breaking=null;breakingState=null;breakTicks=0;
     }
     private void equip(OtherPresenceEntity b,int slot){
         var inv=b.recoveryInventory();var stack=inv.getItem(slot);
@@ -74,6 +75,7 @@ final class PresenceTerrainRecovery {
         }
         if(stair==null)return false;
         var foot=origin.relative(stair).above();var head=foot.above();
+        if(!PresenceEngineering.safeFloor(l,foot.below())){clearBreak(b,l);stair=null;return false;}
         if(air(l,foot)&&air(l,head)&&air(l,head.above())){
             clearBreak(b,l);stair=null;
             var path=b.getNavigation().createPath(foot,0);
@@ -81,8 +83,8 @@ final class PresenceTerrainRecovery {
         }
         var target=!air(l,head)?head:!air(l,foot)?foot:head.above();
         if(!diggable(b,l,target)||!b.visibleBlock(l,target)){clearBreak(b,l);stair=null;return false;}
-        if(!target.equals(breaking)){clearBreak(b,l);breaking=target;}
         var state=l.getBlockState(target);
+        if(!target.equals(breaking)||breakingState!=state){clearBreak(b,l);breaking=target;breakingState=state;}
         if(breakTicks==0){
             b.equipForTerrain(l,state);
         }

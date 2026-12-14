@@ -41,14 +41,14 @@ final class PresenceSurvival {
     void resetWorkAttempt(){furnace=null;furnaceJobSince=-1;furnaceRouteAt=0;tableRouteAt=0;}
     private BlockPos rejectedFurnace;
     private int rejectedFurnaceUntil;
-    PresenceProgression.Plan progression(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv,PresenceStrategy.Stock stock,PresenceStrategy.Objective objective,boolean search){
-        if(objective==PresenceStrategy.Objective.MAINTAIN) return new PresenceProgression.Plan(objective,List.of());
+    PresenceIronPlan.Plan progression(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv,PresenceStrategy.Stock stock,PresenceStrategy.Objective objective,boolean search){
+        if(objective==PresenceStrategy.Objective.MAINTAIN) return new PresenceIronPlan.Plan(objective,List.of());
         boolean tools=objective==PresenceStrategy.Objective.IRON_TOOLS;
         int cost=PresenceKnowledge.nextIronCost(stock, nextArmorCost(b,inv));
         var known=knownFurnace(b,l);
         var f=known!=null&&l.getBlockEntity(known) instanceof FurnaceBlockEntity furnaceEntity?furnaceEntity:null;
         boolean ready=f!=null&&(!f.getItem(1).isEmpty()||l.getBlockState(known).getValue(net.minecraft.world.level.block.AbstractFurnaceBlock.LIT));
-        return PresenceProgression.resolve(stock,new PresenceIronPlan.Supply(stock.logs(),stock.planks(),stock.sticks(),stock.stone(),stock.torches(),total(b,inv,PresenceSurvival::coal),stock.rawIron(),stock.iron(),cost,tools,knowsCraftingTable(b,l),total(b,inv,x->x.is(Items.CRAFTING_TABLE))>0,known!=null,total(b,inv,x->x.is(Items.FURNACE))>0,f!=null&&!f.getItem(2).isEmpty(),f!=null&&!f.getItem(0).isEmpty(),ready,search));
+        return PresenceIronPlan.resolve(stock,new PresenceIronPlan.Supply(stock.logs(),stock.planks(),stock.sticks(),stock.stone(),stock.torches(),total(b,inv,PresenceSurvival::coal),stock.rawIron(),stock.iron(),cost,tools,knowsCraftingTable(b,l),total(b,inv,x->x.is(Items.CRAFTING_TABLE))>0,known!=null,total(b,inv,x->x.is(Items.FURNACE))>0,f!=null&&!f.getItem(2).isEmpty(),f!=null&&!f.getItem(0).isEmpty(),ready,search));
     }
     private boolean hasFuel(OtherPresenceEntity b,SimpleContainer inv){return total(b,inv,this::fuel)>0;}
     private BlockPos ownFurnace(ServerLevel l){

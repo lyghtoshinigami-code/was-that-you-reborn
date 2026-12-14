@@ -22,24 +22,4 @@ final class PresenceStrategy {
     static double ironAltitudeScore(int y){
         return Math.max(0,12-Math.abs(y-16)*.16)+Math.max(0,12-Math.abs(y-232)*.13);
     }
-    static PresencePlayerBrain.Goal next(Objective o,Stock s){
-        var G=PresencePlayerBrain.Goal.NONE;
-        if(o==Objective.MAINTAIN)return G;
-        if(o==Objective.STONE_TOOLS){
-            if(s.pick()==0)return G;
-            if(s.sticks()<2)return s.planks()>=2||s.logs()>0?PresencePlayerBrain.Goal.CRAFT:PresencePlayerBrain.Goal.WOOD;
-            return s.stone()<3?PresencePlayerBrain.Goal.MINE:PresencePlayerBrain.Goal.CRAFT;
-        }
-        int required=ironRequired(o,s);
-        if(required<=0)return G;
-        int nextCost=o==Objective.IRON_TOOLS?(s.pick()<3?3:s.sword()<3?2:3):Math.min(8,s.armorCost());
-        if(s.iron()>=nextCost){
-            if(o==Objective.IRON_TOOLS&&s.sticks()<2)return s.planks()>=2||s.logs()>0?PresencePlayerBrain.Goal.CRAFT:PresencePlayerBrain.Goal.WOOD;
-            return PresencePlayerBrain.Goal.CRAFT;
-        }
-        if(s.rawIron()>0)return G; // existing furnace dependency planner handles it
-        if(s.logs()<2&&s.planks()<4)return PresencePlayerBrain.Goal.WOOD;
-        if(s.stone()<8)return PresencePlayerBrain.Goal.MINE;
-        return PresencePlayerBrain.Goal.MINE;
-    }
 }

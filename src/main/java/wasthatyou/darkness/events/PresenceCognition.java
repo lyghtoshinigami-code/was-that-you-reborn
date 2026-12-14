@@ -8,7 +8,7 @@ import static wasthatyou.darkness.events.PresenceStrategy.Objective;
 
 /** The only long-term selector in free solo training. World objects never leave the body. */
 final class PresenceCognition {
-    record Perception(int tick,String dimension,PresenceStrategy.Stock stock,PresenceProgression.Plan plan,
+    record Perception(int tick,String dimension,PresenceStrategy.Stock stock,PresenceIronPlan.Plan plan,
                       boolean permitted,int hunger,boolean hungry,boolean hurt,boolean dark,
                       boolean crop,boolean foodMob,boolean mob,boolean drop,boolean ironDrop,
                       boolean tree,boolean cave,boolean ore,boolean build,boolean project,boolean houseBoards,
@@ -19,9 +19,9 @@ final class PresenceCognition {
     final PresenceDynamicPriority dps=new PresenceDynamicPriority();
     private int started, before;
     private PresenceKnowledge step=OTHER;
-    private PresenceProgression.Plan plan;
+    private PresenceIronPlan.Plan plan;
     PresenceKnowledge step(){return step;}
-    PresenceProgression.Plan plan(){return plan;}
+    PresenceIronPlan.Plan plan(){return plan;}
     private boolean available(Goal goal,int tick){return goal==brain.goal()||brain.available(goal,tick);}
 
     Choice choose(Perception v,PresenceExperience history,ToDoubleFunction<Goal> temperament){
@@ -81,7 +81,7 @@ final class PresenceCognition {
         return new Choice(selected,planned?next:ordinary(selected),planned?v.plan.task():PresenceIronPlan.Task.NONE);
     }
 
-    void begin(int tick,String dimension,PresenceProgression.Plan planned,Goal goal,
+    void begin(int tick,String dimension,PresenceIronPlan.Plan planned,Goal goal,
                PresenceKnowledge skill,int stock,PresenceExperience history) {
         started=tick;before=stock;step=skill;plan=planned;
         brain.start(goal,tick);dps.started(goal,tick);

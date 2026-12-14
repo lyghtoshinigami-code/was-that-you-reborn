@@ -47,7 +47,7 @@ final class PresenceEngineering {
     private static boolean clear(ServerLevel l,BlockPos q){
         return loaded(l,q)&&l.getBlockState(q).isAir()&&l.getFluidState(q).isEmpty();
     }
-    private static boolean safeFloor(ServerLevel l,BlockPos q){
+    static boolean safeFloor(ServerLevel l,BlockPos q){
         if(!loaded(l,q))return false;
         var s=l.getBlockState(q);
         return s.isFaceSturdy(l,q,Direction.UP)&&s.getFluidState().isEmpty()&&!s.is(Blocks.MAGMA_BLOCK)
@@ -137,7 +137,7 @@ final class PresenceEngineering {
                 if(path!=null&&path.canReach()&&path.getNodeCount()>1)
                     opts.add(new Option(new Cost(Kind.DETOUR,0,path.getNodeCount()*5,0,1),via,null,path,null));
             }
-            if(!permitted||!loaded(l,side)||side.distManhattan(target)>=base)continue;
+            if(!permitted||!loaded(l,side)||side.distManhattan(target)>=base||side.equals(target)&&!l.getBlockState(target).isAir())continue;
             for(int dy:new int[]{0,1,-1}){
                 var foot=side.above(dy);int gain=base-foot.distManhattan(target);
                 if(gain<=0||!loaded(l,foot.above())||!safeFloor(l,foot.below()))continue;

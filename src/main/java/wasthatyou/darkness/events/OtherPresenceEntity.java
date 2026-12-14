@@ -2,6 +2,7 @@ package wasthatyou.darkness.events;
 import java.util.UUID;
 import wasthatyou.darkness.events.PresenceAdvisor.Route;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
@@ -322,14 +323,17 @@ public final class OtherPresenceEntity extends PathfinderMob {
         var face=hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK&&hit.getBlockPos().relative(hit.getDirection()).equals(pos)?hit.getDirection():net.minecraft.core.Direction.UP;
         return PresencePlacement.orient(state,getDirection(),face);
     }
-    boolean aimPlacement(ServerLevel l,BlockPos pos){
+    boolean aimPlacement(ServerLevel l,BlockPos pos){return aimPlacement(l,pos,null);}
+    private boolean aimPlacement(ServerLevel l,BlockPos pos,Direction requiredFace){
         if(!training){lookAtPoint(Vec3.atCenterOf(pos));return true;}
         if(!l.hasChunkAt(pos)||!l.getBlockState(pos).isAir())return false;
         var current=crosshairRay(l,4.5);
-        if(current.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK&&current.getBlockPos().relative(current.getDirection()).equals(pos))return true;
+        if(current.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK&&current.getBlockPos().relative(current.getDirection()).equals(pos)
+                &&(requiredFace==null||requiredFace==current.getDirection()))return true;
         // A block is placed against an actual neighboring face, never into thin air.
         Vec3 best=null;double distance=20.25;
         for(var dir:net.minecraft.core.Direction.values()){
+            if(requiredFace!=null&&dir.getOpposite()!=requiredFace)continue;
             var support=pos.relative(dir);
             if(!l.hasChunkAt(support)||l.getBlockState(support).getShape(l,support).isEmpty())continue;
             var face=dir.getOpposite();
@@ -810,6 +814,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             activeSite=resumeSite.entry();resumeIndex++;resumeSince=age;resumeProgress=position();getNavigation().stop();return true;
         }
         if(position().distanceToSqr(resumeProgress)>.16){resumeSince=age;resumeProgress=position();}
+        if(age-resumeSince<=100&&!OtherPresenceEvents.validGround(l,next)&&engineerToward(l,next))return true;
         if(age-resumeSince>100||!OtherPresenceEvents.validGround(l,next)||(!lit(l,next)&&torchSupply()<2)){
             if(activeSite==null){memory.spatial().failed(l,resumeSite.entry());memory.setDirty();}resumeSite=null;lastResult="remembered_mine_blocked";endPlayerGoal(l,false);return true;
         }
@@ -872,7 +877,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
 
     private java.util.List<Route> alternatives(ServerLevel level,java.util.List<Route> options,
                                                int sites,int productive,long anchor){
-        if(options.size()<2)return options;
+        if(options.size()<2){expedition.changedOptions();return options;}
         int fuel=carriedCount(x->x.is(net.minecraft.world.item.Items.COAL)||x.is(net.minecraft.world.item.Items.CHARCOAL));
         return expedition.consider(level.dimension().location().toString(),anchor,cognition,
             survival.strategicStock(this,inventory),fuel,(int)getHealth(),survival.hunger(),
@@ -891,6 +896,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         nextCaveSearch=age;
         var entrance=findCaveEntrance(level);
         if(entrance!=null&&(noticedCave==null||blockPosition().distSqr(entrance.pos())<blockPosition().distSqr(noticedCave))){
+            expedition.changedOptions();
             noticedCave=entrance.pos();noticedCaveUntil=age+600;
         }
         var sites=PresenceMemory.get(level).spatial().candidates(level,blockPosition(),true).stream()
@@ -914,8 +920,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
 
     private boolean preferReturn(ServerLevel level){
-        if(!seekingIron||activeSite==null||mineStock()<=mineStartStock||torchSupply()<2)return false;
-        var order=alternatives(level,java.util.List.of(Route.FRONTIER,Route.RETURN),1,1,activeSite.asLong());
+        if(!seekingIron||activeSite==null||mineEntrance!=null)return false;
+        boolean partial=mineStock()>mineStartStock;
+        if(!PresenceExpedition.reviewFrontier(caveLegs,partial,torchSupply(),mineReturnTrail.size()))return false;
+        var order=alternatives(level,java.util.List.of(Route.FRONTIER,Route.RETURN),1,partial?1:0,activeSite.asLong());
         return order.getFirst()==Route.RETURN;
     }
 
@@ -1056,7 +1064,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                     }
                     if(path!=null)break;
                 }
-                if(path==null){failedWood.put(q,age+600);continue;}
+                if(path==null&&!engineerToward(level,q)){failedWood.put(q,age+600);continue;}
             }
             woodTarget=q;woodPath=path;breakTicks=0;planDeadline=age+(training?1400:400);
             progressOrigin=position();progressAge=age;nextRoute=age;planPhase="approach";
@@ -1077,7 +1085,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
     private boolean workWood(ServerLevel level){
         if(woodTarget==null&&!chooseWood(level))return false;
-        if(!practiceTarget(level,woodTarget)||!lit(level,woodTarget))return failWood(level,"target_changed_or_dark");
+        if(engineering.active()||traversal.active())return true;
+        if(!level.hasChunkAt(woodTarget)||!practiceTarget(level,woodTarget)||!lit(level,woodTarget))return failWood(level,"target_changed_or_dark");
         if(!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING))return failWood(level,"mobgriefing_disabled");
         if(age>=planDeadline)return failWood(level,"plan_timeout");
         Vec3 at=Vec3.atCenterOf(woodTarget);
@@ -1086,7 +1095,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
             planPhase="approach";
             if(breakTicks>0){level.destroyBlockProgress(getId(),woodTarget,-1);breakTicks=0;breakingState=null;}
             if(position().distanceToSqr(progressOrigin)>.16){progressOrigin=position();progressAge=age;}
-            if(age-progressAge>65)return failWood(level,"navigation_stalled");
+            if(age-progressAge>65){
+                if(engineerToward(level,woodTarget))return true;
+                return failWood(level,"navigation_stalled");
+            }
             if(age>=nextRoute&&getNavigation().isDone()){
                 nextRoute=age+20;
                 if(woodPath==null){for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){var stand=woodTarget.relative(dir);if(!OtherPresenceEvents.validGround(level,stand))continue;var path=getNavigation().createPath(stand,0);if(path!=null&&path.canReach()){woodPath=path;break;}}}
@@ -1252,7 +1264,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
             }
             if(candidate==null)candidate=findCaveEntrance(l,deeper);
             if(candidate==null)return false;
-            if(candidate.path()==null){if(!traversal.start(this,traversal.evaluate(this,l,candidate.pos(),age),age))return false;}
+            if(candidate.path()==null){
+                if(!engineerToward(l,candidate.pos())&&!traversal.start(this,traversal.evaluate(this,l,candidate.pos(),age),age))return false;
+            }
             else if(!getNavigation().moveTo(candidate.path(),.75))return false;
             caveTarget=candidate.pos();caveProgress=position();caveProgressAge=age;caveRouteAt=age+15;
             caveRemaining=distanceToSqr(Vec3.atBottomCenterOf(caveTarget));
@@ -1521,7 +1535,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             planPhase.equals("gesture")||goal==PresencePlayerBrain.Goal.OBSERVE_MOB&&getNavigation().isDone());
         var path=getNavigation().getPath();
         BlockPos destination=path!=null&&!getNavigation().isDone()?path.getTarget():null;
-        if(automatic||recovering){ /* only the active controller's path is relevant */ }
+        if(automatic||recovering||visionDark){ /* Only the active controller's path is relevant. */ }
         else if(mineReturning&&!mineReturnTrail.isEmpty())destination=mineReturnTrail.peekLast();
         else if(!automatic&&!recovering&&woodTarget!=null)destination=woodTarget;
         else if(caveTarget!=null)destination=caveTarget;
@@ -1540,6 +1554,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
         else replanStreak=1;
         lastReplan=age;replanRegion=here.immutable();lastRouteFailure=age;
         if(automatic){stopInputs();survival.replanMovement();return;}
+        if(visionDark&&!recovering&&!mineReturning){
+            stopInputs();lastLitPosition=null;recovery.requestProbe(this,age);return;
+        }
         if(recovering){recovery.cancel(this,l);recovery.requestProbe(this,age);return;}
         if(destination!=null&&replanStreak>=2)noticeBlockingAnimal(l,destination);
         if(destination!=null)rejectedRoutes.put(destination.immutable(),age+600);
@@ -1625,13 +1642,21 @@ public final class OtherPresenceEntity extends PathfinderMob {
             }
             if(hand.is(net.minecraft.world.item.Items.TORCH)||slot>=0){
                 var origin=blockPosition();
-                for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
-                    var q=origin.relative(dir);var state=net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState();
-                    if(!level.hasChunkAt(q)||!level.getWorldBorder().isWithinBounds(q)||!level.getBlockState(q).isAir()||!state.canSurvive(level,q))continue;
-                    if(!aimPlacement(level,q)){if(aimPending){nextLightAction=age+1;return true;}continue;}
-                    if(level.setBlockAndUpdate(q,state)){
+                for(int height=0;height<=1;height++)for(var dir:Direction.Plane.HORIZONTAL){
+                    var q=origin.relative(dir).above(height);
+                    if(!level.hasChunkAt(q)||!level.getWorldBorder().isWithinBounds(q)||!level.getBlockState(q).isAir())continue;
+                    for(var face:Direction.values()){
+                        if(face==Direction.DOWN||!level.hasChunkAt(q.relative(face.getOpposite())))continue;
+                        var state=face==Direction.UP?net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState():
+                            net.minecraft.world.level.block.Blocks.WALL_TORCH.defaultBlockState()
+                                .setValue(net.minecraft.world.level.block.WallTorchBlock.FACING,face);
+                        if(!state.canSurvive(level,q))continue;
+                        if(!aimPlacement(level,q,face)){if(aimPending){nextLightAction=age+1;return true;}continue;}
+                        if(!level.setBlockAndUpdate(q,state))continue;
+                        boolean main=slot>=0||hand==getMainHandItem();
                         if(slot>=0)inventory.getItem(slot).shrink(1);else hand.shrink(1);
-                        inventory.setChanged();lookAtPoint(Vec3.atCenterOf(q));swing(hand==getMainHandItem()?net.minecraft.world.InteractionHand.MAIN_HAND:net.minecraft.world.InteractionHand.OFF_HAND);
+                        inventory.setChanged();lookAtPoint(Vec3.atCenterOf(q));
+                        swing(main?net.minecraft.world.InteractionHand.MAIN_HAND:net.minecraft.world.InteractionHand.OFF_HAND);
                         PresenceMemory.get(level).learnTactic("darkness_lit");planPhase="place_light";return true;
                     }
                 }
@@ -1652,7 +1677,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private record PriorityChoice(PresencePlayerBrain.Goal goal,PresenceIronPlan.Task ironTask,
         PresenceStrategy.Stock stock,boolean pick,net.minecraft.world.entity.item.ItemEntity drop,
         BlockPos crop,net.minecraft.world.entity.LivingEntity nearbyMob,net.minecraft.world.entity.LivingEntity huntMob,
-        PresenceProgression.Plan plan,PresenceKnowledge step){}
+        PresenceIronPlan.Plan plan,PresenceKnowledge step){}
     private boolean observedIron(ServerLevel l){
         if(priorityOre!=null&&age<priorityOreUntil&&l.hasChunkAt(priorityOre)&&distanceToSqr(Vec3.atCenterOf(priorityOre))<144&&
             isIron(l.getBlockState(priorityOre))&&visibleBlock(l,priorityOre)&&canBreakResource(l,priorityOre))return true;
@@ -1698,7 +1723,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }
         if(ore)mineSearchUntil=age;
         var plan=survival.progression(this,level,inventory,stock,objective,
-            !ore&&noticedCave==null&&age<mineSearchUntil);
+            !ore&&(!level.dimension().equals(Level.OVERWORLD)||noticedCave==null&&age<mineSearchUntil));
         boolean project=permitted&&pick&&houseProject.wantsWork(this,level,age);
         boolean ironDrop=drop!=null&&(drop.getItem().is(net.minecraft.world.item.Items.RAW_IRON)||
             drop.getItem().is(net.minecraft.world.item.Items.IRON_INGOT));
@@ -1824,7 +1849,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
                         if(seekingIron?surveyEntrance(level):resumeMine(level))return;
                     }
                 }
-                if(caveTarget!=null){if(approachCave(level))return;lastResult="cave_route_failed";endPlayerGoal(level,mineStock()>mineStartStock);return;}
+                if(caveTarget!=null){
+                    // Forecast the next fork without interrupting the current path.
+                    if(age%20==0)preferReturn(level);
+                    if(approachCave(level))return;
+                    lastResult="cave_route_failed";endPlayerGoal(level,mineStock()>mineStartStock);return;
+                }
                 if(stairFoot!=null){
                     int result=tickStair(level);
                     if(result<0){lastResult="mine_stair_blocked";endPlayerGoal(level,mineStock()>mineStartStock);}
@@ -1836,7 +1866,11 @@ public final class OtherPresenceEntity extends PathfinderMob {
                     if(!mineReturnTrail.isEmpty()&&stairDepth==0&&mineEntrance==null){
                         if(caveLegs<16&&mineReturnTrail.size()<42&&torchSupply()>=2){
                             if(age<nextCaveSearch){planPhase="survey_cave";return;}
-                            if(preferReturn(level)){lastResult="return_partial_yield";endPlayerGoal(level,true);return;}
+                            if(preferReturn(level)){
+                                boolean partial=mineStock()>mineStartStock;
+                                lastResult=partial?"return_partial_yield":"cave_resources_exhausted";
+                                endPlayerGoal(level,partial);return;
+                            }
                             if(approachCave(level,true))return;
                             if(++frontierPass<6){nextCaveSearch=age+4;woodProbeAt=nextCaveSearch;planPhase="survey_cave";return;}
                         }
@@ -2062,7 +2096,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
                     &&next!=PresenceControl.Owner.RECOVERY&&!(previous==PresenceControl.Owner.LIGHT&&mineReturning))
                 stopInputs();
             if(next!=PresenceControl.Owner.WORK)pauseWork(l);
-            if(previous==PresenceControl.Owner.SURVIVAL||previous==PresenceControl.Owner.RESPONSE){
+            if(previous==PresenceControl.Owner.SURVIVAL||previous==PresenceControl.Owner.RESPONSE
+                    ||previous==PresenceControl.Owner.ENGINEERING||previous==PresenceControl.Owner.TRAVERSAL){
                 mineReturnProgressAge=age;mineExitWaypoint=null;homeProgressAge=age;
             }
         }
