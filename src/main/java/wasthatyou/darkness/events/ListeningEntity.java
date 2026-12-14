@@ -1344,6 +1344,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return false;
     }
     private boolean lightBlockedMovement;
+    private int unsupportedTicks;
+    private boolean unsupportedBody(){return !onGround()&&!isInWater()&&!isInLava()&&level().noCollision(this,getBoundingBox().move(0,-0.12,0));}
     private int lightAt(BlockPos pos){return sensors.light(pos);}
     private int lightAt(Vec3 pos){return sensors.light(pos);}
     private int bodyLight(Vec3 pos){return sensors.bodyLight(pos);}
@@ -1380,7 +1382,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     @Override public void move(MoverType type,Vec3 movement){
         if(!level().isClientSide&&comparisonPreview())return;
-        if(!level().isClientSide&&lightMode==3&&!repelling()&&!transforming())return;
+        if(!level().isClientSide&&lightMode==3&&!repelling()&&!transforming()){
+            if(movement.y<0)super.move(type,new Vec3(0,movement.y,0));
+            return;
+        }
         if(!level().isClientSide&&type==MoverType.SELF&&(lightMode==2||lightMode==5)){super.move(type,new Vec3(0,movement.y,0));return;}
         if(!level().isClientSide&&type==MoverType.SELF&&mobilePose()&&!authoredMotion)
             movement=new Vec3(0,leapFrom!=null?0:movement.y,0);
@@ -1578,12 +1583,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         cancelStrike();
         attention.clear();lightMode(3);
         // Terminal presentation owns the body; liquid motion and further decisions cannot interrupt it.
-        setNoAi(true);setInvulnerable(true);setNoGravity(true);
-        setDeltaMovement(Vec3.ZERO);clearFire();
+        setNoAi(true);setInvulnerable(true);setNoGravity(false);
+        setDeltaMovement(0,Math.min(0,getDeltaMovement().y),0);clearFire();
         System.out.println("[WTY PURSUER] CORNERED -> ROAR -> EXIT");
     }
     private void tickCorneredExit(ServerLevel server){
-        holdPosition();setDeltaMovement(Vec3.ZERO);clearFire();
+        holdPosition();setNoGravity(false);clearFire();
+        if(unsupportedBody())super.move(MoverType.SELF,new Vec3(0,-0.24,0));
         if(++modeAge>=(v9Preview()?V9_CORNERED_ROAR_TICKS:CORNERED_ROAR_TICKS)){
             server.sendParticles(ParticleTypes.SMOKE,getX(),getY()+1,getZ(),20,0.55,0.75,0.55,0.025);
             discard();
@@ -1829,7 +1835,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         if(lightMode==5){
             var witness=world.getServer().getPlayerList().getPlayer(discoveryWitness);
-            if(!PursuerAdaptation.available(world)||!discoveryWitnessValid(witness)||ownLight>3){
+            if(!PursuerAdaptation.available(world)||!discoveryWitnessValid(witness)||ownLight>3||unsupportedBody()){
                 stopDiscovery();return true;
             }
             holdPosition();lockBody();entityData.set(LOCOMOTION,0);
@@ -1892,7 +1898,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             else if(attackPose>0&&!mobilePose()){lockBody();holdPosition();}
             else if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath(),2))getNavigation().stop();
         }
-        if(server){lightBlockedMovement=false;setSprinting(false);if(lightMode==3||mobilePose())setDeltaMovement(Vec3.ZERO);}
+        if(server){lightBlockedMovement=false;setSprinting(false);if(mobilePose()&&leapFrom!=null)setDeltaMovement(Vec3.ZERO);
+            if(!repelling()&&!transforming()&&leapFrom==null&&isNoGravity())setNoGravity(false);
+        }
         Vec3 before=position();
         super.tick();
         if(!server)return;
@@ -1921,6 +1929,16 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(lightMode==3){tickCorneredExit((ServerLevel)level());return;}
         ensureBounds();
         if(!inside(position())){discard();return;}
+        // Gravity is physical, not a voluntary step into light. Land before choosing an escape route.
+        if(unsupportedBody()&&leapFrom==null){
+            if(lightMode==5||lightMode==6)stopDiscovery();
+            cancelStrike();lowerPosture();holdPosition();setNoGravity(false);setNoAi(false);
+            entityData.set(TARGET_AGE,-1);
+            super.move(MoverType.SELF,new Vec3(0,-0.20,0));
+            if(++unsupportedTicks>=40){beginCorneredExit(position());unsupportedTicks=0;}
+            return;
+        }
+        unsupportedTicks=0;
         int safe=tolerance();
         int ownLight=bodyLight(position());
         // Actual lava immersion is a trapped-body exit, not the scripted LIGHT REPEL.
