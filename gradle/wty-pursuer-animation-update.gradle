@@ -82,7 +82,11 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         def clip = parser.parse(discovery).animations['animation.pursuer.testing_light']
         if (clip.animation_length != 8.4 || !bones.containsAll(clip.bones.keySet()))
             throw new GradleException('Testing light clip incompatible with original V9.7 geometry.')
-        if (data.animations['animation.pursuer.testing_light'] != clip) {
+        def crawl = parser.parse(new File(library.parentFile, 'crawl_2x2.animation.json')).animations['animation.pursuer.crawl_2x2']
+        if (crawl.animation_length != 2.4 || crawl.loop != true || !bones.containsAll(crawl.bones.keySet()))
+            throw new GradleException('Crawl clip incompatible with original V9.7 geometry.')
+        if (data.animations['animation.pursuer.testing_light'] != clip || data.animations['animation.pursuer.crawl_2x2'] != crawl) {
+            data.animations['animation.pursuer.crawl_2x2'] = crawl
             data.animations['animation.pursuer.testing_light'] = clip
             File tmp = File.createTempFile('wty-discovery-', '.tmp', library.parentFile)
             try {
