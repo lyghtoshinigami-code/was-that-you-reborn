@@ -436,6 +436,17 @@ final class PresenceSurvival {
         return target instanceof net.minecraft.world.entity.animal.Animal||
             target instanceof net.minecraft.world.entity.npc.Villager||target instanceof Enemy;
     }
+    LivingEntity findFoodMob(OtherPresenceEntity body,ServerLevel level){
+        if(body.getHealth()<body.getMaxHealth()*.55f)return null;
+        LivingEntity best=null;double distance=144;
+        for(var target:level.getEntitiesOfClass(LivingEntity.class,body.getBoundingBox().inflate(12))){
+            if(!leisureCandidate(body,target,true))continue;
+            var type=target.getType();
+            if(type!=net.minecraft.world.entity.EntityType.COW&&type!=net.minecraft.world.entity.EntityType.PIG&&type!=net.minecraft.world.entity.EntityType.SHEEP&&type!=net.minecraft.world.entity.EntityType.CHICKEN&&type!=net.minecraft.world.entity.EntityType.RABBIT&&type!=net.minecraft.world.entity.EntityType.MOOSHROOM)continue;
+            double d=body.distanceToSqr(target);if(d<distance){best=target;distance=d;}
+        }
+        return best;
+    }
     LivingEntity findLeisureMob(OtherPresenceEntity body,ServerLevel level,boolean combat){
         if(combat&&body.getHealth()<body.getMaxHealth()*.55f)return null;
         LivingEntity best=null;double distance=144;

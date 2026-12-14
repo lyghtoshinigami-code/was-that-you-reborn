@@ -103,7 +103,7 @@ final class PresenceHouseProject {
                 if(target==null||b.getEyePosition().distanceToSqr(Vec3.atCenterOf(q))<b.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)))target=q;
             }
         }
-        if(target==null){phase="site_unavailable";return -1;}
+        if(target==null){phase="site_unavailable";routeProgress=null;return -1;}
         var q=target;
         if(routeProgress==null||routeProgress.distanceToSqr(b.position())>.16){routeProgress=b.position();routeProgressAge=age;}
         if(age-routeProgressAge>80){failedTargets.put(q,age+200);target=null;routeProgress=null;b.getNavigation().stop();phase="replan";return -1;}
