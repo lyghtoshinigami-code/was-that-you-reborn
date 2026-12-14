@@ -22,6 +22,11 @@ public final class OtherPresenceEvents {
     public static void initialize(){
         ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;});
         ServerTickEvents.END_SERVER_TICK.register(OtherPresenceEvents::tick);
+        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,blockEntity)->{
+            if(!(world instanceof ServerLevel level)||!(player instanceof ServerPlayer subject)||!state.is(net.minecraft.tags.BlockTags.LOGS))return;
+            for(var mob:level.getEntitiesOfClass(OtherPresenceEntity.class,new net.minecraft.world.phys.AABB(pos).inflate(40)))
+                mob.observeWoodBreak(level,subject,pos);
+        });
         CommandRegistrationCallback.EVENT.register((d,r,e)->{
             var root=Commands.literal("wtypresence").requires(s->s.hasPermission(2));
             for(var mode:PresenceRules.Mode.values())root.then(Commands.literal(mode.name().toLowerCase(java.util.Locale.ROOT)).executes(c->spawn(c.getSource().getPlayerOrException(),mode,true)?1:0));
@@ -40,7 +45,7 @@ public final class OtherPresenceEvents {
         if(day<2||l.random.nextInt(3)==0)return;
         var candidates=l.players().stream().filter(p->eligible(p)&&!DarknessRuntime.presencePressure(p)).toList();
         if(candidates.isEmpty())return;
-        int count=day>=3?3:1;
+        int count=day>=3?4:1;
         int index=PresenceRules.nextIndex(last,l.random.nextInt(count),count);
         var mode=PresenceRules.Mode.values()[index];
         // Prefer previously observed areas occasionally, without exposing hidden player data to the mob.
@@ -85,14 +90,14 @@ public final class OtherPresenceEvents {
                 if(otherPlayerSees(l,p,pos))continue;
                 boolean visible=ray(l,eye,pos.add(0,1.5,0),p);
                 if(mode==PresenceRules.Mode.PERIPHERAL&&(!visible||!PresenceRules.peripheral(dot)))continue;
-                if(mode==PresenceRules.Mode.WATCHER&&(!visible||dot>=0.78||!cover(l,q)))continue;
+                if((mode==PresenceRules.Mode.WATCHER||mode==PresenceRules.Mode.CURIOSITY)&&(!visible||dot>=0.78||!cover(l,q)))continue;
                 if(mode==PresenceRules.Mode.PASSING&&!hiddenFromAll(l,pos,p))continue;
                 var mob=EncounterEntities.OTHER.create(l);if(mob==null)return false;
                 mob.moveTo(pos.x,pos.y,pos.z,(float)Math.toDegrees(Math.atan2(-(p.getX()-pos.x),p.getZ()-pos.z)),0);
                 if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
                 net.minecraft.world.level.pathfinder.Path passingPath=null;
                 if(mode==PresenceRules.Mode.PASSING){passingPath=passingEnd(l,p,mob,q);if(passingPath==null){mob.discard();continue;}}
-                int ticks=switch(mode){case PERIPHERAL->OtherPresenceConfig.peripheralTicks;case WATCHER->OtherPresenceConfig.watcherTicks;case PASSING->OtherPresenceConfig.passingTicks;};
+                int ticks=switch(mode){case PERIPHERAL->OtherPresenceConfig.peripheralTicks;case WATCHER->OtherPresenceConfig.watcherTicks;case PASSING->OtherPresenceConfig.passingTicks;case CURIOSITY->forced?2400:1200;};
                 mob.configure(p,mode,ticks,passingPath);
                 PursuerManifestations.releaseNightPatrol();
                 if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){last=mode.ordinal();schedule(l);OtherPresenceConfig.log("MANIFEST "+mode+" day="+day+" forced="+forced);return true;}
