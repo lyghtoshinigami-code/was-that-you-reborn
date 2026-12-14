@@ -79,12 +79,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final RawAnimation V9_STAND_UP=RawAnimation.begin().thenPlayAndHold("animation.pursuer.stand_up");
     private static final RawAnimation V9_STAND_IDLE=RawAnimation.begin().thenLoop("animation.pursuer.stand_idle");
     private static final RawAnimation V9_STAND_DOWN=RawAnimation.begin().thenPlayAndHold("animation.pursuer.stand_down");
-    private static final RawAnimation V9_MORPH=RawAnimation.begin().thenPlay("animation.pursuer.stand_up").thenPlayAndHold("animation.pursuer.stand_idle");
+    private static final RawAnimation V9_MORPH=RawAnimation.begin().thenPlayAndHold("animation.pursuer.teaser_transform");
     public static final int MORPH_END=104, MORPH_PREVIEW_END=304;
+    public static final int TEASER_MORPH_END=170, TEASER_PREVIEW_END=370;
     @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return geoCache;}
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers){
         controllers.add(new AnimationController<ListeningEntity>(this,"presence",3,state->{
-            state.getController().transitionLength(repelling()||v9Preview()&&attackPoseTicks()>0?0:3);
+            state.getController().transitionLength(transforming()||repelling()||v9Preview()&&attackPoseTicks()>0?0:3);
             if(comparisonPreview())return state.setAndContinue(IDLE);
             if(transforming())return state.setAndContinue(v9Preview()?V9_MORPH:MORPH);
             if(repelling())return state.setAndContinue(v9DarkRepel()?V9_REPEL_DARK:REPEL);
@@ -2111,7 +2112,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(transforming()){
             setDeltaMovement(Vec3.ZERO);getNavigation().stop();
             int age=morphAge()+1;
-            if(age>=MORPH_PREVIEW_END){discard();return;}
+            if(age>=(v9Preview()?TEASER_PREVIEW_END:MORPH_PREVIEW_END)){discard();return;}
             entityData.set(MORPH_AGE,age);return;
         }
         if(silenceIntro()){
