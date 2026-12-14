@@ -32,7 +32,9 @@ public final class PresenceMemory extends SavedData {
     private UUID autoOwner;
     UUID autoOwner(){return autoOwner;}
     void setAutoOwner(UUID owner){if(!java.util.Objects.equals(autoOwner,owner)){autoOwner=owner;setDirty();}}
-    private String houseDimension="";
+    private String houseDimension="",houseWood="";
+    String houseWood(){return houseWood;}
+    void houseWood(String wood){if(!houseWood.equals(wood)){houseWood=wood;setDirty();}}
     private boolean houseComplete;
     BlockPos houseSite(ServerLevel level){return houseDimension.equals(level.dimension().location().toString())?houseSite:null;}
     boolean houseComplete(ServerLevel level){return houseSite(level)!=null&&houseComplete;}
@@ -114,6 +116,7 @@ public final class PresenceMemory extends SavedData {
         }
         net.minecraft.world.ContainerHelper.loadAllItems(n.getCompound("carried"),m.carried,provider);
         if(n.contains("home",Tag.TAG_LONG)&&n.contains("home_dimension",Tag.TAG_STRING)){m.home=BlockPos.of(n.getLong("home"));m.homeDimension=n.getString("home_dimension");}
+        m.houseWood=n.getString("house_wood");
         if(n.contains("house_site",Tag.TAG_LONG)){m.houseSite=BlockPos.of(n.getLong("house_site"));m.houseDimension=n.getString("house_dimension");m.houseComplete=n.getBoolean("house_complete");}
         if(n.contains("last_home_night",Tag.TAG_LONG))m.lastHomeNight=n.getLong("last_home_night");
         return m;
@@ -130,6 +133,7 @@ public final class PresenceMemory extends SavedData {
         }
         n.put("skills",learned);
         var items=new CompoundTag();net.minecraft.world.ContainerHelper.saveAllItems(items,carried,provider);n.put("carried",items);
+        if(!houseWood.isEmpty())n.putString("house_wood",houseWood);
         if(houseSite!=null){n.putLong("house_site",houseSite.asLong());n.putString("house_dimension",houseDimension);n.putBoolean("house_complete",houseComplete);}
         if(home!=null){n.putLong("home",home.asLong());n.putString("home_dimension",homeDimension);n.putLong("last_home_night",lastHomeNight);}
         return n;

@@ -298,6 +298,12 @@ final class PresenceSurvival {
             if(empty>=0){inventory.setItem(empty,body.getMainHandItem());body.setItemSlot(EquipmentSlot.MAINHAND,ItemStack.EMPTY);}
         }
         Predicate<ItemStack> log=s->s.is(ItemTags.LOGS),plank=s->s.is(ItemTags.PLANKS),stick=s->s.is(Items.STICK),stone=s->s.is(Items.COBBLESTONE)||s.is(Items.COBBLED_DEEPSLATE);
+        String houseWood=body.houseWood(level);
+        if(!houseWood.isEmpty()&&body.needsHousePlanks(level)){
+            Predicate<ItemStack> timber=x->PresenceBuildingPalette.matches(x,houseWood,true);
+            Predicate<ItemStack> boards=x->PresenceBuildingPalette.matches(x,houseWood,false);
+            if(count(inventory,timber)>8&&recipe(body,level,inventory,1,1,List.of(timber),boards,instructed))return true;
+        }
         if(count(inventory,plank)<12&&recipe(body,level,inventory,1,1,List.of(log),plank,instructed))return true;
         if(count(inventory,stick)<2&&recipe(body,level,inventory,1,2,List.of(plank,plank),stick,instructed))return true;
         Predicate<ItemStack> coal=x->x.is(Items.COAL)||x.is(Items.CHARCOAL);

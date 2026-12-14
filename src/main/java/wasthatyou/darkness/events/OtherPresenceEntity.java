@@ -708,6 +708,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
         return true;
     }
     private Path woodPath;
+    String houseWood(ServerLevel level){return houseProject.wantedWood(level);}
+    boolean needsHousePlanks(ServerLevel level){return houseProject.needsPlanks(this,level);}
+    private boolean hasHouseTimber(ServerLevel level){String family=houseWood(level);return carriedCount(x->PresenceBuildingPalette.matches(x,family,true))>0;}
     private boolean chooseWood(ServerLevel level){
         if(age<woodProbeAt)return false;
         woodProbeAt=age+40;failedWood.entrySet().removeIf(e->e.getValue()<=age);
@@ -719,7 +722,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(!level.hasChunkAt(q)||!lit(level,q)||failedWood.containsKey(q)||!practiceTarget(level,q)||(!visibleBlock(level,q)&&(!training||brainMining())))continue;
             candidates.add(q.immutable());
         }
-        candidates.sort(java.util.Comparator.comparingDouble(q->distanceToSqr(Vec3.atCenterOf(q))-(brainMining()?(training?resourcePriority(level.getBlockState(q)):orePriority(level.getBlockState(q)))*2.0:0)+(observedWood!=null&&age-observedWoodAge<1200?Vec3.atCenterOf(q).distanceToSqr(Vec3.atCenterOf(observedWood))*.08:0)));
+        String preferred=training&&!brainMining()?houseWood(level):"";
+        candidates.sort(java.util.Comparator.comparingDouble(q->distanceToSqr(Vec3.atCenterOf(q))-(preferred.isEmpty()||!preferred.equals(PresenceBuildingPalette.family(level.getBlockState(q)))?0:180)-(brainMining()?(training?resourcePriority(level.getBlockState(q)):orePriority(level.getBlockState(q)))*2.0:0)+(observedWood!=null&&age-observedWoodAge<1200?Vec3.atCenterOf(q).distanceToSqr(Vec3.atCenterOf(observedWood))*.08:0)));
         int checked=0;
         for(BlockPos q:candidates){
             if(++checked>(training?16:6))break;
@@ -1072,8 +1076,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
             var goal=solo?playerBrain.chooseFree(age,freeChoiceRandom,PresenceMemory.get(level),subject,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null,upgrade,smelt,furnace,build,store,nearbyMob!=null,huntMob!=null,survival.hunger()<14,temperament):
                 playerBrain.choose(age,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null,upgrade,smelt,furnace);
             if(solo&&pick&&permitted&&PresenceActionRules.mayBuild(hungry,drop!=null,upgrade,smelt||furnace)&&houseProject.wantsWork(this,level,age)){
-                if(houseProject.materialCount(this)>=4&&playerBrain.available(PresencePlayerBrain.Goal.BUILD,age))goal=PresencePlayerBrain.Goal.BUILD;
-                else if(logs>0&&planks<12&&playerBrain.available(PresencePlayerBrain.Goal.CRAFT,age))goal=PresencePlayerBrain.Goal.CRAFT;
+                if(houseProject.canBuild(this,level)&&playerBrain.available(PresencePlayerBrain.Goal.BUILD,age))goal=PresencePlayerBrain.Goal.BUILD;
+                else if(houseProject.needsPlanks(this,level)&&hasHouseTimber(level)&&playerBrain.available(PresencePlayerBrain.Goal.CRAFT,age))goal=PresencePlayerBrain.Goal.CRAFT;
                 else if(playerBrain.available(PresencePlayerBrain.Goal.WOOD,age))goal=PresencePlayerBrain.Goal.WOOD;
             }
             if(hungry&&permitted&&crop==null&&huntMob!=null&&playerBrain.available(PresencePlayerBrain.Goal.HUNT,age)&&drop==null)goal=PresencePlayerBrain.Goal.HUNT;

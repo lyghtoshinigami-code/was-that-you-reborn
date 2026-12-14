@@ -21,7 +21,8 @@ final class PresenceHouseProject {
     private final java.util.Map<BlockPos,Integer> failedTargets=new java.util.HashMap<>();
     private Vec3 routeProgress;
     private int routeProgressAge;
-    String status(){return phase+":"+placed;}
+    private String palette="";
+    String status(){return phase+":"+placed+" palette="+palette;}
     private static boolean material(ItemStack stack){
         if(!(stack.getItem() instanceof BlockItem item)||stack.isEmpty())return false;
         var s=item.getBlock().defaultBlockState();
@@ -32,6 +33,51 @@ final class PresenceHouseProject {
         var inv=b.recoveryInventory();
         for(int i=0;i<inv.getContainerSize();i++)if(material(inv.getItem(i)))count+=inv.getItem(i).getCount();
         return count;
+    }
+    private boolean pillar(BlockPos site,BlockPos q){return PresenceBuildingPalette.pillar(q.getX()-site.getX(),q.getY()-site.getY(),q.getZ()-site.getZ());}
+    private String selectPalette(OtherPresenceEntity b,ServerLevel l,BlockPos site){
+        var memory=PresenceMemory.get(l);
+        if(!memory.houseWood().isEmpty())return memory.houseWood();
+        var scores=new java.util.TreeMap<String,Integer>();
+        // Preserve the dominant timber of a house already under construction.
+        for(var q:design(site))if(l.hasChunkAt(q)){
+            var state=l.getBlockState(q);String family=PresenceBuildingPalette.family(state);
+            if(!family.isEmpty())scores.merge(family,12,Integer::sum);
+        }
+        var inv=b.recoveryInventory();
+        for(int i=-1;i<inv.getContainerSize();i++){
+            var stack=i<0?b.getMainHandItem():inv.getItem(i);
+            if(!(stack.getItem() instanceof BlockItem item)||stack.isEmpty())continue;
+            var state=item.getBlock().defaultBlockState();
+            if(!state.is(BlockTags.LOGS)&&!state.is(BlockTags.PLANKS))continue;
+            String family=PresenceBuildingPalette.family(state);
+            if(!family.isEmpty()&&!family.equals("bamboo"))scores.merge(family,stack.getCount()*(state.is(BlockTags.LOGS)?3:1),Integer::sum);
+        }
+        String choice="";int best=0;
+        for(var entry:scores.entrySet())if(entry.getValue()>best){best=entry.getValue();choice=entry.getKey();}
+        if(!choice.isEmpty())memory.houseWood(choice);
+        return choice;
+    }
+    String wantedWood(ServerLevel l){var memory=PresenceMemory.get(l);return memory.houseComplete(l)?"":memory.houseWood();}
+    boolean needsPlanks(OtherPresenceEntity b,ServerLevel l){
+        var site=PresenceMemory.get(l).houseSite(l);String wood=wantedWood(l);
+        if(site==null||wood.isEmpty())return false;
+        int remaining=0;for(var q:design(site))if(!pillar(site,q)&&l.hasChunkAt(q)&&l.getBlockState(q).isAir())remaining++;
+        return remaining>countRole(b,wood,false);
+    }
+    private int countRole(OtherPresenceEntity b,String wood,boolean pillar){
+        int count=PresenceBuildingPalette.matches(b.getMainHandItem(),wood,pillar)?b.getMainHandItem().getCount():0;
+        var inv=b.recoveryInventory();
+        for(int i=0;i<inv.getContainerSize();i++)if(PresenceBuildingPalette.matches(inv.getItem(i),wood,pillar))count+=inv.getItem(i).getCount();
+        return count;
+    }
+    boolean canBuild(OtherPresenceEntity b,ServerLevel l){
+        var site=PresenceMemory.get(l).houseSite(l);if(site==null)return false;
+        palette=selectPalette(b,l,site);
+        if(palette.isEmpty())return false;
+        int posts=countRole(b,palette,true),boards=countRole(b,palette,false);
+        for(var q:design(site))if(l.hasChunkAt(q)&&l.getBlockState(q).isAir()&&supported(l,q)&&(pillar(site,q)?posts:boards)>0)return true;
+        return false;
     }
     boolean protects(ServerLevel l,BlockPos p){
         var site=PresenceMemory.get(l).houseSite(l);
@@ -49,7 +95,7 @@ final class PresenceHouseProject {
             if(!siteClear(l,p))continue;
             var path=b.getNavigation().createPath(p,0);
             if(path==null||!path.canReach())continue;
-            memory.planHouse(l,p);phase="site_selected";return true;
+            memory.planHouse(l,p);palette=selectPalette(b,l,p);phase="site_selected";return true;
         }
         return false;
     }
@@ -80,10 +126,10 @@ final class PresenceHouseProject {
         for(var d:Direction.values()){var q=p.relative(d);if(l.hasChunkAt(q)&&l.getBlockState(q).isSolidRender(l,q))return true;}
         return false;
     }
-    private boolean chooseMaterial(OtherPresenceEntity b){
-        if(material(b.getMainHandItem()))return true;
+    private boolean chooseMaterial(OtherPresenceEntity b,boolean post){
+        if(PresenceBuildingPalette.matches(b.getMainHandItem(),palette,post))return true;
         var inv=b.recoveryInventory();
-        for(int i=0;i<inv.getContainerSize();i++)if(material(inv.getItem(i))){
+        for(int i=0;i<inv.getContainerSize();i++)if(PresenceBuildingPalette.matches(inv.getItem(i),palette,post)){
             var stack=inv.getItem(i);inv.setItem(i,b.getMainHandItem());b.setItemSlot(EquipmentSlot.MAINHAND,stack);return true;
         }
         return false;
@@ -96,20 +142,23 @@ final class PresenceHouseProject {
         placed=0;
         for(var q:design){if(!l.hasChunkAt(q)){phase="return_to_site";break;}if(l.getBlockState(q).isSolidRender(l,q))placed++;}
         if(placed==design.size()){memory.finishHouse(l,site);phase="complete";target=null;return 1;}
-        if(!chooseMaterial(b)){phase="needs_material";return -1;}
-        if(target==null||!l.hasChunkAt(target)||!l.getBlockState(target).isAir()){
+        palette=selectPalette(b,l,site);
+        if(palette.isEmpty()){phase="needs_timber";return -1;}
+        int posts=countRole(b,palette,true),boards=countRole(b,palette,false);
+        if(target==null||!l.hasChunkAt(target)||!l.getBlockState(target).isAir()||(pillar(site,target)?posts:boards)==0){
             target=null;
-            for(var q:design){if(!l.hasChunkAt(q)||!l.getBlockState(q).isAir()||!supported(l,q)||failedTargets.containsKey(q)||b.getBoundingBox().intersects(new AABB(q)))continue;
+            for(var q:design){if(!l.hasChunkAt(q)||!l.getBlockState(q).isAir()||!supported(l,q)||failedTargets.containsKey(q)||b.getBoundingBox().intersects(new AABB(q))||(pillar(site,q)?posts:boards)==0)continue;
                 if(target==null||b.getEyePosition().distanceToSqr(Vec3.atCenterOf(q))<b.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)))target=q;
             }
         }
-        if(target==null){phase="site_unavailable";routeProgress=null;return -1;}
+        if(target==null){phase="needs_material_or_route";routeProgress=null;return -1;}
         var q=target;
         if(routeProgress==null||routeProgress.distanceToSqr(b.position())>.16){routeProgress=b.position();routeProgressAge=age;}
         if(age-routeProgressAge>80){failedTargets.put(q,age+200);target=null;routeProgress=null;b.getNavigation().stop();phase="replan";return -1;}
         if(b.getEyePosition().distanceToSqr(Vec3.atCenterOf(q))<=16&&b.visibleBlock(l,q)&&!b.getBoundingBox().intersects(new AABB(q))&&l.getEntities(b,new AABB(q)).isEmpty()){
             if(age<nextPlace)return 0;
             nextPlace=age+10;b.getNavigation().stop();b.lookAtPoint(Vec3.atCenterOf(q));
+            if(!chooseMaterial(b,pillar(site,q))){target=null;return -1;}
             var stack=b.getMainHandItem();BlockState state=((BlockItem)stack.getItem()).getBlock().defaultBlockState();
             if(!state.canSurvive(l,q)||!l.setBlockAndUpdate(q,state)){target=null;return -1;}
             b.swing(InteractionHand.MAIN_HAND);stack.shrink(1);b.recoveryInventory().setChanged();target=null;stalled=0;routeProgress=null;phase="building";return 1;
