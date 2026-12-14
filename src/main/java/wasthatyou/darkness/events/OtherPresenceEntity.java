@@ -14,22 +14,13 @@ import net.minecraft.world.level.pathfinder.Path;
 
 /** Embodied curiosity experiment; shared memory records only witnessed actions. */
 public final class OtherPresenceEntity extends PathfinderMob {
-    private static final net.minecraft.network.syncher.EntityDataAccessor<Integer> BLOCK_SWING=
-        net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.INT);
-    private int blockSwingSerial,lastBlockSwingAge=-100;
-    @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder){
-        super.defineSynchedData(builder);builder.define(BLOCK_SWING,0);
+    // Unlike Monster and Player, the PathfinderMob base does not advance
+    // the vanilla hand-swing clock for this humanoid. Advance it on both sides.
+    @Override public void aiStep(){
+        super.aiStep();
+        updateSwingTime();
     }
-    public int blockSwingAnimation(){return getEntityData().get(BLOCK_SWING);}
-    // A separate synchronized pulse for mining, not a locomotion animation.
-    void swingBlock(){
-        swing(net.minecraft.world.InteractionHand.MAIN_HAND);
-        if(!level().isClientSide){
-            lastBlockSwingAge=age;
-            if(++blockSwingSerial<=0)blockSwingSerial=1;
-            getEntityData().set(BLOCK_SWING,blockSwingSerial);
-        }
-    }
+    void swingBlock(){swing(net.minecraft.world.InteractionHand.MAIN_HAND);}
     private PresenceRules.Mode mode=PresenceRules.Mode.PERIPHERAL;
     private UUID subject;
     private int lifetime,age,exitAge,looked;
@@ -357,23 +348,34 @@ public final class OtherPresenceEntity extends PathfinderMob {
         inventory.setItem(slot,old);
         setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,tool);
     }
+    // Vanilla Player.aiStep uses a 1.0 / 0.5 / 1.0 expanded box for item contact.
+    // Keep the inventory transaction independent from the visual targeting ray.
+    private net.minecraft.world.phys.AABB pickupBox(){return getBoundingBox().inflate(1.0,.5,1.0);}
     private boolean touchingDrop(net.minecraft.world.entity.item.ItemEntity item){
-        return getBoundingBox().inflate(.65,.35,.65).intersects(item.getBoundingBox());
+        return pickupBox().intersects(item.getBoundingBox());
+    }
+    private boolean clearPickupContact(ServerLevel level,net.minecraft.world.entity.item.ItemEntity item){
+        if(getBoundingBox().intersects(item.getBoundingBox()))return true;
+        var at=item.getBoundingBox().getCenter();
+        var from=new Vec3(getX(),Math.max(getBoundingBox().minY+.1,Math.min(getBoundingBox().maxY-.1,at.y)),getZ());
+        var hit=level.clip(new net.minecraft.world.level.ClipContext(from,at,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this));
+        return hit.getType()==net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+    private int pickupDrop(ServerLevel level,net.minecraft.world.entity.item.ItemEntity item){
+        if(!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)||!item.isAlive()||item.hasPickUpDelay()||!touchingDrop(item)||!clearPickupContact(level,item))return 0;
+        var before=item.getItem();int count=before.getCount();
+        var remainder=inventory.addItem(before.copy());int taken=count-remainder.getCount();
+        if(taken<=0)return 0;
+        take(item,taken);
+        if(remainder.isEmpty())item.discard();else item.setItem(remainder);
+        inventory.setChanged();
+        OtherPresenceConfig.log("PICKUP count="+taken+" item="+before.getItem());
+        return taken;
     }
     private int pickupNearby(ServerLevel level){
         if(!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING))return 0;
         int total=0;
-        for(var item:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,getBoundingBox().inflate(.65,.35,.65))){
-            if(!item.isAlive()||item.hasPickUpDelay()||!touchingDrop(item))continue;
-            var hit=level.clip(new net.minecraft.world.level.ClipContext(getEyePosition(),item.position().add(0,.1,0),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this));
-            if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.MISS)continue;
-            var before=item.getItem();int count=before.getCount();
-            var remainder=inventory.addItem(before.copy());int taken=count-remainder.getCount();
-            if(taken<=0)continue;
-            total+=taken;take(item,taken);
-            if(remainder.isEmpty())item.discard();else item.setItem(remainder);
-            OtherPresenceConfig.log("PICKUP count="+taken+" item="+before.getItem());
-        }
+        for(var item:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,pickupBox()))total+=pickupDrop(level,item);
         return total;
     }
     private boolean doorInteraction(ServerLevel level,boolean open){
@@ -763,18 +765,18 @@ public final class OtherPresenceEntity extends PathfinderMob {
             var stand=center.offset(dx,dy,dz);
             if(!OtherPresenceEvents.validGround(level,stand))continue;
             var at=Vec3.atBottomCenterOf(stand);
-            double d=at.distanceToSqr(item.position());
-            if(d>2.25||d>=score)continue;
+            var shift=at.subtract(position());
+            if(!pickupBox().move(shift).intersects(item.getBoundingBox()))continue;
+            // The destination must actually permit item contact, not just be a nearby node.
+            var from=at.add(0,Math.max(.1,Math.min(getBbHeight()-.1,item.getY()+.1-at.y)),0);
+            var hit=level.clip(new net.minecraft.world.level.ClipContext(from,item.getBoundingBox().getCenter(),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this));
+            if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.MISS)continue;
             var path=getNavigation().createPath(stand,0);
-            if(path!=null&&path.canReach()){best=path;score=d;}
+            if(path==null||!path.canReach())continue;
+            double d=at.distanceToSqr(item.position())+.1*path.getNodeCount();
+            if(d<score){best=path;score=d;}
         }
-        if(best!=null&&getNavigation().moveTo(best,1.0))return true;
-        // Close-range final approach when the navigation node is already reached.
-        var delta=item.position().subtract(position()).multiply(1,0,1);
-        if(delta.horizontalDistanceSqr()<=4&&Math.abs(item.getY()-getY())<.8&&level.noCollision(this,getBoundingBox().move(delta))){
-            getMoveControl().setWantedPosition(item.getX(),getY(),item.getZ(),.9);return true;
-        }
-        return false;
+        return best!=null&&getNavigation().moveTo(best,1.0);
     }
     private int pursueDrop(ServerLevel level,net.minecraft.world.entity.item.ItemEntity target){
         if(target==null||!eligibleDrop(target))return -1;
@@ -787,10 +789,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }
         lookAtPoint(target.position());
         if(touchingDrop(target)&&!target.hasPickUpDelay()){
-            if(pickupNearby(level)>0){getNavigation().stop();trackedDropId=-1;return 1;}
+            if(pickupDrop(level,target)>0){getNavigation().stop();trackedDropId=-1;return 1;}
         }
-        if(age>=nextDropRoute){
-            nextDropRoute=age+10;
+        if(getNavigation().isDone()&&age>=nextDropRoute){
+            nextDropRoute=age+12;
             if(!routeToDrop(level,target)&&age-dropProgressAge>25){
                 failedDrops.put(target.getId(),age+200);getNavigation().stop();gazeUntil=0;return -1;
             }
@@ -804,7 +806,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         net.minecraft.world.entity.item.ItemEntity target=null;double best=100;
         boolean waiting=false;
         for(var item:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(dropOrigin).inflate(4))){
-            if(!eligibleDrop(item)||!perceives(item))continue;
+            if(!eligibleDrop(item)||!perceives(item)&&!touchingDrop(item))continue;
             if(item.hasPickUpDelay()){waiting=true;continue;}
             double d=distanceToSqr(item);if(d<best){best=d;target=item;}
         }
@@ -971,7 +973,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(resourceTarget==null||!resourceTarget.isAlive()){
                     lastResult="resource_gone";endPlayerGoal(level,true);return;
                 }
-                if(!perceives(resourceTarget)){endPlayerGoal(level,false);return;}
+                if(!perceives(resourceTarget)&&!touchingDrop(resourceTarget)){endPlayerGoal(level,false);return;}
                 int result=pursueDrop(level,resourceTarget);
                 if(result!=0){lastResult=result>0?"collected":"drop_unreachable";endPlayerGoal(level,result>0);}
             }
@@ -1138,7 +1140,6 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(spectatorExperiment&&!solo){solo=true;OtherPresenceConfig.log("TRAINING spectator independent mode enabled");}
         if(p==null&&instruction!=PresenceTraining.Intent.FREE){instruction=PresenceTraining.Intent.FREE;survival.pauseForLesson(this);cancelWood(level);getNavigation().stop();}
         age++;
-        if(blockSwingAnimation()!=0&&age-lastBlockSwingAge>=8)getEntityData().set(BLOCK_SWING,0);
         if(mode==PresenceRules.Mode.CURIOSITY&&!exiting){
             if(!inventoryRestored){PresenceMemory.get(level).restoreInventory(inventory,this);inventoryRestored=true;}
             if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);

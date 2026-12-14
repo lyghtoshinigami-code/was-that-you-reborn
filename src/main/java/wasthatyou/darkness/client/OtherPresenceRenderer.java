@@ -1,7 +1,6 @@
 package wasthatyou.darkness.client;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
-import net.minecraft.util.Mth;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -30,25 +29,11 @@ final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,Humano
     }
     private static final class PresencePlayerModel extends PlayerModel<OtherPresenceEntity>{
         PresencePlayerModel(net.minecraft.client.model.geom.ModelPart root){super(root,false);}
-        private int animatedId=-1,lastBlockSwing;
-        private float miningStart=-100;
         @Override public void setupAnim(OtherPresenceEntity mob,float limbSwing,float limbSwingAmount,float age,float yaw,float pitch){
-            if(animatedId!=mob.getId()){animatedId=mob.getId();lastBlockSwing=0;miningStart=-100;}
-            int pulse=mob.blockSwingAnimation();
-            if(pulse!=0&&pulse!=lastBlockSwing){miningStart=age;}
-            lastBlockSwing=pulse;
-            float progress=(age-miningStart)/6f;
-            boolean mining=progress>=0&&progress<1&&!mob.isUsingItem();
-            // Feed the synchronized mining pulse into vanilla's own third-person
-            // swing curve. Never replace arm transforms or the walking cycle.
-            float vanillaAttack=attackTime;
-            if(mining){
-                mob.swingingArm=net.minecraft.world.InteractionHand.MAIN_HAND;
-                attackTime=Mth.clamp(progress,0f,1f);
-            }
             crouching=mob.isShiftKeyDown();
+            // LivingEntityRenderer supplies the interpolated vanilla attackTime.
+            // Do not synthesize a second swing or modify the player's arm geometry.
             super.setupAnim(mob,limbSwing,limbSwingAmount,age,yaw,pitch);
-            attackTime=vanillaAttack;
         }
     }
     @Override public ResourceLocation getTextureLocation(OtherPresenceEntity mob){return TEXTURE;}
