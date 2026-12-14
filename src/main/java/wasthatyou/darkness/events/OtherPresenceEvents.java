@@ -29,7 +29,7 @@ public final class OtherPresenceEvents {
         });
         CommandRegistrationCallback.EVENT.register((d,r,e)->{
             var root=Commands.literal("wtypresence").requires(s->s.hasPermission(2));
-            for(var mode:PresenceRules.Mode.values())root.then(Commands.literal(mode.name().toLowerCase(java.util.Locale.ROOT)).executes(c->spawn(c.getSource().getPlayerOrException(),mode,true)?1:0));
+            for(var mode:PresenceRules.Mode.values())root.then(Commands.literal(mode.name().toLowerCase(java.util.Locale.ROOT)).executes(c->{var p=c.getSource().getPlayerOrException();boolean ok=mode==PresenceRules.Mode.CURIOSITY?spawnCuriosityTest(p):spawn(p,mode,true);if(ok)c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: "+mode+" spawned"),false);else c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: spawn failed | form="+ManifestationController.form()+" | blackout="+BlackoutEvents.eventActive()+" | check free ground"));return ok?1:0;}));
             root.then(Commands.literal("memory").executes(c->{var p=c.getSource().getPlayerOrException();c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY evidence: "+PresenceMemory.get(p.serverLevel()).size()+" | form: "+ManifestationController.form()),false);return 1;}));
             d.register(root);
         });
@@ -74,6 +74,33 @@ public final class OtherPresenceEvents {
             var b=q.offset(x,1,z);
             if(l.hasChunkAt(b)&&!l.getBlockState(b).getCollisionShape(l,b).isEmpty())return true;
         }return false;
+    }
+    private static boolean spawnCuriosityTest(ServerPlayer p){
+        var l=p.serverLevel();
+        if(BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator())return false;
+        // Explicit operator test: replace existing manifestation, never stack bodies.
+        ManifestationController.stop();
+        Vec3 forward=p.getLookAngle().multiply(1,0,1).normalize();
+        if(forward.lengthSqr()<0.01)forward=new Vec3(0,0,1);
+        for(int radius:new int[]{5,7,3,10,15})for(int i=0;i<16;i++){
+            Vec3 offset=forward.yRot((float)(i*Math.PI/8)).scale(radius);
+            BlockPos base=BlockPos.containing(p.position().add(offset));
+            for(int dy:new int[]{0,1,-1,2,-2,3,-3,4,-4}){
+                BlockPos q=base.above(dy);
+                if(!validGround(l,q))continue;
+                Vec3 pos=Vec3.atBottomCenterOf(q);
+                var mob=EncounterEntities.OTHER.create(l);
+                if(mob==null)return false;
+                mob.moveTo(pos.x,pos.y,pos.z,(float)Math.toDegrees(Math.atan2(-(p.getX()-pos.x),p.getZ()-pos.z)),0);
+                if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
+                mob.configure(p,PresenceRules.Mode.CURIOSITY,2400,null);
+                if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){
+                    schedule(l);OtherPresenceConfig.log("CURIOSITY TEST spawned at "+q);return true;
+                }
+                mob.discard();
+            }
+        }
+        return false;
     }
     private static boolean spawn(ServerPlayer p,PresenceRules.Mode mode,boolean forced){
         var l=p.serverLevel();long day=PursuerAdaptation.day(l);
