@@ -601,7 +601,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             var drop=permitted?visibleResource(level):null;
             boolean hungry=solo&&survival.hunger()<17&&carriedCount(s->s.has(net.minecraft.core.component.DataComponents.FOOD))<3;
             var crop=permitted&&hungry?survival.findFood(this,level):null;
-            var goal=playerBrain.choose(age,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null);
+            var goal=playerBrain.choose(age,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null,survival.wantsUpgrade(this,inventory));
             if(goal==PresencePlayerBrain.Goal.FOOD){foodTarget=crop;resourceProgress=position();resourceProgressAge=age;}
             playerBrain.start(goal,age);cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
             if(goal==PresencePlayerBrain.Goal.COLLECT){resourceTarget=drop;resourceProgress=position();resourceProgressAge=age;}

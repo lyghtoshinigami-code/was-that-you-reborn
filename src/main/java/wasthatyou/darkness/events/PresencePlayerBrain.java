@@ -13,12 +13,12 @@ final class PresencePlayerBrain {
     boolean ready(int tick){return tick>=nextDecision;}
     boolean expired(int tick){return goal!=Goal.NONE&&tick>=deadline;}
     boolean available(Goal g,int tick){return tick>=retry.getOrDefault(g,0);}
-    Goal choose(int tick,int logs,int planks,int sticks,int stone,boolean pick,boolean table,boolean nearbyTable,boolean drop,boolean permitted,boolean food){
+    Goal choose(int tick,int logs,int planks,int sticks,int stone,boolean pick,boolean table,boolean nearbyTable,boolean drop,boolean permitted,boolean food,boolean upgrade){
         if(permitted&&food&&available(Goal.FOOD,tick))return Goal.FOOD;
         if(permitted&&drop&&available(Goal.COLLECT,tick))return Goal.COLLECT;
-        boolean canCraft=logs>0&&planks<12||planks>=2&&sticks<8||planks>=4&&!table&&!nearbyTable||nearbyTable&&sticks>=2&&(stone>=3||planks>=3);
-        if(!pick&&canCraft&&available(Goal.CRAFT,tick))return Goal.CRAFT;
-        if(permitted&&!pick&&table&&!nearbyTable&&available(Goal.STATION,tick))return Goal.STATION;
+        boolean canCraft=logs>0&&planks<12||planks>=2&&sticks<8||planks>=4&&!table&&!nearbyTable||nearbyTable&&(upgrade||sticks>=2&&(stone>=3||planks>=3));
+        if((!pick||upgrade)&&canCraft&&available(Goal.CRAFT,tick))return Goal.CRAFT;
+        if(permitted&&(!pick||upgrade)&&table&&!nearbyTable&&available(Goal.STATION,tick))return Goal.STATION;
         if(permitted&&pick&&stone<12&&available(Goal.MINE,tick))return Goal.MINE;
         if(permitted&&logs<5&&planks<16&&available(Goal.WOOD,tick))return Goal.WOOD;
         if(canCraft&&available(Goal.CRAFT,tick))return Goal.CRAFT;

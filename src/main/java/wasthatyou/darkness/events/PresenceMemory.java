@@ -71,6 +71,14 @@ public final class PresenceMemory extends SavedData {
         while(skills.size()>SKILL_LIMIT)skills.remove(skills.keySet().iterator().next());
         setDirty();
     }
+    int tactic(String name){return skills.getOrDefault("tactic|"+name,0);}
+    void learnTactic(String name){
+        String key="tactic|"+name;int value=skills.getOrDefault(key,0);
+        if(value>=100)return;
+        skills.remove(key);skills.put(key,value+1);
+        while(skills.size()>SKILL_LIMIT)skills.remove(skills.keySet().iterator().next());
+        setDirty();
+    }
     public int skillCount(){return skills.size();}
     public static String miningAction(net.minecraft.world.level.block.state.BlockState state){
         return state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_AXE)?"mine_axe":

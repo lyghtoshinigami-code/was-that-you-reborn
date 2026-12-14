@@ -12,6 +12,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -33,10 +36,13 @@ final class PresenceSurvival {
     private BlockPos furnace;
     private ItemStack expectedSmelt=ItemStack.EMPTY;
     private LivingEntity combatTarget;
+    private int nextThreatScan,nextRetreat,kiteUntil;
+    private Creeper retreatingCreeper;
+    private float retreatHealth;
     private String last="idle";
     void pauseForLesson(OtherPresenceEntity body){
         if(body.isUsingItem())body.stopUsingItem();
-        eating=ItemStack.EMPTY;combatTarget=null;
+        eating=ItemStack.EMPTY;combatTarget=null;retreatingCreeper=null;kiteUntil=0;
     }
     void advanceAge(int tick){age=tick;if(age%400==0)hunger=Math.max(0,hunger-1);}
     int hunger(){return hunger;}
@@ -177,6 +183,35 @@ final class PresenceSurvival {
         }
         return false;
     }
+    private static int swordTier(ItemStack stack){
+        if(stack.isEmpty())return 0;
+        if(stack.is(Items.NETHERITE_SWORD))return 5;
+        if(stack.is(Items.DIAMOND_SWORD))return 4;
+        if(stack.is(Items.IRON_SWORD))return 3;
+        if(stack.is(Items.STONE_SWORD))return 2;
+        if(stack.is(Items.WOODEN_SWORD)||stack.is(Items.GOLDEN_SWORD))return 1;
+        return stack.getItem() instanceof SwordItem?2:0;
+    }
+    private static int pickTier(ItemStack stack){
+        if(stack.isEmpty())return 0;
+        if(stack.is(Items.NETHERITE_PICKAXE))return 5;
+        if(stack.is(Items.DIAMOND_PICKAXE))return 4;
+        if(stack.is(Items.IRON_PICKAXE))return 3;
+        if(stack.is(Items.STONE_PICKAXE))return 2;
+        if(stack.is(Items.WOODEN_PICKAXE)||stack.is(Items.GOLDEN_PICKAXE))return 1;
+        return stack.is(ItemTags.PICKAXES)?2:0;
+    }
+    private static int bestTier(OtherPresenceEntity body,SimpleContainer inventory,java.util.function.ToIntFunction<ItemStack> tier){
+        int best=tier.applyAsInt(body.getMainHandItem());
+        for(int i=0;i<inventory.getContainerSize();i++)best=Math.max(best,tier.applyAsInt(inventory.getItem(i)));
+        return best;
+    }
+    boolean wantsUpgrade(OtherPresenceEntity body,SimpleContainer inventory){
+        int sword=bestTier(body,inventory,PresenceSurvival::swordTier),pick=bestTier(body,inventory,PresenceSurvival::pickTier);
+        int wood=count(inventory,x->x.is(ItemTags.PLANKS)),stone=count(inventory,x->x.is(Items.COBBLESTONE)||x.is(Items.COBBLED_DEEPSLATE));
+        int iron=count(inventory,x->x.is(Items.IRON_INGOT));
+        return sword==0&&wood>=2||pick==0&&wood>=3||sword<2&&stone>=2||pick<2&&stone>=3||sword<3&&iron>=2||pick<3&&iron>=3;
+    }
     boolean craft(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,boolean instructed){
         // Put the held stack back if space exists so recipes can use all carried ingredients.
         if(!body.getMainHandItem().isEmpty()){
@@ -190,8 +225,14 @@ final class PresenceSurvival {
         var table=nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE));
         if(table==null)return false;
         body.lookAtPoint(Vec3.atCenterOf(table));
-        if(count(inventory,s->s.is(Items.STONE_PICKAXE))==0&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,null,stick,null,null,stick,null),s->s.is(Items.STONE_PICKAXE),instructed))return true;
-        if(count(inventory,s->s.is(Items.WOODEN_PICKAXE))==0&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(plank,plank,plank,null,stick,null,null,stick,null),s->s.is(Items.WOODEN_PICKAXE),instructed))return true;
+        int pick=bestTier(body,inventory,PresenceSurvival::pickTier),sword=bestTier(body,inventory,PresenceSurvival::swordTier);
+        Predicate<ItemStack> iron=x->x.is(Items.IRON_INGOT);
+        if(pick<3&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(iron,iron,iron,null,stick,null,null,stick,null),x->x.is(Items.IRON_PICKAXE),instructed))return true;
+        if(pick<2&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,null,stick,null,null,stick,null),x->x.is(Items.STONE_PICKAXE),instructed))return true;
+        if(pick<1&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(plank,plank,plank,null,stick,null,null,stick,null),x->x.is(Items.WOODEN_PICKAXE),instructed))return true;
+        if(sword<3&&recipe(body,level,inventory,1,3,List.of(iron,iron,stick),x->x.is(Items.IRON_SWORD),instructed))return true;
+        if(sword<2&&recipe(body,level,inventory,1,3,List.of(stone,stone,stick),x->x.is(Items.STONE_SWORD),instructed))return true;
+        if(sword<1&&recipe(body,level,inventory,1,3,List.of(plank,plank,stick),x->x.is(Items.WOODEN_SWORD),instructed))return true;
         return count(inventory,s->s.is(Items.FURNACE))==0&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,stone,null,stone,stone,stone,stone),s->s.is(Items.FURNACE),instructed);
     }
     boolean deposit(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
@@ -238,11 +279,71 @@ final class PresenceSurvival {
         }
         return -1;
     }
+    private void equipBestSword(OtherPresenceEntity body,SimpleContainer inventory,PresenceMemory memory,boolean freeUse){
+        int best=swordTier(body.getMainHandItem()),slot=-1;
+        for(int i=0;i<inventory.getContainerSize();i++){
+            var candidate=inventory.getItem(i);
+            int tier=swordTier(candidate);
+            if(tier>best&&(freeUse||memory.skill(candidate,"melee")>0)){best=tier;slot=i;}
+        }
+        if(slot>=0)equip(body,inventory,slot);
+    }
+    private void retreat(OtherPresenceEntity body,LivingEntity danger,double desired){
+        if(age<nextRetreat&&!body.getNavigation().isDone())return;
+        nextRetreat=age+8;
+        Vec3 best=null;double current=body.distanceToSqr(danger),score=current;
+        for(int i=0;i<8;i++){
+            Vec3 pos=net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(body,8,3);
+            if(pos==null)continue;
+            double d=pos.distanceToSqr(danger.position());
+            if(d>score){score=d;best=pos;}
+        }
+        if(best!=null)body.getNavigation().moveTo(best.x,best.y,best.z,1.25);
+    }
+    private int kite(OtherPresenceEntity body,ServerLevel level,Creeper creeper){
+        var memory=PresenceMemory.get(level);
+        double distance=body.distanceToSqr(creeper);
+        double safe=6+Math.min(3,memory.tactic("creeper_failed")*.25)+(creeper.isPowered()?3:0);
+        boolean swelling=creeper.getSwellDir()>0;
+        boolean withdraw=swelling||age<kiteUntil||body.getHealth()<6;
+        if(withdraw&&(distance<safe*safe||age<kiteUntil)){
+            if(retreatingCreeper!=creeper){retreatingCreeper=creeper;retreatHealth=body.getHealth();}
+            retreat(body,creeper,safe);last="creeper_retreat";return 0;
+        }
+        if(retreatingCreeper==creeper&&!swelling&&distance>=safe*safe){
+            memory.learnTactic(body.getHealth()+.01f>=retreatHealth?"creeper_escape":"creeper_failed");
+            retreatingCreeper=null;
+        }
+        if(swelling||body.getHealth()<6){body.getNavigation().stop();last="creeper_keep_distance";return 0;}
+        if(!body.isWithinMeleeAttackRange(creeper)||!body.hasLineOfSight(creeper)){
+            if(age%8==0||body.getNavigation().isDone())body.getNavigation().moveTo(creeper,1.05);
+            last="creeper_approach";return 0;
+        }
+        if(age<nextHit){retreat(body,creeper,safe);return 0;}
+        body.getNavigation().stop();nextHit=age+20;body.swing(InteractionHand.MAIN_HAND);
+        if(body.doHurtTarget(creeper)){
+            memory.learnSkill(body.getMainHandItem(),"melee");
+            if(!creeper.isAlive()){memory.learnTactic("creeper_defeated");retreatingCreeper=null;combatTarget=null;last="creeper_defeated";return 1;}
+        }
+        kiteUntil=age+16;retreatingCreeper=creeper;retreatHealth=body.getHealth();retreat(body,creeper,safe);last="creeper_hit_and_retreat";return 0;
+    }
+    private boolean activeThreat(OtherPresenceEntity body,ServerLevel level){
+        if(combatTarget instanceof Mob mob&&mob instanceof Enemy&&mob.isAlive()&&body.distanceToSqr(mob)<144&&body.hasLineOfSight(mob)&&mob.getTarget()==body)return true;
+        if(age<nextThreatScan)return false;
+        nextThreatScan=age+10;
+        Mob nearest=null;double best=144;
+        for(Mob mob:level.getEntitiesOfClass(Mob.class,body.getBoundingBox().inflate(12))){
+            if(!(mob instanceof Enemy)||!mob.isAlive()||mob.getTarget()!=body||!body.hasLineOfSight(mob))continue;
+            double d=body.distanceToSqr(mob);if(d<best){best=d;nearest=mob;}
+        }
+        if(nearest==null)return false;
+        combatTarget=nearest;return true;
+    }
     int fight(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,ServerPlayer player,boolean spar,boolean instructed){
         if(spar){if(player==null)return -1;combatTarget=player;}
-        else if(combatTarget==null||!combatTarget.isAlive()||body.distanceToSqr(combatTarget)>144||!(combatTarget instanceof Monster)){
+        else if(combatTarget==null||!combatTarget.isAlive()||body.distanceToSqr(combatTarget)>144||!(combatTarget instanceof Enemy)){
             combatTarget=null;
-            if(body.getLastHurtByMob() instanceof Monster m&&m.isAlive()&&body.distanceToSqr(m)<144&&body.hasLineOfSight(m))combatTarget=m;
+            if(body.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()&&body.distanceToSqr(m)<144&&body.hasLineOfSight(m))combatTarget=m;
             if(combatTarget==null&&instructed){
                 double best=144;
                 for(Monster m:level.getEntitiesOfClass(Monster.class,body.getBoundingBox().inflate(12))){
@@ -255,11 +356,12 @@ final class PresenceSurvival {
         if(target==null||!target.isAlive()||target.level()!=level||body.distanceToSqr(target)>144)return -1;
         if(spar&&(player.isCreative()||player.isSpectator()||player.getHealth()<=6))return -1;
         var memory=PresenceMemory.get(level);
-        if(!spar&&!(body.getMainHandItem().getItem() instanceof SwordItem)){
-            int slot=find(inventory,s->s.getItem() instanceof SwordItem&&(instructed||memory.skill(s,"melee")>0));
-            if(slot>=0)equip(body,inventory,slot);
-        }
+        if(!spar)equipBestSword(body,inventory,memory,instructed||body.soloActive());
         body.lookAtPoint(target.getEyePosition());
+        if(!spar&&body.soloActive()&&target instanceof Creeper creeper)return kite(body,level,creeper);
+        if(!spar&&body.soloActive()&&body.getHealth()<6){
+            retreat(body,target,8);last="combat_retreat";return 0;
+        }
         if(!body.isWithinMeleeAttackRange(target)||!body.hasLineOfSight(target)){
             if(age%10==0)body.getNavigation().moveTo(target,1.1);return 0;
         }
@@ -278,8 +380,12 @@ final class PresenceSurvival {
                 if(away!=null)body.getNavigation().moveTo(away.x,away.y,away.z,1.2);}
             last="escape_hazard";return true;
         }
-        if(body.getLastHurtByMob() instanceof Monster m&&m.isAlive()&&body.distanceToSqr(m)<100&&body.hasLineOfSight(m)&&body.tickCount-body.getLastHurtByMobTimestamp()<100)
-            return fight(body,level,inventory,player,false,false)==0;
+        if(body.soloActive()&&activeThreat(body,level)){
+            fight(body,level,inventory,player,false,false);return true;
+        }
+        if(body.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()&&body.distanceToSqr(m)<100&&body.hasLineOfSight(m)&&body.tickCount-body.getLastHurtByMobTimestamp()<100){
+            combatTarget=m;return fight(body,level,inventory,player,false,false)==0;
+        }
         if(tick<nextAction)return false;
         if(hunger<14||body.getHealth()<body.getMaxHealth()-4){
             int result=eat(body,level,inventory,training);if(result==0)return true;
