@@ -45,6 +45,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private int lessonFocusUntil;
     private final PresenceSurvival survival=new PresenceSurvival();
     private final PresencePlayerBrain playerBrain=new PresencePlayerBrain();
+    private final PresenceHouseProject houseProject=new PresenceHouseProject();
+    private BlockPos dropOrigin;
+    private int dropUntil,dropEarliest,nextDropRoute;
     private final PresenceTemperament temperament=new PresenceTemperament();
     private BlockPos lastLitPosition;
     private int nextLightAction;
@@ -106,7 +109,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     public boolean playerLikeTarget(){return soloActive()&&ManifestationController.owns(this);}
     String diagnostics(){
         return String.format(java.util.Locale.ROOT,"training=%s action=%s instruction=%s curiosity=%.2f caution=%.2f confidence=%.2f boredom=%.2f persistence=%.2f wood=%s route=%s head=%s inventory=%s phase=%s result=%s failedTargets=%d gait=%s context=%s habits=%d/%d/%d/%d",
-            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" survival="+survival.status()+" brain="+playerBrain.status(age)+" solo="+solo+" home="+(level() instanceof ServerLevel l?PresenceMemory.get(l).home(l):null)+" affect="+temperament.status()+" dark="+visionDark+" recovery="+recovery.status()+" returning="+returningHome+" lastHomeNight="+(level() instanceof ServerLevel sl?PresenceMemory.get(sl).lastHomeNight():-1);
+            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" survival="+survival.status()+" brain="+playerBrain.status(age)+" solo="+solo+" home="+(level() instanceof ServerLevel l?PresenceMemory.get(l).home(l):null)+" affect="+temperament.status()+" dark="+visionDark+" house="+houseProject.status()+" recovery="+recovery.status()+" returning="+returningHome+" lastHomeNight="+(level() instanceof ServerLevel sl?PresenceMemory.get(sl).lastHomeNight():-1);
     }
     boolean startLesson(ServerPlayer p){
         if(!trainingFor(p)||!ManifestationController.owns(this))return false;
@@ -332,12 +335,13 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
     private void equipWoodTool(ServerLevel level,net.minecraft.world.level.block.state.BlockState state){
         var memory=PresenceMemory.get(level);String action=PresenceMemory.miningAction(state);
-        boolean mining=brainMining();
-        float best=mining&&!knownHarvestTool(level,state,getMainHandItem())?0:getMainHandItem().getDestroySpeed(state);
+        boolean mining=brainMining()&&!training;
+        boolean needsCorrect=state.requiresCorrectToolForDrops();
+        float best=(mining&&!knownHarvestTool(level,state,getMainHandItem())||training&&needsCorrect&&!getMainHandItem().isCorrectToolForDrops(state))?0:getMainHandItem().getDestroySpeed(state);
         int slot=-1;
         for(int i=0;i<inventory.getContainerSize();i++){
             var stack=inventory.getItem(i);
-            if(stack.isEmpty()||(!training&&memory.skill(stack,action)==0)||(mining&&!knownHarvestTool(level,state,stack)))continue;
+            if(stack.isEmpty()||(!training&&memory.skill(stack,action)==0)||(mining&&!knownHarvestTool(level,state,stack))||(training&&needsCorrect&&!stack.isCorrectToolForDrops(state)))continue;
             float speed=stack.getDestroySpeed(state);
             if(speed>best){best=speed;slot=i;}
         }
@@ -350,8 +354,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private int pickupNearby(ServerLevel level){
         if(!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING))return 0;
         int total=0;
-        for(var item:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,getBoundingBox().inflate(1.2))){
-            if(!item.isAlive()||item.hasPickUpDelay())continue;
+        for(var item:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,getBoundingBox().inflate(.5))){
+            if(!item.isAlive()||item.hasPickUpDelay()||!hasLineOfSight(item))continue;
             var before=item.getItem();int count=before.getCount();
             var remainder=inventory.addItem(before.copy());int taken=count-remainder.getCount();
             if(taken<=0)continue;
@@ -485,7 +489,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
         var box=getBoundingBox();
         if(pos.getY()<blockPosition().getY()&&pos.getX()+1>box.minX&&pos.getX()<box.maxX&&pos.getZ()+1>box.minZ&&pos.getZ()<box.maxZ)return false;
         var home=solo?PresenceMemory.get(level).home(level):null;
-        if(home!=null&&Math.abs(pos.getY()-home.getY())<=3&&Math.abs(pos.getX()-home.getX())<=5&&Math.abs(pos.getZ()-home.getZ())<=5)return false;
+        if(!training&&home!=null&&Math.abs(pos.getY()-home.getY())<=3&&Math.abs(pos.getX()-home.getX())<=5&&Math.abs(pos.getZ()-home.getZ())<=5)return false;
+        if(training){
+            if(!canBreakResource(level,pos))return false;
+            if(!brainMining())return naturalWood(level,pos);
+            return true;
+        }
         if(!brainMining())return naturalWood(level,pos);
         if(!level.hasChunkAt(pos))return false;
         var state=level.getBlockState(pos);
@@ -496,6 +505,30 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(knownHarvestTool(level,state,getMainHandItem()))return true;
         for(int i=0;i<inventory.getContainerSize();i++)if(knownHarvestTool(level,state,inventory.getItem(i)))return true;
         return false;
+    }
+    private boolean canBreakResource(ServerLevel level,BlockPos pos){
+        if(!level.hasChunkAt(pos)||!level.getWorldBorder().isWithinBounds(pos))return false;
+        var state=level.getBlockState(pos);
+        if(state.isAir()||state.getDestroySpeed(level,pos)<0||!state.getFluidState().isEmpty()&&state.getCollisionShape(level,pos).isEmpty())return false;
+        var box=getBoundingBox();
+        if(pos.getY()<blockPosition().getY()&&pos.getX()+1>box.minX&&pos.getX()<box.maxX&&pos.getZ()+1>box.minZ&&pos.getZ()<box.maxZ)return false;
+        var memory=PresenceMemory.get(level);
+        var home=solo?memory.home(level):null;
+        if(home!=null&&Math.abs(pos.getY()-home.getY())<=3&&Math.abs(pos.getX()-home.getX())<=2&&Math.abs(pos.getZ()-home.getZ())<=2)return false;
+        if(houseProject.protects(level,pos))return false;
+        if(!state.requiresCorrectToolForDrops())return true;
+        if(getMainHandItem().isCorrectToolForDrops(state))return true;
+        for(int i=0;i<inventory.getContainerSize();i++)if(inventory.getItem(i).isCorrectToolForDrops(state))return true;
+        return false;
+    }
+    private int resourcePriority(net.minecraft.world.level.block.state.BlockState state){
+        int ore=orePriority(state);
+        if(ore>0)return ore;
+        var blocks=net.minecraft.world.level.block.Blocks.STONE;
+        if(state.is(blocks)||state.is(net.minecraft.world.level.block.Blocks.DEEPSLATE)||state.is(net.minecraft.world.level.block.Blocks.COBBLESTONE))return 35;
+        if(state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_SHOVEL))return 8;
+        if(state.is(net.minecraft.tags.BlockTags.LOGS))return 6;
+        return 1;
     }
     private int orePriority(net.minecraft.world.level.block.state.BlockState state){
         var id=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
@@ -518,10 +551,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
         woodTarget=null;breakTicks=0;
     }
     private boolean removableBrush(ServerLevel level,BlockPos pos,BlockPos target){
-        if(!training||!level.hasChunkAt(pos)||pos.distSqr(target)>6)return false;
-        var state=level.getBlockState(pos);
-        if(state.hasBlockEntity()||state.getDestroySpeed(level,pos)<0)return false;
-        return state.is(net.minecraft.world.level.block.Blocks.VINE)||state.is(net.minecraft.world.level.block.Blocks.GLOW_LICHEN)||state.is(net.minecraft.tags.BlockTags.LEAVES);
+        if(!training||!level.hasChunkAt(pos)||pos.distSqr(target)>9)return false;
+        return canBreakResource(level,pos);
     }
     private net.minecraft.world.phys.BlockHitResult resourceRay(ServerLevel level,Vec3 eye,BlockPos target){
         return level.clip(new net.minecraft.world.level.ClipContext(eye,Vec3.atCenterOf(target),net.minecraft.world.level.ClipContext.Block.OUTLINE,net.minecraft.world.level.ClipContext.Fluid.NONE,this));
@@ -538,13 +569,15 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(!lit(level,pos)||!removableBrush(level,pos,target)||brushCleared>=5||getEyePosition().distanceToSqr(Vec3.atCenterOf(pos))>16)return false;
         if(!pos.equals(brushTarget)){if(brushTarget!=null)level.destroyBlockProgress(getId(),brushTarget,-1);brushTarget=pos.immutable();brushTicks=0;}
         getNavigation().stop();lookAtPoint(Vec3.atCenterOf(pos));planPhase="clear_vegetation";
-        if(brushTicks%6==0)swingBlock();
         var state=level.getBlockState(pos);
+        if(brushTicks==0)equipWoodTool(level,state);
+        if(brushTicks%6==0)swingBlock();
         int needed=Math.max(3,(int)Math.ceil(state.getDestroySpeed(level,pos)*30/Math.max(1f,getMainHandItem().getDestroySpeed(state))));
         level.destroyBlockProgress(getId(),pos,Math.min(9,brushTicks*10/needed));
         if(++brushTicks>=needed){
             level.destroyBlockProgress(getId(),pos,-1);
-            if(level.destroyBlock(pos,true,this)){brushCleared++;PresenceMemory.get(level).learnActivity(level,subject,pos,"cleared_vegetation");}
+            var tool=getMainHandItem();var be=level.getBlockEntity(pos);
+            if(level.destroyBlock(pos,false,this)){net.minecraft.world.level.block.Block.dropResources(state,level,pos,be,this,tool);if(tool.getDestroySpeed(state)>1)tool.hurtAndBreak(1,this,net.minecraft.world.entity.EquipmentSlot.MAINHAND);brushCleared++;PresenceMemory.get(level).learnActivity(level,subject,pos,"cleared_obstruction");}
             brushTarget=null;brushTicks=0;
         }
         return true;
@@ -561,7 +594,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(!level.hasChunkAt(q)||!lit(level,q)||failedWood.containsKey(q)||!practiceTarget(level,q)||(!visibleBlock(level,q)&&(!training||brainMining())))continue;
             candidates.add(q.immutable());
         }
-        candidates.sort(java.util.Comparator.comparingDouble(q->distanceToSqr(Vec3.atCenterOf(q))-(brainMining()?orePriority(level.getBlockState(q))*2.0:0)+(observedWood!=null&&age-observedWoodAge<1200?Vec3.atCenterOf(q).distanceToSqr(Vec3.atCenterOf(observedWood))*.08:0)));
+        candidates.sort(java.util.Comparator.comparingDouble(q->distanceToSqr(Vec3.atCenterOf(q))-(brainMining()?(training?resourcePriority(level.getBlockState(q)):orePriority(level.getBlockState(q)))*2.0:0)+(observedWood!=null&&age-observedWoodAge<1200?Vec3.atCenterOf(q).distanceToSqr(Vec3.atCenterOf(observedWood))*.08:0)));
         int checked=0;
         for(BlockPos q:candidates){
             if(++checked>(training?16:6))break;
@@ -583,7 +616,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 }
                 if(path==null){failedWood.put(q,age+600);continue;}
             }
-            woodTarget=q;woodPath=path;breakTicks=0;planDeadline=age+400;
+            woodTarget=q;woodPath=path;breakTicks=0;planDeadline=age+(training?1400:400);
             progressOrigin=position();progressAge=age;nextRoute=age;planPhase="approach";
             OtherPresenceConfig.log("PLAN wood selected="+q+" candidates="+candidates.size());
             return true;
@@ -624,7 +657,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         var currentState=level.getBlockState(woodTarget);
         float hardness=currentState.getDestroySpeed(level,woodTarget);
         int requiredTicks=Math.max(5,(int)Math.ceil(Math.max(.1f,hardness)*30.0/Math.max(1f,getMainHandItem().getDestroySpeed(currentState))));
-        if(requiredTicks>300)return failWood(level,"too_hard");
+        if(requiredTicks>Math.max(300,training?1200:300))return failWood(level,"too_hard");
         level.destroyBlockProgress(getId(),woodTarget,Math.min(9,breakTicks*10/requiredTicks));
         if(++breakTicks>=requiredTicks){
             boolean mining=brainMining();
@@ -633,11 +666,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
             var tool=getMainHandItem();
             var blockEntity=level.getBlockEntity(broken);
             boolean harvest=!state.requiresCorrectToolForDrops()||tool.isCorrectToolForDrops(state);
-            var drops=harvest?net.minecraft.world.level.block.Block.getDrops(state,level,broken,blockEntity,this,tool):java.util.List.<net.minecraft.world.item.ItemStack>of();
             boolean success=level.destroyBlock(broken,false,this);
             if(success){
-                if(training){for(var drop:drops){var remainder=inventory.addItem(drop.copy());if(!remainder.isEmpty())net.minecraft.world.level.block.Block.popResource(level,broken,remainder);}inventory.setChanged();}
-                else if(harvest)net.minecraft.world.level.block.Block.dropResources(state,level,broken,blockEntity,this,tool);
+                if(harvest)net.minecraft.world.level.block.Block.dropResources(state,level,broken,blockEntity,this,tool);
+                if(training&&harvest)rememberDrop(broken);
                 PresenceMemory.get(level).learnSkill(tool,PresenceMemory.miningAction(state));
                 PresenceMemory.get(level).learnSkill(tool,blockSkill(state));
                 if(mining&&orePriority(state)>0)PresenceMemory.get(level).learnActivity(level,subject,broken,"ore_mined_"+net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath());
@@ -708,6 +740,26 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(s.isEmpty()||net.minecraft.world.item.ItemStack.isSameItemSameComponents(s,stack)&&s.getCount()<s.getMaxStackSize())return true;
         }
         return false;
+    }
+    void rememberDrop(BlockPos pos){dropOrigin=pos.immutable();dropEarliest=age+10;dropUntil=age+180;nextDropRoute=age;}
+    private boolean collectBrokenDrops(ServerLevel level){
+        if(dropOrigin==null)return false;
+        if(age>=dropUntil){dropOrigin=null;getNavigation().stop();return false;}
+        if(age<dropEarliest){getNavigation().stop();return true;}
+        net.minecraft.world.entity.item.ItemEntity target=null;double best=100;
+        boolean waiting=false;
+        for(var item:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(dropOrigin).inflate(4))){
+            if(!item.isAlive()||!hasSpaceFor(item.getItem())||!perceives(item))continue;
+            if(item.hasPickUpDelay()){waiting=true;continue;}
+            double d=distanceToSqr(item);if(d<best){best=d;target=item;}
+        }
+        if(target==null){if(waiting)return true;dropOrigin=null;getNavigation().stop();return false;}
+        planPhase="collect_mined_drop";lookAtPoint(target.position());
+        if(getBoundingBox().inflate(.5).intersects(target.getBoundingBox())){pickupNearby(level);return true;}
+        if(age>=nextDropRoute||getNavigation().isDone()){
+            nextDropRoute=age+12;getNavigation().moveTo(target,.9);
+        }
+        return true;
     }
     private net.minecraft.world.entity.item.ItemEntity visibleResource(ServerLevel level){
         net.minecraft.world.entity.item.ItemEntity best=null;double bestDistance=100;
@@ -844,6 +896,11 @@ public final class OtherPresenceEntity extends PathfinderMob {
             boolean build=logs+planks+stone>=5,store=survival.canStore(this,level,inventory);
             var goal=solo?playerBrain.chooseFree(age,freeChoiceRandom,PresenceMemory.get(level),subject,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null,upgrade,smelt,furnace,build,store,nearbyMob!=null,huntMob!=null,survival.hunger()<14,temperament):
                 playerBrain.choose(age,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null,upgrade,smelt,furnace);
+            if(solo&&pick&&permitted&&!hungry&&drop==null&&houseProject.wantsWork(this,level,age)){
+                if(houseProject.materialCount(this)>=4&&playerBrain.available(PresencePlayerBrain.Goal.BUILD,age))goal=PresencePlayerBrain.Goal.BUILD;
+                else if(logs>0&&planks<12&&playerBrain.available(PresencePlayerBrain.Goal.CRAFT,age))goal=PresencePlayerBrain.Goal.CRAFT;
+                else if(playerBrain.available(PresencePlayerBrain.Goal.WOOD,age))goal=PresencePlayerBrain.Goal.WOOD;
+            }
             leisureTarget=goal==PresencePlayerBrain.Goal.HUNT?huntMob:goal==PresencePlayerBrain.Goal.OBSERVE_MOB?nearbyMob:null;
             leisureUntil=age+60+freeChoiceRandom.nextInt(100);
             if(goal==PresencePlayerBrain.Goal.FOOD){foodTarget=crop;resourceProgress=position();resourceProgressAge=age;}
@@ -889,7 +946,6 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(woodTarget==null&&age<woodProbeAt)return;
                 if(!workWood(level)){endPlayerGoal(level,workDone>0);return;}
                 if(woodTarget==null){
-                    pickupNearby(level);
                     boolean ok=lastResult.equals("wood_completed")||lastResult.equals("mining_completed");
                     if(ok)workDone++;
                     if(!ok||workDone>=workBatch||workOrigin==null||workOrigin.distSqr(blockPosition())>256){endPlayerGoal(level,workDone>0);return;}
@@ -917,7 +973,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 lastResult=ok?"station_placed":"station_unavailable";endPlayerGoal(level,ok);
             }
             case BUILD -> {
-                planPhase="free_build";boolean ok=placePracticeBlock(level);lastResult=ok?"built":"build_unavailable";endPlayerGoal(level,ok);
+                if(solo&&houseProject.wantsWork(this,level,age)){
+                    planPhase="build_home";int result=houseProject.tick(this,level,age);
+                    if(result!=0){lastResult=result>0?"house_progress":"house_waiting";endPlayerGoal(level,result>0);}
+                }else{planPhase="free_build";boolean ok=placePracticeBlock(level);lastResult=ok?"built":"build_unavailable";endPlayerGoal(level,ok);}
             }
             case STORE -> {
                 planPhase="free_store";boolean ok=survival.deposit(this,level,inventory);lastResult=ok?"stored":"storage_unavailable";endPlayerGoal(level,ok);
@@ -1030,7 +1089,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(mode==PresenceRules.Mode.CURIOSITY&&!exiting){
             if(!inventoryRestored){PresenceMemory.get(level).restoreInventory(inventory,this);inventoryRestored=true;}
             if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);
-            if(age%10==0&&instruction!=PresenceTraining.Intent.OBSERVE)pickupNearby(level);
+            if(age%10==0&&instruction!=PresenceTraining.Intent.OBSERVE&&dropOrigin==null)pickupNearby(level);
             if(p!=null)survival.observe(this,level,p);
             survival.advanceAge(age);
             if(training){visionDark=!lit(level,BlockPos.containing(getEyePosition()));temperament.tick(this,level,p,age,visionDark);}
@@ -1039,6 +1098,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(recovering){planPhase="escape_terrain";}
             else if(automatic){playerBrain.interrupt();autonomousMining=false;resourceTarget=null;foodTarget=null;leisureTarget=null;returningHome=false;cancelWood(level);exploreTarget=null;planPhase="survival";}
             else if(training&&instruction==PresenceTraining.Intent.FREE&&manageDarkness(level)){}
+            else if(training&&instruction==PresenceTraining.Intent.FREE&&!visionDark&&collectBrokenDrops(level)){}
             else if(training&&temperament.gesture(this,age,instruction==PresenceTraining.Intent.FREE&&!visionDark&&(playerBrain.goal()==PresencePlayerBrain.Goal.NONE||playerBrain.goal()==PresencePlayerBrain.Goal.EXPLORE||playerBrain.goal()==PresencePlayerBrain.Goal.REST||playerBrain.goal()==PresencePlayerBrain.Goal.OBSERVE_MOB))){
                 playerBrain.interrupt();exploreTarget=null;leisureTarget=null;planPhase="gesture";
             }

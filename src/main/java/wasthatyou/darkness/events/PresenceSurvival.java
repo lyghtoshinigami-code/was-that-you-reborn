@@ -157,19 +157,15 @@ final class PresenceSurvival {
         var seed=state.is(Blocks.CARROTS)?Items.CARROT:Items.POTATO;
         var drops=net.minecraft.world.level.block.Block.getDrops(state,level,pos,null,body,ItemStack.EMPTY);
         boolean replanted=false;
-        var trial=new SimpleContainer(inventory.getContainerSize());
-        for(int i=0;i<inventory.getContainerSize();i++)trial.setItem(i,inventory.getItem(i).copy());
-        int harvested=0;
+        var harvested=new ArrayList<ItemStack>();
         for(var raw:drops){
             var stack=raw.copy();
             if(!replanted&&stack.is(seed)){stack.shrink(1);replanted=true;}
-            if(stack.isEmpty())continue;
-            if(!trial.addItem(stack.copy()).isEmpty())return false;
-            harvested+=stack.getCount();
+            if(!stack.isEmpty())harvested.add(stack);
         }
-        if(!replanted||harvested==0||!level.setBlockAndUpdate(pos,crop.getStateForAge(0)))return false;
-        for(int i=0;i<inventory.getContainerSize();i++)inventory.setItem(i,trial.getItem(i));
-        inventory.setChanged();animate(body,pos);last="harvested_and_replanted";return true;
+        if(!replanted||harvested.isEmpty()||!level.setBlockAndUpdate(pos,crop.getStateForAge(0)))return false;
+        for(var stack:harvested)net.minecraft.world.level.block.Block.popResource(level,pos,stack);
+        body.rememberDrop(pos);animate(body,pos);last="harvested_and_replanted";return true;
     }
     private static int armorScore(ItemStack stack){
         if(!(stack.getItem() instanceof net.minecraft.world.item.ArmorItem armor))return -1;

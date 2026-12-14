@@ -1,0 +1,127 @@
+package wasthatyou.darkness.events;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/** Persistent starter shelter project. Each placement consumes one actual carried block. */
+final class PresenceHouseProject {
+    private int nextSiteSearch,nextPlace,nextRoute,stalled,placed;
+    private String phase="planning";
+    private BlockPos target;
+    String status(){return phase+":"+placed;}
+    private static boolean material(ItemStack stack){
+        if(!(stack.getItem() instanceof BlockItem item)||stack.isEmpty())return false;
+        var s=item.getBlock().defaultBlockState();
+        return s.is(BlockTags.PLANKS)||s.is(BlockTags.LOGS)||s.is(Blocks.COBBLESTONE)||s.is(Blocks.COBBLED_DEEPSLATE)||s.is(Blocks.STONE)||s.is(Blocks.DIRT);
+    }
+    int materialCount(OtherPresenceEntity b){
+        int count=material(b.getMainHandItem())?b.getMainHandItem().getCount():0;
+        var inv=b.recoveryInventory();
+        for(int i=0;i<inv.getContainerSize();i++)if(material(inv.getItem(i)))count+=inv.getItem(i).getCount();
+        return count;
+    }
+    boolean protects(ServerLevel l,BlockPos p){
+        var site=PresenceMemory.get(l).houseSite(l);
+        return site!=null&&Math.abs(p.getX()-site.getX())<=2&&Math.abs(p.getZ()-site.getZ())<=2&&p.getY()>=site.getY()-1&&p.getY()<=site.getY()+2;
+    }
+    boolean wantsWork(OtherPresenceEntity b,ServerLevel l,int age){
+        var memory=PresenceMemory.get(l);
+        if(memory.houseComplete(l)){phase="complete";return false;}
+        if(memory.houseSite(l)!=null)return true;
+        if(age<nextSiteSearch||materialCount(b)<4)return false;
+        nextSiteSearch=age+200;
+        var origin=b.blockPosition();
+        for(int r=4;r<=12;r+=2)for(var d:Direction.Plane.HORIZONTAL)for(int y:new int[]{0,1,-1}){
+            var p=origin.relative(d,r).above(y);
+            if(!siteClear(l,p))continue;
+            var path=b.getNavigation().createPath(p,0);
+            if(path==null||!path.canReach())continue;
+            memory.planHouse(l,p);phase="site_selected";return true;
+        }
+        return false;
+    }
+    private boolean siteClear(ServerLevel l,BlockPos p){
+        for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
+            var floor=p.offset(x,-1,z);
+            if(!l.hasChunkAt(floor)||!l.getBlockState(floor).isSolidRender(l,floor))return false;
+            for(int y=0;y<=2;y++){
+                var q=p.offset(x,y,z);
+                if(!l.hasChunkAt(q)||!l.getBlockState(q).isAir())return false;
+            }
+        }
+        return true;
+    }
+    private static java.util.List<BlockPos> design(BlockPos site){
+        var blocks=new java.util.ArrayList<BlockPos>();
+        for(int y=0;y<2;y++)for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
+            if(Math.abs(x)!=2&&Math.abs(z)!=2)continue;
+            if(x==0&&z==2)continue; // two-block entrance
+            blocks.add(site.offset(x,y,z));
+        }
+        // Roof from perimeter inward, with a real neighboring support.
+        for(int ring=2;ring>=0;ring--)for(int x=-ring;x<=ring;x++)for(int z=-ring;z<=ring;z++)
+            if(Math.max(Math.abs(x),Math.abs(z))==ring)blocks.add(site.offset(x,2,z));
+        return blocks;
+    }
+    private boolean supported(ServerLevel l,BlockPos p){
+        for(var d:Direction.values()){var q=p.relative(d);if(l.hasChunkAt(q)&&l.getBlockState(q).isSolidRender(l,q))return true;}
+        return false;
+    }
+    private boolean chooseMaterial(OtherPresenceEntity b){
+        if(material(b.getMainHandItem()))return true;
+        var inv=b.recoveryInventory();
+        for(int i=0;i<inv.getContainerSize();i++)if(material(inv.getItem(i))){
+            var stack=inv.getItem(i);inv.setItem(i,b.getMainHandItem());b.setItemSlot(EquipmentSlot.MAINHAND,stack);return true;
+        }
+        return false;
+    }
+    int tick(OtherPresenceEntity b,ServerLevel l,int age){
+        var memory=PresenceMemory.get(l);var site=memory.houseSite(l);
+        if(site==null||memory.houseComplete(l))return -1;
+        var design=design(site);
+        placed=0;
+        for(var q:design){if(!l.hasChunkAt(q)){phase="return_to_site";break;}if(l.getBlockState(q).isSolidRender(l,q))placed++;}
+        if(placed==design.size()){memory.finishHouse(l,site);phase="complete";target=null;return 1;}
+        if(!chooseMaterial(b)){phase="needs_material";return -1;}
+        if(target==null||!l.hasChunkAt(target)||!l.getBlockState(target).isAir()){
+            target=null;
+            for(var q:design){if(!l.hasChunkAt(q)||!l.getBlockState(q).isAir()||!supported(l,q))continue;
+                if(target==null||b.getEyePosition().distanceToSqr(Vec3.atCenterOf(q))<b.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)))target=q;
+            }
+        }
+        if(target==null){phase="site_unavailable";return -1;}
+        var q=target;
+        if(b.getEyePosition().distanceToSqr(Vec3.atCenterOf(q))<=16&&b.visibleBlock(l,q)&&!b.getBoundingBox().intersects(new AABB(q))&&l.getEntities(b,new AABB(q)).isEmpty()){
+            if(age<nextPlace)return 0;
+            nextPlace=age+10;b.getNavigation().stop();b.lookAtPoint(Vec3.atCenterOf(q));
+            var stack=b.getMainHandItem();BlockState state=((BlockItem)stack.getItem()).getBlock().defaultBlockState();
+            if(!state.canSurvive(l,q)||!l.setBlockAndUpdate(q,state)){target=null;return -1;}
+            b.swing(InteractionHand.MAIN_HAND);stack.shrink(1);b.recoveryInventory().setChanged();target=null;stalled=0;phase="building";return 1;
+        }
+        if(age>=nextRoute||b.getNavigation().isDone()){
+            nextRoute=age+20;boolean routed=false;
+            for(int radius=1;radius<=3&&!routed;radius++)for(var d:Direction.Plane.HORIZONTAL){
+                var stand=new BlockPos(q.getX(),site.getY(),q.getZ()).relative(d,radius);
+                if(!OtherPresenceEvents.validGround(l,stand)||stand.equals(q))continue;
+                var eye=Vec3.atBottomCenterOf(stand).add(0,b.getEyeHeight(),0);
+                if(eye.distanceToSqr(Vec3.atCenterOf(q))>16)continue;
+                var hit=l.clip(new net.minecraft.world.level.ClipContext(eye,Vec3.atCenterOf(q),net.minecraft.world.level.ClipContext.Block.OUTLINE,net.minecraft.world.level.ClipContext.Fluid.NONE,b));
+                if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.MISS&&!hit.getBlockPos().equals(q))continue;
+                var path=b.getNavigation().createPath(stand,0);
+                if(path!=null&&path.canReach()&&b.getNavigation().moveTo(path,.9)){routed=true;stalled=0;break;}
+            }
+            if(!routed&&++stalled>=4){stalled=0;target=null;phase="replan";return -1;}
+        }
+        phase="approach";return 0;
+    }
+}

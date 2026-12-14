@@ -28,7 +28,13 @@ public final class PresenceMemory extends SavedData {
     private static final int SKILL_LIMIT=1024;
     private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(42,net.minecraft.world.item.ItemStack.EMPTY);
     private static final net.minecraft.world.entity.EquipmentSlot[] ARMOR={net.minecraft.world.entity.EquipmentSlot.FEET,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.HEAD};
-    private BlockPos home;
+    private BlockPos home,houseSite;
+    private String houseDimension="";
+    private boolean houseComplete;
+    BlockPos houseSite(ServerLevel level){return houseDimension.equals(level.dimension().location().toString())?houseSite:null;}
+    boolean houseComplete(ServerLevel level){return houseSite(level)!=null&&houseComplete;}
+    void planHouse(ServerLevel level,BlockPos site){houseSite=site.immutable();houseDimension=level.dimension().location().toString();houseComplete=false;setDirty();}
+    void finishHouse(ServerLevel level,BlockPos site){planHouse(level,site);houseComplete=true;rememberHome(level,site);setDirty();}
     private String homeDimension="";
     private long lastHomeNight=Long.MIN_VALUE;
     long lastHomeNight(){return lastHomeNight;}
@@ -105,6 +111,7 @@ public final class PresenceMemory extends SavedData {
         }
         net.minecraft.world.ContainerHelper.loadAllItems(n.getCompound("carried"),m.carried,provider);
         if(n.contains("home",Tag.TAG_LONG)&&n.contains("home_dimension",Tag.TAG_STRING)){m.home=BlockPos.of(n.getLong("home"));m.homeDimension=n.getString("home_dimension");}
+        if(n.contains("house_site",Tag.TAG_LONG)){m.houseSite=BlockPos.of(n.getLong("house_site"));m.houseDimension=n.getString("house_dimension");m.houseComplete=n.getBoolean("house_complete");}
         if(n.contains("last_home_night",Tag.TAG_LONG))m.lastHomeNight=n.getLong("last_home_night");
         return m;
     }
@@ -119,6 +126,7 @@ public final class PresenceMemory extends SavedData {
         }
         n.put("skills",learned);
         var items=new CompoundTag();net.minecraft.world.ContainerHelper.saveAllItems(items,carried,provider);n.put("carried",items);
+        if(houseSite!=null){n.putLong("house_site",houseSite.asLong());n.putString("house_dimension",houseDimension);n.putBoolean("house_complete",houseComplete);}
         if(home!=null){n.putLong("home",home.asLong());n.putString("home_dimension",homeDimension);n.putLong("last_home_night",lastHomeNight);}
         return n;
     }
