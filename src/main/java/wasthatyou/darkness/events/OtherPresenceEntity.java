@@ -203,7 +203,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     public boolean playerLikeTarget(){return soloActive()&&ManifestationController.owns(this);}
     String diagnostics(){
         return String.format(java.util.Locale.ROOT,"training=%s action=%s instruction=%s curiosity=%.2f caution=%.2f confidence=%.2f boredom=%.2f persistence=%.2f wood=%s route=%s head=%s inventory=%s phase=%s result=%s failedTargets=%d gait=%s context=%s habits=%d/%d/%d/%d",
-            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" survival="+survival.status()+" brain="+playerBrain.status(age)+" solo="+solo+" home="+(level() instanceof ServerLevel l?PresenceMemory.get(l).home(l):null)+" affect="+temperament.status()+String.format(java.util.Locale.ROOT," anger=%.2f angerTarget=%s",temperament.anger().level(age),temperament.anger().target(age))+" dark="+visionDark+" house="+houseProject.status()+" mine="+(autonomousMining?(seekingStone?"stone":"ore")+":"+mineStock()+"/"+mineTargetStock+" stairs="+stairDepth+" next="+stairFoot:"none")+" strategy="+(level() instanceof ServerLevel ml?PresenceMemory.get(ml).spatial().status():"none")+" advisor="+expedition.status()+" step="+cognition.step()+" engineering="+engineering.status()+" dps="+priorities.status()+" ironTask="+ironTask+" torches="+torchSupply()+" cave="+caveTarget+" discoveredCave="+noticedCave+" caveLegs="+caveLegs+" traversal="+traversal.status()+" recovery="+recovery.status()+" replans="+progressWatch.repairs()+" mineReturn="+mineReturning+" returning="+returningHome+" lastHomeNight="+(level() instanceof ServerLevel sl?PresenceMemory.get(sl).lastHomeNight():-1);
+            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" survival="+survival.status()+" brain="+playerBrain.status(age)+" solo="+solo+" home="+(level() instanceof ServerLevel l?PresenceMemory.get(l).home(l):null)+" affect="+temperament.status()+String.format(java.util.Locale.ROOT," anger=%.2f angerTarget=%s",temperament.anger().level(age),temperament.anger().target(age))+" dark="+visionDark+" house="+houseProject.status()+" mine="+(autonomousMining?(seekingStone?"stone":"ore")+":"+mineStock()+"/"+mineTargetStock+" stairs="+stairDepth+" next="+stairFoot:"none")+" strategy="+(level() instanceof ServerLevel ml?PresenceMemory.get(ml).spatial().status():"none")+" advisor="+expedition.status()+" step="+cognition.step()+" swimming="+waterTravel.status()+" engineering="+engineering.status()+" dps="+priorities.status()+" ironTask="+ironTask+" torches="+torchSupply()+" cave="+caveTarget+" discoveredCave="+noticedCave+" caveLegs="+caveLegs+" traversal="+traversal.status()+" recovery="+recovery.status()+" replans="+progressWatch.repairs()+" mineReturn="+mineReturning+" returning="+returningHome+" lastHomeNight="+(level() instanceof ServerLevel sl?PresenceMemory.get(sl).lastHomeNight():-1);
     }
     boolean startLesson(ServerPlayer p){
         if(!trainingFor(p)||!ManifestationController.owns(this))return false;
@@ -424,7 +424,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(next!=gait){measuredTravel=0;gaitSamples=0;gait=next;OtherPresenceConfig.log("LOCOMOTION gait="+gait+" context="+gaitContext+" learned="+learnedWalk+"/"+learnedRun+"/"+learnedHop+"/"+learnedSneak);}
         // Player movement attributes are not blocks/tick. Vanilla travel and friction
         // convert .10 into walking speed and apply the sprint modifier exactly once.
-        double desiredSpeed=training?PresenceLocomotion.playerBaseSpeed(gait):PresenceLocomotion.speed(gait);
+        double desiredSpeed=training?(isInWater()?.10:PresenceLocomotion.playerBaseSpeed(gait)):PresenceLocomotion.speed(gait);
         locomotionSpeed=training?desiredSpeed:locomotionSpeed+(desiredSpeed-locomotionSpeed)*.25;
         var attribute=getAttribute(Attributes.MOVEMENT_SPEED);if(attribute!=null)attribute.setBaseValue(locomotionSpeed);
         boolean forwardTravel=!training||!moving||PresenceMovementInput.project(ahead.x,ahead.z,getYRot()).forward()>.7;
@@ -634,9 +634,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(!training)return true;
         if(!level.hasChunkAt(pos))return false;
         if(level.getMaxLocalRawBrightness(pos)>=4)return true;
+        if(solo&&level.dimension().equals(Level.OVERWORLD)&&level.canSeeSky(pos)&&level.getBlockState(pos).getCollisionShape(level,pos).isEmpty())return true;
         for(var dir:net.minecraft.core.Direction.values()){
             var adjacent=pos.relative(dir);
-            if(level.hasChunkAt(adjacent)&&level.getMaxLocalRawBrightness(adjacent)>=4)return true;
+            if(level.hasChunkAt(adjacent)&&(level.getMaxLocalRawBrightness(adjacent)>=4||solo&&level.dimension().equals(Level.OVERWORLD)&&level.canSeeSky(adjacent)&&level.getBlockState(adjacent).getCollisionShape(level,adjacent).isEmpty()))return true;
         }
         return false;
     }
@@ -715,7 +716,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private boolean wantedMineBlock(ServerLevel level,BlockPos pos){
         var state=level.getBlockState(pos);
         // Do not punch random holes in the walking surface for ordinary stone.
-        if(seekingIron)return state.is(net.minecraft.world.level.block.Blocks.IRON_ORE)||state.is(net.minecraft.world.level.block.Blocks.DEEPSLATE_IRON_ORE);
+        if(seekingIron)return isIron(state);
         return PresenceActionRules.mineCandidate(seekingStone,stoneMaterial(state),orePriority(state)>0,pos.getY()>=blockPosition().getY());
     }
     private boolean protectsMineFloor(BlockPos pos){
@@ -1317,11 +1318,17 @@ public final class OtherPresenceEntity extends PathfinderMob {
         rejectedRoutes.entrySet().removeIf(x->x.getValue()<=age);
         Vec3 best=null;Path bestRoute=null;double score=-Double.MAX_VALUE;
         boolean timber=training&&solo&&cognition.plan()!=null&&cognition.plan().next()==PresenceKnowledge.LOG;
-        boolean seekCave=training&&solo&&!timber&&ironExpedition();
+        boolean foodSearch=training&&solo&&survival.hunger()<=6&&!survival.hasCookableFood(this,inventory);
+        boolean seekCave=training&&solo&&!timber&&!foodSearch&&ironExpedition();
         for(int i=0;i<(training?12:5);i++){
             Vec3 q=DefaultRandomPos.getPos(this,training?20:10,training?5:3);if(q==null||q.distanceToSqr(position())<4||training&&!lit(level,BlockPos.containing(q)))continue;
             if(training&&rejectedRoutes.keySet().stream().anyMatch(old->old.distSqr(BlockPos.containing(q))<16))continue;
             double value=position().distanceToSqr(q)*.05;
+            if(foodSearch){
+                var pos=BlockPos.containing(q);
+                if(level.canSeeSky(pos))value+=25;
+                if(level.getBlockState(pos.below()).is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))value+=15;
+            }
             if(seekCave){
                 var pos=BlockPos.containing(q);
                 if(level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD))value+=PresenceStrategy.ironAltitudeScore(pos.getY())*2;
@@ -1683,13 +1690,14 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(priorityOre!=null&&age<priorityOreUntil&&l.hasChunkAt(priorityOre)&&distanceToSqr(Vec3.atCenterOf(priorityOre))<144&&
             isIron(l.getBlockState(priorityOre))&&visibleBlock(l,priorityOre)&&canBreakResource(l,priorityOre))return true;
         priorityOre=null;
-        var origin=blockPosition();
+        var origin=blockPosition();double bestOre=Double.MAX_VALUE;
         for(var q:BlockPos.betweenClosed(origin.offset(-6,-3,-6),origin.offset(6,4,6))){
             if(!l.hasChunkAt(q)||!isIron(l.getBlockState(q))||failedWood.getOrDefault(q,0)>age)continue;
             if(!visibleBlock(l,q)||!canBreakResource(l,q))continue;
-            priorityOre=q.immutable();priorityOreUntil=age+120;return true;
+            double distance=getEyePosition().distanceToSqr(Vec3.atCenterOf(q));
+            if(distance<bestOre){bestOre=distance;priorityOre=q.immutable();priorityOreUntil=age+120;}
         }
-        return false;
+        return priorityOre!=null;
     }
     private static boolean isIron(net.minecraft.world.level.block.state.BlockState state){
         return state.is(net.minecraft.world.level.block.Blocks.IRON_ORE)||state.is(net.minecraft.world.level.block.Blocks.DEEPSLATE_IRON_ORE);
@@ -1723,8 +1731,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(cave!=null){noticedCave=cave.pos();noticedCaveUntil=age+600;mineSearchUntil=age;}
         }
         if(ore)mineSearchUntil=age;
+        boolean surfaceOre=ore&&priorityOre!=null&&level.canSeeSky(blockPosition())&&
+            getEyePosition().distanceToSqr(Vec3.atCenterOf(priorityOre))<=16;
         var plan=survival.progression(this,level,inventory,stock,objective,
-            !ore&&(!level.dimension().equals(Level.OVERWORLD)||noticedCave==null&&age<mineSearchUntil));
+            !ore&&(!level.dimension().equals(Level.OVERWORLD)||noticedCave==null&&age<mineSearchUntil),surfaceOre);
         boolean project=permitted&&pick&&houseProject.wantsWork(this,level,age);
         boolean ironDrop=drop!=null&&(drop.getItem().is(net.minecraft.world.item.Items.RAW_IRON)||
             drop.getItem().is(net.minecraft.world.item.Items.IRON_INGOT));
@@ -1835,6 +1845,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 lookAtPoint(Vec3.atCenterOf(foodTarget));
             }
             case MINE -> {
+                if(seekingIron&&!mineReturnTrail.isEmpty()&&torchSupply()<2&&survival.craftLight(this,level,inventory)){
+                    planPhase="replenish_expedition_light";return;
+                }
                 var reason=PresenceExpedition.stop(mineStock(),mineTargetStock,!mineReturnTrail.isEmpty(),
                     seekingIron,torchSupply(),survival.hunger(),getHealth()/getMaxHealth());
                 if(reason!=null){
@@ -2074,8 +2087,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }
         nextPriorityReview=age+40;
     }
+    private final PresenceWaterTravel waterTravel=new PresenceWaterTravel();
     private void trainingTick(ServerLevel l,ServerPlayer p){
-        if(!visionDark)lastLitPosition=blockPosition().immutable();
+        if(!visionDark&&!isInWater())lastLitPosition=blockPosition().immutable();
         boolean guided=instruction!=PresenceTraining.Intent.FREE&&p!=null;
         boolean danger=!guided&&survival.needsControl(this,l,inventory);
         boolean response=angerResponding||temperament.anger().target(age)!=null;
@@ -2088,6 +2102,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
         var input=new PresenceControl.Inputs(guided,danger,response,traversal.active(),engineering.active(),
             recoveryReady,visionDark,dropOrigin!=null,gesture,mineReturning);
         var next=PresenceControl.select(input);
+        if(!isInWater())waterTravel.reset();
+        if(!guided&&!danger&&!response&&!traversal.active()&&!engineering.active()&&waterTravel.needs(this))next=PresenceControl.Owner.WATER;
         var previous=control.owner();
         boolean changed=control.claim(age,next);
         if(changed){
@@ -2106,6 +2122,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             case GUIDED -> guidedTick(l,p);
             case SURVIVAL -> {survival.autonomous(this,l,inventory,p,age,true);planPhase="survival";}
             case RESPONSE -> angerTick(l);
+            case WATER -> {waterTravel.tick(this,l,age);planPhase="swim_to_shore";}
             case TRAVERSAL -> {traversal.tick(this,l,age);planPhase="terrain_traversal";}
             case ENGINEERING -> {engineering.tick(this,l,age);planPhase="engineering";}
             case RECOVERY -> {recovery.tick(this,l,age);planPhase="escape_terrain";}
@@ -2159,7 +2176,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(age%100==0)failedDrops.entrySet().removeIf(x->x.getValue()<=age);
             if(age%10==0&&instruction!=PresenceTraining.Intent.OBSERVE&&dropOrigin==null&&playerBrain.goal()!=PresencePlayerBrain.Goal.COLLECT)pickupNearby(level);
             if(p!=null)survival.observe(this,level,p);
-            survival.advanceAge(age);
+            survival.advanceAge(age,this);
             if(training)survival.combatMaintenance(this,inventory,age);
             if(training){visionDark=!lit(level,BlockPos.containing(getEyePosition()));temperament.tick(this,level,p,age,visionDark);}
             if(training)trainingTick(level,p);

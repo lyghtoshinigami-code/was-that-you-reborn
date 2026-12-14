@@ -13,6 +13,18 @@ final class PresenceMoveControl extends MoveControl {
     void clearInput(){operation=Operation.WAIT;body.setZza(0);body.setXxa(0);body.setSpeed(0);}
     @Override public void tick(){
         if(!body.trainingActive()){super.tick();return;}
+        if(body.isInWater()){
+            if(operation==Operation.JUMPING)operation=Operation.MOVE_TO;
+            if(operation==Operation.MOVE_TO){
+                var axes=PresenceMovementInput.project(wantedX-body.getX(),wantedZ-body.getZ(),body.getYRot());
+                body.setSpeed((float)(Math.max(.8,Math.min(speedModifier,1.0))*body.getAttributeValue(Attributes.MOVEMENT_SPEED)));
+                body.setZza(axes.forward());body.setXxa(axes.strafe());
+                operation=Operation.WAIT;
+            }else{body.setZza(0);body.setXxa(0);body.setSpeed(0);}
+            body.setSprinting(false);body.setShiftKeyDown(false);
+            if(body.isEyeInFluid(net.minecraft.tags.FluidTags.WATER)||wantedY>body.getY()+.15)body.getJumpControl().jump();
+            return;
+        }
         if(operation==Operation.JUMPING){
             if(body.onGround())operation=Operation.WAIT;
             else return; // retain horizontal input until landing

@@ -42,13 +42,16 @@ final class PresenceSurvival {
     private BlockPos rejectedFurnace;
     private int rejectedFurnaceUntil;
     PresenceIronPlan.Plan progression(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv,PresenceStrategy.Stock stock,PresenceStrategy.Objective objective,boolean search){
+        return progression(b,l,inv,stock,objective,search,false);
+    }
+    PresenceIronPlan.Plan progression(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv,PresenceStrategy.Stock stock,PresenceStrategy.Objective objective,boolean search,boolean exposedOre){
         if(objective==PresenceStrategy.Objective.MAINTAIN) return new PresenceIronPlan.Plan(objective,List.of());
         boolean tools=objective==PresenceStrategy.Objective.IRON_TOOLS;
         int cost=PresenceKnowledge.nextIronCost(stock, nextArmorCost(b,inv));
         var known=knownFurnace(b,l);
         var f=known!=null&&l.getBlockEntity(known) instanceof FurnaceBlockEntity furnaceEntity?furnaceEntity:null;
         boolean ready=f!=null&&(!f.getItem(1).isEmpty()||l.getBlockState(known).getValue(net.minecraft.world.level.block.AbstractFurnaceBlock.LIT));
-        return PresenceIronPlan.resolve(stock,new PresenceIronPlan.Supply(stock.logs(),stock.planks(),stock.sticks(),stock.stone(),stock.torches(),total(b,inv,PresenceSurvival::coal),stock.rawIron(),stock.iron(),cost,tools,knowsCraftingTable(b,l),total(b,inv,x->x.is(Items.CRAFTING_TABLE))>0,known!=null,total(b,inv,x->x.is(Items.FURNACE))>0,f!=null&&!f.getItem(2).isEmpty(),f!=null&&!f.getItem(0).isEmpty(),ready,search));
+        return PresenceIronPlan.resolve(stock,new PresenceIronPlan.Supply(stock.logs(),stock.planks(),stock.sticks(),stock.stone(),stock.torches(),total(b,inv,PresenceSurvival::coal),stock.rawIron(),stock.iron(),cost,tools,knowsCraftingTable(b,l),total(b,inv,x->x.is(Items.CRAFTING_TABLE))>0,known!=null,total(b,inv,x->x.is(Items.FURNACE))>0,f!=null&&!f.getItem(2).isEmpty(),f!=null&&!f.getItem(0).isEmpty(),ready,search),exposedOre);
     }
     private boolean hasFuel(OtherPresenceEntity b,SimpleContainer inv){return total(b,inv,this::fuel)>0;}
     private BlockPos ownFurnace(ServerLevel l){
@@ -86,7 +89,14 @@ final class PresenceSurvival {
         if(body.isUsingItem())body.stopUsingItem();
         combat.release(body,body.recoveryInventory());eating=ItemStack.EMPTY;combatTarget=null;retreatingCreeper=null;kiteUntil=0;
     }
-    void advanceAge(int tick){age=tick;if(age%400==0)hunger=Math.max(0,hunger-1);}
+    private int exertion;
+    void advanceAge(int tick,OtherPresenceEntity body){
+        age=tick;
+        int effort=body.isSprinting()?4:body.getDeltaMovement().horizontalDistanceSqr()>.0025||body.isInWater()?2:1;
+        if(body.swinging)effort++;
+        exertion+=effort;
+        if(exertion>=2400){exertion-=2400;hunger=Math.max(0,hunger-1);}
+    }
     int hunger(){return hunger;}
     String status(){return "hunger="+hunger+",last="+last+",furnace="+furnace+",combat="+combat.status(age)+",attackReady="+Math.max(0,nextHit-age);}
     private static boolean permitted(ServerLevel level){return level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);}
@@ -638,7 +648,7 @@ final class PresenceSurvival {
             var stack=inventory.getItem(i);if(stack.isEmpty()||!usefulSmeltingInput(body,inventory,stack))continue;
             if(step==PresenceKnowledge.REFINE&&!stack.is(Items.RAW_IRON))continue;
             if(step==PresenceKnowledge.CHARCOAL&&!stack.is(ItemTags.LOGS_THAT_BURN))continue;
-            boolean makingCharcoal=charcoalNeeded(body,inventory)&&timber(stack);
+            boolean makingCharcoal=(step==PresenceKnowledge.CHARCOAL||charcoalNeeded(body,inventory))&&timber(stack);
             int priority=rawFood(stack)&&hunger<17?0:makingCharcoal?1:2;
             if(pass!=priority)continue;
             var input=new SingleRecipeInput(stack.copyWithCount(1));
@@ -654,6 +664,7 @@ final class PresenceSurvival {
                     var fs=inventory.getItem(j);
                     if(fs.isEmpty()||j==i&&fs.getCount()<2||!fuel(fs)||!f.canPlaceItem(1,fs))continue;
                     int score=coal(fs)?(makingCharcoal?1:4):fs.is(ItemTags.PLANKS)?3:2;
+                    if(makingCharcoal&&coal(fs))continue;
                     if(score>best){best=score;fuelSlot=j;}
                 }
                 if(fuelSlot<0)continue;

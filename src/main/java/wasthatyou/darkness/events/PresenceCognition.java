@@ -18,6 +18,7 @@ final class PresenceCognition {
     final PresencePlayerBrain brain=new PresencePlayerBrain();
     final PresenceDynamicPriority dps=new PresenceDynamicPriority();
     private int started, before;
+    private int lastShelter=-1000;
     private PresenceKnowledge step=OTHER;
     private PresenceIronPlan.Plan plan;
     PresenceKnowledge step(){return step;}
@@ -35,12 +36,15 @@ final class PresenceCognition {
         if(v.permitted){
             if(v.drop)dps.offer(Goal.COLLECT,v.ironDrop?127:38,v.ironDrop?"iron_drop":"drop");
             if(v.hungry&&v.crop)dps.offer(Goal.FOOD,68+(17-v.hunger)*5,"crop");
+            if(v.hungry&&v.hunger<=6&&!v.crop&&!v.foodMob&&!v.foodPrep&&!v.ore)
+                dps.offer(Goal.EXPLORE,132,"seek_food_before_expedition");
             if(v.foodMob&&!v.foodPrep)dps.offer(Goal.HUNT,v.hungry?58+(17-v.hunger)*5:15,"food_or_leisure");
             if(v.store)dps.offer(Goal.STORE,36,"surplus");
-            if(v.build)dps.offer(Goal.BUILD,39,"house");
-            if(v.houseBoards)dps.offer(Goal.CRAFT,35,"house_boards");
-            if(v.canSmelt)dps.offer(Goal.SMELT,72,"furnace");
-            if(v.placeFurnace)dps.offer(Goal.FURNACE,65,"place_furnace");
+            boolean shelterWindow=s.pick()>=2&&!v.ore&&!v.ironDrop&&!v.hurt&&!v.dark&&(!v.hungry||!v.crop&&!v.foodMob&&!v.foodPrep)&&now-lastShelter>=600;
+            if(v.build)dps.offer(Goal.BUILD,shelterWindow?123:39,shelterWindow?"shelter_milestone":"house");
+            if(v.houseBoards)dps.offer(Goal.CRAFT,shelterWindow&&s.logs()>=6&&next!=TORCH&&next!=STICKS&&next!=TABLE?112:35,"house_boards");
+            if(v.canSmelt&&(next==OTHER||next==REFINE||next==TEND||next==CHARCOAL||v.foodPrep))dps.offer(Goal.SMELT,72,"furnace");
+            if(v.placeFurnace&&(next==OTHER||next==SET_KILN||v.foodPrep))dps.offer(Goal.FURNACE,65,"place_furnace");
             if(v.need!=Goal.NONE && (v.foodPrep||next==OTHER))
                 dps.offer(v.need,v.foodPrep?83+(17-v.hunger)*4:64,v.foodPrep?"prepare_food":"maintenance");
             if(next==OTHER){
@@ -84,6 +88,7 @@ final class PresenceCognition {
     void begin(int tick,String dimension,PresenceIronPlan.Plan planned,Goal goal,
                PresenceKnowledge skill,int stock,PresenceExperience history) {
         started=tick;before=stock;step=skill;plan=planned;
+        if(goal==Goal.BUILD)lastShelter=tick;
         brain.start(goal,tick);dps.started(goal,tick);
         history.intend(new PresenceExperience.Intent(dimension,plan.objective(),goal,step));
     }

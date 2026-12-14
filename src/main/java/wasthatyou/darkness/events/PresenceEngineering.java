@@ -93,6 +93,7 @@ final class PresenceEngineering {
         var s=l.getBlockState(p);
         if(s.hasBlockEntity()||s.getBlock() instanceof FallingBlock||!s.getFluidState().isEmpty()
                 ||!(s.is(BlockTags.BASE_STONE_OVERWORLD)||s.is(BlockTags.DIRT)||s.is(BlockTags.LEAVES)
+                ||s.is(Blocks.IRON_ORE)||s.is(Blocks.DEEPSLATE_IRON_ORE)||s.is(Blocks.COAL_ORE)||s.is(Blocks.DEEPSLATE_COAL_ORE)
                 ||s.is(Blocks.VINE)||s.is(Blocks.SHORT_GRASS)||s.is(Blocks.TALL_GRASS)))return false;
         for(var d:Direction.values()){
             var q=p.relative(d);

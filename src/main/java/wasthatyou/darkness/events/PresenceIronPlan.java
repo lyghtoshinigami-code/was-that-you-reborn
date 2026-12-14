@@ -33,21 +33,23 @@ final class PresenceIronPlan {
         }
     }
 
-    static Plan resolve(PresenceStrategy.Stock s, PresenceIronPlan.Supply supply) {
+    static Plan resolve(PresenceStrategy.Stock s, Supply supply) {return resolve(s,supply,false);}
+    // Nearby exposed ore can be harvested without preparing a dark expedition.
+    static Plan resolve(PresenceStrategy.Stock s, Supply supply,boolean exposedOre) {
         var objective=PresenceStrategy.objective(s);
-        if(objective==Objective.MAINTAIN) return new Plan(objective,List.of());
-        var goal=s.pick()==0 ? (s.stone()>=3?STONE_PICK:WOOD_PICK) : s.pick()==1?STONE_PICK :
+        if(objective==Objective.MAINTAIN)return new Plan(objective,List.of());
+        var goal=s.pick()==0?(s.stone()>=3?STONE_PICK:WOOD_PICK):s.pick()==1?STONE_PICK:
             s.pick()<3?IRON_PICK:s.sword()<3?IRON_SWORD:s.axe()<3?IRON_AXE:ARMOR;
-        return resolve(objective,goal,supply);
+        return resolve(objective,goal,supply,exposedOre);
     }
 
     // Compatibility view for callers that only know the next iron purchase.
     static Task choose(Supply supply){
         var goal=!supply.toolCraft()?ARMOR:supply.nextCost()==2?IRON_SWORD:IRON_PICK;
-        return resolve(supply.toolCraft()?Objective.IRON_TOOLS:Objective.IRON_ARMOR,goal,supply).task();
+        return resolve(supply.toolCraft()?Objective.IRON_TOOLS:Objective.IRON_ARMOR,goal,supply,false).task();
     }
 
-    private static Plan resolve(Objective objective,PresenceKnowledge goal,Supply supply) {
+    private static Plan resolve(Objective objective,PresenceKnowledge goal,Supply supply,boolean exposedOre) {
         var chain=new ArrayList<PresenceKnowledge>();
         chain.add(goal);
         if(objective==Objective.IRON_TOOLS||objective==Objective.IRON_ARMOR) {
@@ -59,7 +61,7 @@ final class PresenceIronPlan {
                 chain.add(REFINE);
                 if(supply.rawIron()==0) {
                     chain.add(ORE);
-                    if(supply.torches()<4) chain.add(TORCH);
+                    if(supply.torches()<4&&!exposedOre) chain.add(TORCH);
                     else if(supply.search()) chain.add(SCOUT);
                 }
             }

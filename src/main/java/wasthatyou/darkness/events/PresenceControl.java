@@ -2,7 +2,7 @@ package wasthatyou.darkness.events;
 
 /** One dispatch per server tick. Only the selected owner may issue physical work. */
 final class PresenceControl {
-    enum Owner { GUIDED, SURVIVAL, RESPONSE, TRAVERSAL, ENGINEERING, RECOVERY, LIGHT, DROPS, GESTURE, RETURN, WORK }
+    enum Owner { GUIDED, SURVIVAL, RESPONSE, WATER, TRAVERSAL, ENGINEERING, RECOVERY, LIGHT, DROPS, GESTURE, RETURN, WORK }
     record Inputs(boolean guided, boolean danger, boolean response, boolean crossing, boolean engineering,
                   boolean recovery, boolean dark, boolean drops, boolean gesture, boolean returning) {}
     private Owner owner=Owner.WORK;
