@@ -24,6 +24,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private int instructionUntil,requestSerial,requestTick=-1000;
     private final net.minecraft.world.SimpleContainer inventory=new net.minecraft.world.SimpleContainer(36);
     private boolean inventoryRestored;
+    private int lessonSamples,lessonStartSkills,lastLessonSkillCount;
+    private BlockPos lessonFocus;
+    private int lessonFocusUntil;
     private final PresenceSurvival survival=new PresenceSurvival();
     private Vec3 gaze;
     private int gazeUntil;
@@ -47,6 +50,60 @@ public final class OtherPresenceEntity extends PathfinderMob {
         return String.format(java.util.Locale.ROOT,"training=%s action=%s instruction=%s curiosity=%.2f caution=%.2f confidence=%.2f boredom=%.2f persistence=%.2f wood=%s route=%s head=%s inventory=%s phase=%s result=%s failedTargets=%d gait=%s context=%s habits=%d/%d/%d/%d",
             training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" survival="+survival.status();
     }
+    boolean startLesson(ServerPlayer p){
+        if(!trainingFor(p)||!ManifestationController.owns(this))return false;
+        ++requestSerial; // Ignore pending asynchronous interpretations.
+        applyInstruction(p,PresenceTraining.Intent.OBSERVE);
+        return true;
+    }
+    boolean stopLesson(ServerPlayer p){
+        if(!trainingFor(p)||instruction!=PresenceTraining.Intent.OBSERVE)return false;
+        ++requestSerial;
+        finishLesson(p.serverLevel(),p);
+        return true;
+    }
+    private void finishLesson(ServerLevel level,ServerPlayer p){
+        int learned=Math.max(0,PresenceMemory.get(level).skillCount()-lessonStartSkills);
+        finishInstruction(level,lessonSamples>0);
+        lessonFocus=null;
+        p.sendSystemMessage(net.minecraft.network.chat.Component.literal("WTY: observação concluída | amostras visíveis: "+lessonSamples+" | novos conhecimentos: "+learned));
+    }
+    private void watchLesson(ServerLevel level,ServerPlayer p){
+        planPhase="observe_lesson";
+        double distance=distanceToSqr(p);
+        if(distance>36||!hasLineOfSight(p)){
+            // Reacquire only from a visible subject or its recent witnessed position.
+            if(age%15==0){
+                if(hasLineOfSight(p))getNavigation().moveTo(p,.85);
+                else if(lastObserved!=null&&age-lastObservedAge<=100)
+                    getNavigation().moveTo(lastObserved.x,lastObserved.y,lastObserved.z,.8);
+                else getNavigation().stop();
+            }
+        }else if(distance<9){
+            getNavigation().stop();
+        }else getNavigation().stop();
+        if(!hasLineOfSight(p))return;
+        lastObserved=p.position();lastObservedAge=age;
+        if(age%10==0)lessonSamples++;
+        if(lessonFocus!=null&&age<=lessonFocusUntil&&visibleBlock(level,lessonFocus)){
+            lookAtPoint(Vec3.atCenterOf(lessonFocus));return;
+        }
+        // Follow the demonstrated action, not just the player's face.
+        if(p.swinging||p.isUsingItem()){
+            var hit=p.pick(5.0,0.0f,false);
+            if(hit instanceof net.minecraft.world.phys.BlockHitResult blockHit&&hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK&&visibleBlock(level,blockHit.getBlockPos())){
+                lookAtPoint(blockHit.getLocation());return;
+            }
+            lookAtPoint(p.getEyePosition().add(p.getLookAngle().scale(1.0)));
+        }else lookAtPoint(p.getEyePosition());
+        if(age%20==0){
+            int count=PresenceMemory.get(level).skillCount();
+            if(count>lastLessonSkillCount){
+                OtherPresenceConfig.log("LESSON new knowledge="+(count-lastLessonSkillCount));
+                lastLessonSkillCount=count;
+            }
+        }
+    }
     boolean submitInstruction(ServerPlayer p,String input){
         if(!trainingFor(p)||age-requestTick<20||input.isBlank()||input.length()>240)return false;
         requestTick=age;
@@ -64,7 +121,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(intent==PresenceTraining.Intent.PRAISE){curiosity.result(true);return;}
         if(intent==PresenceTraining.Intent.RETRY)intent=previousInstruction;
         if(instruction!=PresenceTraining.Intent.FREE)previousInstruction=instruction;
-        instruction=intent;instructionUntil=age+600;
+        instruction=intent;instructionUntil=age+(intent==PresenceTraining.Intent.OBSERVE?1200:600);
+        if(intent==PresenceTraining.Intent.OBSERVE){lessonSamples=0;lessonStartSkills=PresenceMemory.get(p.serverLevel()).skillCount();lastLessonSkillCount=lessonStartSkills;lessonFocus=null;lastObserved=null;survival.pauseForLesson(this);}
         cancelWood(p.serverLevel());getNavigation().stop();exploreTarget=null;regrouping=false;gazeUntil=0;curiosity.nextDecision=age;
         OtherPresenceConfig.log("TRAINING intent="+intent+" "+diagnostics());
         p.sendSystemMessage(net.minecraft.network.chat.Component.literal("WTY: intenção recebida: "+intent));
@@ -221,7 +279,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
     private boolean guidedTick(ServerLevel level,ServerPlayer p){
         if(instruction==PresenceTraining.Intent.FREE)return false;
-        if(age>=instructionUntil){finishInstruction(level,instruction==PresenceTraining.Intent.WAIT||instruction==PresenceTraining.Intent.OBSERVE||instruction==PresenceTraining.Intent.FOLLOW);return false;}
+        if(age>=instructionUntil){if(instruction==PresenceTraining.Intent.OBSERVE)finishLesson(level,p);else finishInstruction(level,instruction==PresenceTraining.Intent.WAIT||instruction==PresenceTraining.Intent.FOLLOW);return false;}
         switch(instruction){
             case COME,FOLLOW -> {
                 if(distanceToSqr(p)>16){
@@ -230,7 +288,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 lookAtPoint(p.getEyePosition());
             }
             case WOOD,MINE -> {if(!workWood(level))finishInstruction(level,false);}
-            case OBSERVE -> {if(hasLineOfSight(p)){lookAtPoint(p.getEyePosition());getNavigation().stop();}}
+            case OBSERVE -> watchLesson(level,p);
             case WAIT -> {getNavigation().stop();}
             case OPEN,CLOSE -> finishInstruction(level,doorInteraction(level,instruction==PresenceTraining.Intent.OPEN));
             case PICKUP -> finishInstruction(level,pickupNearby(level)>0);
@@ -254,6 +312,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(exiting||!player.getUUID().equals(subject)||player.isCreative()||!hasLineOfSight(player)||distanceToSqr(Vec3.atCenterOf(pos))>40*40)return;
         var hit=level.clip(new net.minecraft.world.level.ClipContext(getEyePosition(),Vec3.atCenterOf(pos),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this));
         if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.MISS&&!hit.getBlockPos().equals(pos))return;
+        if(instruction==PresenceTraining.Intent.OBSERVE){lessonFocus=pos.immutable();lessonFocusUntil=age+30;}
         var memory=PresenceMemory.get(level);
         memory.learnSkill(player.getMainHandItem(),PresenceMemory.miningAction(state));
         memory.learnSkill(player.getMainHandItem(),blockSkill(state));
@@ -484,7 +543,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(mode==PresenceRules.Mode.CURIOSITY&&!exiting){
             if(!inventoryRestored){PresenceMemory.get(level).restoreInventory(inventory,this);inventoryRestored=true;}
             if(age%20==0&&hasLineOfSight(p))PresenceMemory.get(level).observe(this,p,true);
-            if(age%10==0)pickupNearby(level);
+            if(age%10==0&&instruction!=PresenceTraining.Intent.OBSERVE)pickupNearby(level);
             survival.observe(this,level,p);
             survival.advanceAge(age);
             boolean automatic=instruction==PresenceTraining.Intent.FREE&&survival.autonomous(this,level,inventory,p,age,training);

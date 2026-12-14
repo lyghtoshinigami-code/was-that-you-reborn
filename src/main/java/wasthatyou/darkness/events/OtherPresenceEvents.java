@@ -50,6 +50,18 @@ public final class OtherPresenceEvents {
                 c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(mob.diagnostics()),false);return 1;
             }));
             d.register(root);
+            d.register(Commands.literal("olha")
+                .executes(c->{
+                    var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
+                    if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: ative /wtypresence companion on primeiro."));return 0;}
+                    if(!mob.startLesson(p))return 0;
+                    c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: observando por 60 segundos. /olha parar para voltar à autonomia."),false);return 1;
+                })
+                .then(Commands.literal("parar").executes(c->{
+                    var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
+                    if(mob==null||!mob.stopLesson(p)){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: nenhuma observação ativa."));return 0;}
+                    return 1;
+                })));
         });
     }
     private static OtherPresenceEntity trainingBody(ServerPlayer p){

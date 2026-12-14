@@ -34,6 +34,10 @@ final class PresenceSurvival {
     private ItemStack expectedSmelt=ItemStack.EMPTY;
     private LivingEntity combatTarget;
     private String last="idle";
+    void pauseForLesson(OtherPresenceEntity body){
+        if(body.isUsingItem())body.stopUsingItem();
+        eating=ItemStack.EMPTY;combatTarget=null;
+    }
     void advanceAge(int tick){age=tick;if(age%400==0)hunger=Math.max(0,hunger-1);}
     String status(){return "hunger="+hunger+",last="+last+",furnace="+furnace;}
     private static boolean permitted(ServerLevel level){return level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);}
