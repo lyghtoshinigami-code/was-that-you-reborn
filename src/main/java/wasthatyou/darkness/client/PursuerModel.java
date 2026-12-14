@@ -16,6 +16,7 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
         return entity.v9Preview()?resource("geo/entity/pursuer_v9.geo.json"):super.getModelResource(entity);
     }
     @Override public ResourceLocation getAnimationResource(ListeningEntity entity){
+        if(entity.v9Preview()&&entity.transforming())return resource("animations/entity/teaser_transform.animation.json");
         return entity.v9Preview()?resource("animations/entity/pursuer_v9.animation.json"):super.getAnimationResource(entity);
     }
     @Override public ResourceLocation getTextureResource(ListeningEntity entity){
