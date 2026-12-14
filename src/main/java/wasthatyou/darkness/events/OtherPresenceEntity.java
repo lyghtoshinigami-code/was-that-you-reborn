@@ -365,6 +365,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
         return !stack.isEmpty()&&stack.isCorrectToolForDrops(state)&&stack.getDestroySpeed(state)>1&&(training||PresenceMemory.get(level).skill(stack,blockSkill(state))>0);
     }
     private boolean practiceTarget(ServerLevel level,BlockPos pos){
+        var home=solo?PresenceMemory.get(level).home(level):null;
+        if(home!=null&&Math.abs(pos.getY()-home.getY())<=3&&Math.abs(pos.getX()-home.getX())<=5&&Math.abs(pos.getZ()-home.getZ())<=5)return false;
         if(!brainMining())return naturalWood(level,pos);
         if(!level.hasChunkAt(pos))return false;
         var state=level.getBlockState(pos);
@@ -568,6 +570,17 @@ public final class OtherPresenceEntity extends PathfinderMob {
             nextHomeRoute=age+20;
             var path=getNavigation().createPath(home,0);
             if(path!=null&&path.canReach())getNavigation().moveTo(path,1.0);
+            else{
+                // If the whole route exceeds the current navigation range, choose a reachable local step.
+                Vec3 waypoint=null;double best=position().distanceToSqr(destination);
+                for(int i=0;i<8;i++){
+                    Vec3 sample=DefaultRandomPos.getPos(this,12,5);
+                    if(sample==null||!level.hasChunkAt(BlockPos.containing(sample)))continue;
+                    double d=sample.distanceToSqr(destination);
+                    if(d+4<best){best=d;waypoint=sample;}
+                }
+                if(waypoint!=null)getNavigation().moveTo(waypoint.x,waypoint.y,waypoint.z,.9);
+            }
         }
         return true;
     }
@@ -678,7 +691,16 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private int lastObservedAge=-100;
     public OtherPresenceEntity(EntityType<? extends OtherPresenceEntity> type,Level level){super(type,level);setPersistenceRequired();if(getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav){nav.setCanOpenDoors(true);nav.setCanFloat(true);}}
     public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,20).add(Attributes.MOVEMENT_SPEED,0.25).add(Attributes.FOLLOW_RANGE,40).add(Attributes.ATTACK_DAMAGE,2);}
-    @Override protected void registerGoals(){goalSelector.addGoal(0,new net.minecraft.world.entity.ai.goal.FloatGoal(this));}
+    @Override protected void registerGoals(){
+        goalSelector.addGoal(0,new net.minecraft.world.entity.ai.goal.FloatGoal(this));
+        if(getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav){
+            nav.setCanOpenDoors(true);
+            goalSelector.addGoal(1,new net.minecraft.world.entity.ai.goal.OpenDoorGoal(this,true){
+                @Override public boolean canUse(){return soloActive()&&super.canUse();}
+                @Override public boolean canContinueToUse(){return soloActive()&&super.canContinueToUse();}
+            });
+        }
+    }
     @Override public boolean shouldBeSaved(){return false;}
     void flushCarried(){
         if(inventoryRestored&&level() instanceof ServerLevel l)PresenceMemory.get(l).storeInventory(inventory,this);
