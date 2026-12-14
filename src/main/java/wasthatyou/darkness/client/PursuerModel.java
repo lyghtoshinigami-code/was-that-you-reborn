@@ -40,6 +40,14 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
                 if(head!=null){head.setRotZ(head.getRotZ()+0.18f);head.setRotX(head.getRotX()-0.12f);}
             }
         }
+        if(entity.v9Preview()&&entity.headTracking()&&!entity.acousticOnly()&&!entity.repelling()&&!entity.transforming()&&!entity.comparisonPreview()&&entity.attackPoseTicks()==0){
+            var head=getAnimationProcessor().getBone("head");
+            if(head!=null){
+                head.setRotY(-entity.targetYaw()*Mth.DEG_TO_RAD);
+                head.setRotX(entity.targetPitch()*Mth.DEG_TO_RAD);
+            }
+            return;
+        }
         if(!entity.targeting()||(!entity.v9Preview()&&!entity.visualConfirmed())||entity.repelling()||entity.transforming())return;
         var processor=getAnimationProcessor();
         var head=processor.getBone("head");
