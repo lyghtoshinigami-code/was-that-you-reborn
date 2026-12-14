@@ -927,7 +927,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             PresenceMemory.get(level).learnActivity(level,subject,BlockPos.ZERO,"player_goal_"+goal.name().toLowerCase(java.util.Locale.ROOT)+(success?"_success":"_failed"));
             OtherPresenceConfig.log("PLAYER GOAL "+goal+" success="+success+" result="+lastResult);
         }
-        if(goal==PresencePlayerBrain.Goal.MINE&&mineEntrance!=null&&!success){
+        if(goal==PresencePlayerBrain.Goal.MINE&&mineEntrance!=null&&mineStock()<mineTargetStock){
             abandonedMineSites.put(mineEntrance.immutable(),age+2400);
         }
         if(goal==PresencePlayerBrain.Goal.MINE)resetMinePlan();
