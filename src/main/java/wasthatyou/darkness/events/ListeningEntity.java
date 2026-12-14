@@ -1163,12 +1163,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             &&level().getFluidState(BlockPos.containing(at)).isEmpty();
     }
     private Vec3 arcPoint(Vec3 from,Vec3 to,double height,double t){
-        return from.lerp(to,t).add(0,4*height*t*(1-t),0);
+        double rise=to.y-from.y;
+        // Tall ascents clear the rim before moving across; descents clear the edge before falling.
+        double horizontal=rise>2.0?t*t:rise< -2.0?1-(1-t)*(1-t):t;
+        return new Vec3(Mth.lerp(horizontal,from.x,to.x),Mth.lerp(t,from.y,to.y)+4*height*t*(1-t),Mth.lerp(horizontal,from.z,to.z));
     }
     private boolean clearLeap(Vec3 end,double height){
         Vec3 from=position();
         if(!stableLanding(from)||!stableLanding(end))return false;
-        int steps=Math.max(18,(int)Math.ceil(from.distanceTo(end)*4));
+        int steps=Math.max(18,(int)Math.ceil((from.distanceTo(end)+height*2)*4));
         Vec3 prior=from;
         for(int i=1;i<=steps;i++){
             Vec3 next=arcPoint(from,end,height,i/(double)steps);
@@ -1362,18 +1365,19 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         record Landing(Vec3 at,double score){}
         var options=new java.util.ArrayList<Landing>();
         var seen=new java.util.HashSet<BlockPos>();
-        double reach=Math.min(24.0,Math.max(4.0,initial+2.0));
-        for(double d=1.5;d<=reach;d+=1.0){
+        double reach=Math.min(24.0,Math.max(4.0,destination.subtract(from).horizontalDistance()+2.0));
+        double verticalReach=Math.min(64.0,Math.max(12.0,Math.abs(destination.y-from.y)+8.0));
+        for(double d=0.75;d<=reach;d+=1.0){
             for(double angle:new double[]{0,0.4,-0.4,0.85,-0.85,1.57,-1.57,3.14}){
                 Vec3 probe=from.add(direction.yRot((float)angle).scale(d));
-                int low=Math.max(level().getMinBuildHeight(),Mth.floor(from.y-Math.min(24,Math.max(8,initial+4))));
-                int high=Math.min(level().getMaxBuildHeight()-3,Mth.floor(from.y+Math.min(24,Math.max(12,initial+4))));
+                int low=Math.max(level().getMinBuildHeight(),Mth.floor(from.y-verticalReach));
+                int high=Math.min(level().getMaxBuildHeight()-3,Mth.floor(from.y+verticalReach));
                 for(int y=low;y<=high;y++){
                     BlockPos q=BlockPos.containing(probe.x,y,probe.z);
                     if(!seen.add(q)||!level().hasChunkAt(q))continue;
                     Vec3 at=Vec3.atBottomCenterOf(q);
                     double travel=at.distanceTo(from),progress=initial-at.distanceTo(destination);
-                    if(travel<1.4||travel>reach||progress<0.5||!stableLanding(at))continue;
+                    if(travel<1.4||at.subtract(from).horizontalDistance()>reach||Math.abs(at.y-from.y)>verticalReach||progress<0.5||!stableLanding(at))continue;
                     // A supported flat segment should be walked, never jumped.
                     if(Math.abs(at.y-from.y)<0.9&&runningSegment(from,at))continue;
                     options.add(new Landing(at,progress*2.0-travel*0.20-Math.abs(at.y-from.y)*0.12));
@@ -1387,14 +1391,29 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             Vec3 at=option.at();
             double horizontal=at.subtract(from).horizontalDistance();
             double rise=Math.abs(at.y-from.y);
-            double base=Math.max(1.25,Math.max(horizontal*0.16,rise*0.65+0.65));
-            for(double height:at.y<from.y?new double[]{1.25,Math.max(2.0,horizontal*0.18),base}:new double[]{base,base+1.0,base+2.0}){
+            double base=Math.max(1.25,Math.max(horizontal*0.16,rise*0.28+0.65));
+            for(double height:at.y<from.y?new double[]{1.25,Math.max(2.0,horizontal*0.18),base,rise*0.55+1}:new double[]{base,base+1.0,base+3.0,rise*0.65+1.0}){
                 if(!clearLeap(at,height))continue;
-                int flight=Math.max(10,(int)Math.ceil(Math.max(horizontal/0.55,(rise+height)*3.0)));
+                int flight=Math.max(10,(int)Math.ceil(Math.max(horizontal/0.55,(rise+height*4)/0.65)));
                 return new LeapShortcut(at,height,flight,Math.max(1.0,horizontal));
             }
         }
         return null;
+    }
+    private boolean directTerrainObstruction(Vec3 destination){
+        Vec3 delta=destination.subtract(position());
+        if(delta.horizontalDistanceSqr()<0.04)return Math.abs(delta.y)>2;
+        Vec3 dir=new Vec3(delta.x,0,delta.z).normalize();
+        double range=Math.min(3.0,delta.horizontalDistance());
+        for(double d=0.5;d<=range;d+=0.5){
+            Vec3 at=position().add(dir.scale(d));
+            if(!loadedBody(at))return false;
+            var box=getBoundingBox().move(at.subtract(position()));
+            // Collision shapes detect fences, walls and other non-full blocks as well.
+            if(!level().noCollision(this,box.move(0,1.05,0)))return true;
+            if(!solidFloor(at)&&Math.abs(delta.y)>2)return true;
+        }
+        return false;
     }
     private boolean tryGapLeap(Vec3 destination){
         if(!mobilityReady()||tickCount<nextGapProbe)return false;
@@ -1414,16 +1433,17 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         Path ordinary=huntRoute(destination);
         // On an obstructed or stalled route, consider changes of elevation as well as gaps.
-        if(ordinary==null||!ordinary.canReach()||roamStall>=8){
+        boolean terrainNeed=directTerrainObstruction(destination)||Math.abs(toward.y)>3.0;
+        if(ordinary==null||!ordinary.canReach()||roamStall>=8||terrainNeed){
             LeapShortcut recovery=probeRecoveryLeap(destination,direction);
             if(recovery!=null)candidates.add(recovery);
         }
         if(candidates.isEmpty())return false;
-        LeapShortcut best=null;double saving=ordinary!=null&&ordinary.canReach()?12.0:0.0;
+        LeapShortcut best=null;double saving=ordinary!=null&&ordinary.canReach()&&!terrainNeed?12.0:0.0;
         for(var candidate:candidates){
             double score=shortcutSaving(candidate,ordinary,destination);
             // A verified direct crossing remains useful even when vanilla proposes a descent.
-            if((ordinary==null||!ordinary.canReach())&&candidate.span>=1.0&&candidate.landing.distanceTo(destination)<position().distanceTo(destination)-0.75)
+            if((ordinary==null||!ordinary.canReach()||terrainNeed)&&candidate.span>=1.0&&candidate.landing.distanceTo(destination)<position().distanceTo(destination)-0.75)
                 score=Math.max(score,1.0+candidate.span);
             if(score>saving){saving=score;best=candidate;}
         }
@@ -1874,6 +1894,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         holdPosition();return false;
     }
     private void pursueOrWait(Vec3 destination){
+        if(tickCount>=nextGapProbe&&directTerrainObstruction(destination)&&tryRouteLeap(destination,false))return;
         boolean walking=navigate(destination,PursuerHuntRules.RUN_SPEED);
         if(walking){setRunIntent(true);return;}
         if(tryRouteLeap(destination,false))return;
