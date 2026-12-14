@@ -1793,8 +1793,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         Vec3 dir=position().add(0,1.2,0).subtract(p.getEyePosition());
         if(dir.normalize().dot(p.getLookAngle())<0.65)return false;
         int light=playerLight(p);
-        return light>tolerance()&&light<PursuerAdaptation.repelThreshold()&&
-            wasthatyou.darkness.LightPlacement.torchReaches(p.serverLevel(),p.blockPosition(),BlockPos.containing(p.getEyePosition()),light);
+        return light>tolerance()&&
+            wasthatyou.darkness.LightPlacement.torchReaches(p.serverLevel(),p.blockPosition(),BlockPos.containing(p.getEyePosition()),Math.min(light,2));
     }
     private void stopDiscovery(){
         discoveryWitness=null;discoveryAge=0;discoveryRetry=tickCount+100;
@@ -1806,25 +1806,26 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(!PursuerAdaptation.available(world)||!discoveryWitnessValid(witness)||ownLight>tolerance()){
                 stopDiscovery();return true;
             }
-            holdPosition();faceBoundary(witness.position());entityData.set(LOCOMOTION,0);
+            holdPosition();entityData.set(LOCOMOTION,0);
             if(++discoveryAge>=DISCOVERY_TICKS){
                 if(PursuerAdaptation.complete(world)){
-                    for(ServerPlayer p:world.players())if(discoveryWitnessValid(p))
-                        wasthatyou.darkness.DarknessMilestones.award(p,"adaptation");
+                    wasthatyou.darkness.DarknessMilestones.award(witness,"adaptation");
+                    System.out.println("[WTY] DISCOVERY completed");
                 }
                 stopDiscovery();
                 ignoreUntil=tickCount+40;
             }
             return true;
         }
-        if(tickCount<discoveryRetry||tickCount%10!=0||acousticOnly()||nightPatrol()||!v9Preview()
-            ||lightMode!=2||attackPose>0||uprightStage()>0||ownLight>tolerance()||!onGround()||!PursuerAdaptation.available(world))return false;
+        if(tickCount<discoveryRetry||acousticOnly()||nightPatrol()||!v9Preview()
+            ||attackPose>0||ownLight>tolerance()||!onGround()||!PursuerAdaptation.available(world))return false;
         for(ServerPlayer witness:world.players()){
             if(!discoveryWitnessValid(witness))continue;
-            cancelStrike();holdPosition();faceBoundary(witness.position());
+            cancelStrike();lowerPosture();holdPosition();faceBoundary(witness.position());
+            attention.clear();setNoAi(true);
             discoveryWitness=witness.getUUID();discoveryAge=0;
             entityData.set(TARGET_AGE,-1);entityData.set(INVESTIGATING,false);entityData.set(LOCOMOTION,0);
-            lightMode(5);return true;
+            lightMode(5);System.out.println("[WTY] DISCOVERY started");return true;
         }
         return false;
     }
