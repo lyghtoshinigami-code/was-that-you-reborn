@@ -11,6 +11,20 @@ final class PresenceSpatialMemory {
     record Site(String dimension,BlockPos entry,BlockPos end,String heading,int depth,List<BlockPos> trail,
                 int stone,int iron,long seen,long retry,int failures,boolean cave){}
     private final LinkedHashMap<String,Site> sites=new LinkedHashMap<>();
+    private record Region(String dim,BlockPos pos,long tick){}
+    private final ArrayDeque<Region> explored=new ArrayDeque<>();
+    void visit(ServerLevel l,BlockPos p){
+        String dim=dimension(l);
+        explored.removeIf(r->r.dim().equals(dim)&&r.pos().distSqr(p)<16);
+        explored.addLast(new Region(dim,p.immutable(),l.getGameTime()));
+        while(explored.size()>96)explored.removeFirst();
+    }
+    double noveltyPenalty(ServerLevel l,BlockPos p){
+        double score=0;String dim=dimension(l);
+        for(var r:explored)if(r.dim().equals(dim)&&l.getGameTime()-r.tick()<24000)
+            score+=Math.max(0,144-p.distSqr(r.pos()))*.12;
+        return Math.min(80,score);
+    }
     private String objective="";
     private String subtask="";
     private int required,stock;
@@ -24,7 +38,7 @@ final class PresenceSpatialMemory {
         if(o.equals(objective)&&sub.equals(subtask)&&need==required&&have==stock)return false;
         objective=o;subtask=sub;required=need;stock=have;return true;
     }
-    String status(){return objective+"/"+subtask+" resources="+stock+"/"+required+" sites="+sites.size();}
+    String status(){return objective+"/"+subtask+" resources="+stock+"/"+required+" sites="+sites.size()+" regions="+explored.size();}
     void remember(ServerLevel l,BlockPos entry,BlockPos end,Direction heading,int depth,Collection<BlockPos> trail,boolean cave){
         var dim=dimension(l);var old=sites.get(key(dim,entry));
         var route=new ArrayList<BlockPos>();for(var p:trail){if(route.size()>=48)break;route.add(p.immutable());}
@@ -62,10 +76,14 @@ final class PresenceSpatialMemory {
         var list=new ListTag();for(var s:sites.values()){
             var t=new CompoundTag();t.putString("dim",s.dimension());t.putLong("entry",s.entry().asLong());t.putLong("end",s.end().asLong());t.putString("heading",s.heading());t.putInt("depth",s.depth());
             t.putLongArray("trail",s.trail().stream().mapToLong(BlockPos::asLong).toArray());t.putInt("stone",s.stone());t.putInt("iron",s.iron());t.putLong("seen",s.seen());t.putLong("retry",s.retry());t.putInt("failures",s.failures());t.putBoolean("cave",s.cave());list.add(t);
-        }n.put("sites",list);return n;
+        }n.put("sites",list);
+        var regions=new ListTag();for(var r:explored){var t=new CompoundTag();t.putString("dim",r.dim());t.putLong("pos",r.pos().asLong());t.putLong("tick",r.tick());regions.add(t);}
+        n.put("regions",regions);return n;
     }
     void load(CompoundTag n){
         objective=n.getString("objective");subtask=n.getString("subtask");required=n.getInt("required");stock=n.getInt("stock");
+        var regions=n.getList("regions",Tag.TAG_COMPOUND);
+        for(int i=Math.max(0,regions.size()-96);i<regions.size();i++){var t=regions.getCompound(i);explored.addLast(new Region(t.getString("dim"),BlockPos.of(t.getLong("pos")),t.getLong("tick")));}
         var list=n.getList("sites",Tag.TAG_COMPOUND);
         for(int i=Math.max(0,list.size()-64);i<list.size();i++){
             var t=list.getCompound(i);var trail=new ArrayList<BlockPos>();for(long p:t.getLongArray("trail")){if(trail.size()>=48)break;trail.add(BlockPos.of(p));}
