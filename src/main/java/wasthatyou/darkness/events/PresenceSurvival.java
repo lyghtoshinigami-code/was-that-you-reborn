@@ -59,6 +59,7 @@ final class PresenceSurvival {
         if(pos!=null&&l.hasChunkAt(pos)&&!(l.getBlockEntity(pos) instanceof FurnaceBlockEntity)){PresenceMemory.get(l).rememberFurnace(l,null);return null;}
         return pos;
     }
+    boolean hasKnownFurnace(OtherPresenceEntity b,ServerLevel l){return knownFurnace(b,l)!=null;}
     private BlockPos knownFurnace(OtherPresenceEntity b,ServerLevel l){
         var own=ownFurnace(l);
         if(own!=null&&l.hasChunkAt(own)&&b.distanceToSqr(Vec3.atCenterOf(own))<=64*64&&!(own.equals(rejectedFurnace)&&age<rejectedFurnaceUntil))return own;
@@ -512,6 +513,11 @@ final class PresenceSurvival {
         return switch(step){
             case BOARDS -> recipe(b,l,inv,1,1,List.of(PresenceSurvival::timber),p,true);
             case STICKS -> recipe(b,l,inv,1,2,List.of(p,p),s,true);
+            case STONE_HOE -> recipe(b,l,inv,2,3,java.util.Arrays.asList(c,c,null,s,null,s),x->x.is(Items.STONE_HOE),true);
+            case BREAD -> recipe(b,l,inv,3,1,List.of(x->x.is(Items.WHEAT),x->x.is(Items.WHEAT),x->x.is(Items.WHEAT)),x->x.is(Items.BREAD),true);
+            case DIAMOND_PICK -> recipe(b,l,inv,3,3,java.util.Arrays.asList(x->x.is(Items.DIAMOND),x->x.is(Items.DIAMOND),x->x.is(Items.DIAMOND),null,s,null,null,s,null),x->x.is(Items.DIAMOND_PICKAXE),true);
+            case DIAMOND_SWORD -> recipe(b,l,inv,1,3,List.of(x->x.is(Items.DIAMOND),x->x.is(Items.DIAMOND),s),x->x.is(Items.DIAMOND_SWORD),true);
+            case DIAMOND_AXE -> recipe(b,l,inv,2,3,java.util.Arrays.asList(x->x.is(Items.DIAMOND),x->x.is(Items.DIAMOND),x->x.is(Items.DIAMOND),s,null,s),x->x.is(Items.DIAMOND_AXE),true);
             case TABLE -> !knowsCraftingTable(b,l)&&recipe(b,l,inv,2,2,List.of(p,p,p,p),x->x.is(Items.CRAFTING_TABLE),true);
             case TORCH -> recipe(b,l,inv,1,2,List.of(PresenceSurvival::coal,s),x->x.is(Items.TORCH),true);
             case KILN -> knownFurnace(b,l)==null&&recipe(b,l,inv,3,3,

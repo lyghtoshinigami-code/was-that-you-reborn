@@ -23,6 +23,7 @@ final class PresenceIronPlan {
                 case LOG -> Task.WOOD;
                 case STONE -> Task.STONE;
                 case ORE -> Task.IRON;
+                case DIAMOND, SEEDS, SOW, SHELTER, HARVEST -> Task.NONE;
                 case SCOUT -> Task.SEARCH;
                 case SET_TABLE -> Task.STATION;
                 case SET_KILN -> Task.FURNACE;

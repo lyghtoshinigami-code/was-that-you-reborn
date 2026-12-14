@@ -36,13 +36,13 @@ final class PresenceCognition {
         if(v.permitted){
             if(v.drop)dps.offer(Goal.COLLECT,v.ironDrop?127:38,v.ironDrop?"iron_drop":"drop");
             if(v.hungry&&v.crop)dps.offer(Goal.FOOD,68+(17-v.hunger)*5,"crop");
-            if(v.hungry&&v.hunger<=6&&!v.crop&&!v.foodMob&&!v.foodPrep&&!v.ore)
+            if(v.hungry&&v.hunger<=6&&!v.crop&&!v.foodMob&&!v.foodPrep&&!v.ore&&next!=BREAD)
                 dps.offer(Goal.EXPLORE,132,"seek_food_before_expedition");
             if(v.foodMob&&!v.foodPrep)dps.offer(Goal.HUNT,v.hungry?58+(17-v.hunger)*5:15,"food_or_leisure");
             if(v.store)dps.offer(Goal.STORE,36,"surplus");
             boolean shelterWindow=s.pick()>=2&&!v.ore&&!v.ironDrop&&!v.hurt&&!v.dark&&(!v.hungry||!v.crop&&!v.foodMob&&!v.foodPrep)&&now-lastShelter>=600;
-            if(v.build)dps.offer(Goal.BUILD,shelterWindow?123:39,shelterWindow?"shelter_milestone":"house");
-            if(v.houseBoards)dps.offer(Goal.CRAFT,shelterWindow&&s.logs()>=6&&next!=TORCH&&next!=STICKS&&next!=TABLE?112:35,"house_boards");
+            if(v.build)dps.offer(Goal.BUILD,shelterWindow&&next!=DIAMOND?123:39,shelterWindow?"shelter_milestone":"house");
+            if(v.houseBoards&&next!=SHELTER)dps.offer(Goal.CRAFT,shelterWindow&&s.logs()>=6&&next==OTHER?112:35,"house_boards");
             if(v.canSmelt&&(next==OTHER||next==REFINE||next==TEND||next==CHARCOAL||v.foodPrep))dps.offer(Goal.SMELT,72,"furnace");
             if(v.placeFurnace&&(next==OTHER||next==SET_KILN||v.foodPrep))dps.offer(Goal.FURNACE,65,"place_furnace");
             if(v.need!=Goal.NONE && (v.foodPrep||next==OTHER))
@@ -58,15 +58,15 @@ final class PresenceCognition {
                 boolean possible=available(next.goal,now)&&(next!=LOG||v.tree);
                 if(possible){
                     dps.offer(next.goal,105,"dependency_"+next);
-                    if(next==ORE){
+                    if(next==ORE||next==DIAMOND){
                         if(v.ore)dps.stimulate(Trigger.ORE,Goal.MINE,32,100);
                         if(v.cave)dps.stimulate(Trigger.CAVE,Goal.MINE,14,200);
                     }
                 }else dps.offer(Goal.EXPLORE,74,next==LOG&&!v.tree?"seek_timber":"retry_elsewhere");
             }
         }
-        if(next!=ORE||!v.ore)dps.clear(Trigger.ORE);
-        if(next!=ORE||!v.cave)dps.clear(Trigger.CAVE);
+        if(next!=ORE&&next!=DIAMOND||!v.ore)dps.clear(Trigger.ORE);
+        if(next!=ORE&&next!=DIAMOND||!v.cave)dps.clear(Trigger.CAVE);
         if(v.hungry && v.hunger<10)
             dps.stimulate(Trigger.SHORTAGE,v.crop?Goal.FOOD:v.foodPrep?v.need:Goal.HUNT,32,80);
         else dps.clear(Trigger.SHORTAGE);

@@ -27,6 +27,14 @@ enum PresenceKnowledge {
     IRON_SWORD(Goal.CRAFT, 24, "table, two ingots, one stick", "iron sword"),
     IRON_AXE(Goal.CRAFT, 24, "table, three ingots, two sticks", "iron axe"),
     ARMOR(Goal.CRAFT, 24, "table, ingots for missing slot", "armor piece acquired"),
+    SEEDS(Goal.FOOD, 60, "visible grass, free inventory", "grass broken and seed drops checked"),
+    SOW(Goal.FOOD, 80, "hoe, seed, reachable soil near water", "wheat planted"),
+    STONE_HOE(Goal.CRAFT, 24, "table, two cobbles, two sticks", "hoe acquired"),
+    BREAD(Goal.CRAFT, 24, "table, three wheat", "bread acquired"),
+    DIAMOND(Goal.MINE, 480, "iron pick, light, observed ore or survey", "diamond acquired"),
+    DIAMOND_PICK(Goal.CRAFT, 24, "table, three diamonds, two sticks", "diamond pickaxe"),
+    DIAMOND_SWORD(Goal.CRAFT, 24, "table, two diamonds, one stick", "diamond sword"),
+    DIAMOND_AXE(Goal.CRAFT, 24, "table, three diamonds, two sticks", "diamond axe"),
     SCOUT(Goal.EXPLORE, 160, "reachable unexplored region", "arrived at waypoint"),
     HARVEST(Goal.FOOD, 60, "visible mature crop, replanting seed", "crop harvested and replanted"),
     STORE(Goal.STORE, 40, "surplus and own storage", "items moved or chest placed"),
@@ -47,7 +55,7 @@ enum PresenceKnowledge {
             case CRAFT -> bench()?"one 3x3 recipe at table":"one 2x2 recipe";
             case SMELT -> "real fuel, furnace clock, own output";
             case STATION,FURNACE,BUILD -> "reachable face, real materials, mobGriefing";
-            case FOOD -> "visible ripe crop only";
+            case FOOD -> "visible crop, grass or supported irrigated soil; actual tools and seeds";
             case COLLECT -> "free capacity and physical pickup";
             case EXPLORE,OBSERVE_MOB -> "local navigable area";
             case STORE -> "surplus only";
@@ -68,7 +76,7 @@ enum PresenceKnowledge {
     }
     boolean bench() {
         return switch(this) {
-            case WOOD_PICK, STONE_PICK, KILN, IRON_PICK, IRON_SWORD, IRON_AXE, ARMOR -> true;
+            case WOOD_PICK, STONE_PICK, KILN, IRON_PICK, IRON_SWORD, IRON_AXE, ARMOR, STONE_HOE, BREAD, DIAMOND_PICK, DIAMOND_SWORD, DIAMOND_AXE -> true;
             default -> false;
         };
     }
