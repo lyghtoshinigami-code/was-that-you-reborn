@@ -1,4 +1,7 @@
 # Dynamic Priority System (DPS)
+
+See the [solo training overhaul and validation report](OTHER-PRESENCE-COGNITIVE-OVERHAUL.md) for the current decision flow, executor checks, local model and test coverage.
+
 The solo training body's free-goal selector uses recomputed, inspectable
 scores instead of a lottery or a succession of mutually overriding choices.
 Inputs include inventory reserves, available recipes/stations, visible drops,
