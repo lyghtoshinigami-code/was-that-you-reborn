@@ -607,6 +607,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }
         return false;
     }
+    boolean combatLit(ServerLevel l){return lit(l,BlockPos.containing(getEyePosition()));}
     boolean perceives(net.minecraft.world.entity.Entity target){
         if(!hasLineOfSight(target))return false;
         if(!training||!(level() instanceof ServerLevel level))return true;
@@ -1744,6 +1745,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(age%10==0&&instruction!=PresenceTraining.Intent.OBSERVE&&dropOrigin==null&&playerBrain.goal()!=PresencePlayerBrain.Goal.COLLECT)pickupNearby(level);
             if(p!=null)survival.observe(this,level,p);
             survival.advanceAge(age);
+            if(training)survival.combatMaintenance(this,inventory,age);
             if(training){visionDark=!lit(level,BlockPos.containing(getEyePosition()));temperament.tick(this,level,p,age,visionDark);}
             boolean automatic=instruction==PresenceTraining.Intent.FREE&&survival.autonomous(this,level,inventory,p,age,training);
             if(automatic)recovery.cancel(this,level);

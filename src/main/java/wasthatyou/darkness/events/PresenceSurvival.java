@@ -61,6 +61,8 @@ final class PresenceSurvival {
         }
         return false;
     }
+    private final PresenceCombatPlanner combat=new PresenceCombatPlanner();
+    void combatMaintenance(OtherPresenceEntity b,SimpleContainer inv,int tick){combat.maintenance(b,inv,tick);}
     private LivingEntity combatTarget;
     private int nextThreatScan,nextRetreat,kiteUntil;
     private Creeper retreatingCreeper;
@@ -71,11 +73,11 @@ final class PresenceSurvival {
     private int lastTableScan=-1000,lastTableCraft=-1000;
     void pauseForLesson(OtherPresenceEntity body){
         if(body.isUsingItem())body.stopUsingItem();
-        eating=ItemStack.EMPTY;combatTarget=null;retreatingCreeper=null;kiteUntil=0;
+        combat.release(body,body.recoveryInventory());eating=ItemStack.EMPTY;combatTarget=null;retreatingCreeper=null;kiteUntil=0;
     }
     void advanceAge(int tick){age=tick;if(age%400==0)hunger=Math.max(0,hunger-1);}
     int hunger(){return hunger;}
-    String status(){return "hunger="+hunger+",last="+last+",furnace="+furnace;}
+    String status(){return "hunger="+hunger+",last="+last+",furnace="+furnace+",combat="+combat.status(age)+",attackReady="+Math.max(0,nextHit-age);}
     private static boolean permitted(ServerLevel level){return level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);}
     private static int find(SimpleContainer inventory,Predicate<ItemStack> test){
         for(int i=0;i<inventory.getContainerSize();i++)if(!inventory.getItem(i).isEmpty()&&test.test(inventory.getItem(i)))return i;
@@ -612,9 +614,18 @@ final class PresenceSurvival {
     // Native player sweep feedback, once per confirmed sword hit.
     // Cosmetic only: no extra area damage, no particles on mining swings.
     private boolean meleeHit(OtherPresenceEntity body,ServerLevel level,LivingEntity target){
-        boolean sweep=body.trainingActive()&&body.onGround()&&!body.isSprinting()
-            &&body.getMainHandItem().getItem() instanceof net.minecraft.world.item.SwordItem;
-        boolean hit=body.doHurtTarget(target);
+        boolean critical=body.trainingActive()&&combat.consumeCritical(body);
+        boolean sweep=body.trainingActive()&&PresenceCombatRules.sweep(body.onGround(),body.isSprinting(),critical,PresenceCombatPlanner.profile(body.getMainHandItem()).kind());
+        // Keep the vanilla Mob attack pipeline, including enchantments and armor.
+        var attribute=body.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+        var critId=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("wasthatyou","training_critical");
+        if(critical&&attribute!=null)attribute.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(critId,.5,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+        boolean hit;
+        try{hit=body.doHurtTarget(target);}finally{if(critical&&attribute!=null)attribute.removeModifier(critId);}
+        if(hit&&critical){
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT,target.getX(),target.getY()+target.getBbHeight()*.5,target.getZ(),8,.25,.3,.25,.1);
+            level.playSound(null,body.getX(),body.getY(),body.getZ(),net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_CRIT,net.minecraft.sounds.SoundSource.PLAYERS,1f,1f);
+        }
         if(hit&&sweep){
             var delta=target.position().subtract(body.position());
             var direction=new Vec3(delta.x,0,delta.z).normalize();
@@ -628,7 +639,50 @@ final class PresenceSurvival {
             level.playSound(null,body.getX(),body.getY(),body.getZ(),
                 net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_SWEEP,net.minecraft.sounds.SoundSource.PLAYERS,1f,1f);
         }
+        if(hit&&sweep&&target instanceof Enemy){
+            // No friendly fire on passive animals or players from an autonomous sweep.
+            for(var mob:level.getEntitiesOfClass(Mob.class,target.getBoundingBox().inflate(1,.25,1))){
+                if(mob==target||mob==body||!(mob instanceof Enemy)||!mob.isAlive()||mob.getTarget()!=body||body.distanceToSqr(mob)>9||!body.perceives(mob))continue;
+                mob.hurt(level.damageSources().mobAttack(body),1f);
+            }
+        }
         return hit;
+    }
+    private int plannedFight(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,LivingEntity target,boolean hunt){
+        var memory=PresenceMemory.get(level);
+        if(!target.isAlive()||target.level()!=level||!body.perceives(target)){combat.release(body,inventory);return -1;}
+        if(combat.begin(body,level,inventory,target,age,hunt))nextHit=Math.max(nextHit,age+PresenceCombatPlanner.cooldown(body.getMainHandItem()));
+        String type=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).getPath();
+        body.lookAtPoint(target.getEyePosition());
+        if(target instanceof Creeper creeper){combat.release(body,inventory);combat.phase("creeper");return kite(body,level,creeper);}
+        if(combat.shouldRetreat(body)){
+            combat.release(body,inventory);
+            if(hunt){combat.phase("abandon_hunt");return -1;}
+            retreat(body,target,8);combat.phase("retreat");return 0;
+        }
+        if(combat.guard(body,level,inventory,target,age,age<nextHit))return 0;
+        if(!body.isWithinMeleeAttackRange(target)){
+            if( target instanceof Enemy&&PresenceCombatPlanner.ranged(target)&&body.getHealth()<body.getMaxHealth()*.8f&&combat.reposition(body,level,target,age,true))return 0;
+            if(age%10==0||body.getNavigation().isDone())body.getNavigation().moveTo(target,.9);
+            combat.phase("approach");return 0;
+        }
+        if(age<nextHit){
+            if(target instanceof Enemy){
+                if(!combat.reposition(body,level,target,age,false))retreat(body,target,3);
+            }else body.getNavigation().stop();
+            combat.phase("cooldown");return 0;
+        }
+        body.getNavigation().stop();body.setSprinting(false);
+        if(!body.aimEntity(level,target)||!combat.criticalReady(body,level,target,age,hunt))return 0;
+        nextHit=age+PresenceCombatPlanner.cooldown(body.getMainHandItem());
+        body.swing(InteractionHand.MAIN_HAND);
+        if(meleeHit(body,level,target)){
+            memory.learnSkill(body.getMainHandItem(),"melee");
+            memory.learnTactic("combat_"+type+"_"+PresenceCombatPlanner.profile(body.getMainHandItem()).kind().name().toLowerCase(java.util.Locale.ROOT)+"_hit");
+            last=hunt?"planned_hunt":"planned_defense";combat.phase("hit");
+            if(!target.isAlive()){memory.learnTactic("combat_"+type+"_defeated");combat.release(body,inventory);return 1;}
+        }else memory.learnTactic("combat_"+type+"_miss");
+        return 0;
     }
     private void equipBestSword(OtherPresenceEntity body,SimpleContainer inventory,PresenceMemory memory,boolean freeUse){
         int best=swordTier(body.getMainHandItem()),slot=-1;
@@ -674,7 +728,7 @@ final class PresenceSurvival {
             last="creeper_approach";return 0;
         }
         if(age<nextHit){retreat(body,creeper,safe);return 0;}
-        body.getNavigation().stop();if(!body.aimEntity(level,creeper))return 0;nextHit=age+20;body.swing(InteractionHand.MAIN_HAND);
+        body.getNavigation().stop();if(!body.aimEntity(level,creeper))return 0;nextHit=age+PresenceCombatPlanner.cooldown(body.getMainHandItem());body.swing(InteractionHand.MAIN_HAND);
         if(meleeHit(body,level,creeper)){
             memory.learnSkill(body.getMainHandItem(),"melee");
             if(!creeper.isAlive()){memory.learnTactic("creeper_defeated");retreatingCreeper=null;combatTarget=null;last="creeper_defeated";return 1;}
@@ -774,6 +828,7 @@ final class PresenceSurvival {
     }
     int leisureCombat(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,LivingEntity target){
         if(!body.soloActive()||target==null||!permitted(level)||target.level()!=level||!target.isAlive()||body.distanceToSqr(target)>196||!leisureCandidate(body,target,true))return -1;
+        if(body.trainingActive())return plannedFight(body,level,inventory,target,!(target instanceof Enemy));
         if(body.getHealth()<body.getMaxHealth()*.55f){retreat(body,target,8);return 0;}
         equipBestSword(body,inventory,PresenceMemory.get(level),true);
         body.lookAtPoint(target.getEyePosition());
@@ -808,6 +863,9 @@ final class PresenceSurvival {
         var target=combatTarget;
         if(target==null||!target.isAlive()||target.level()!=level||body.distanceToSqr(target)>144)return -1;
         if(spar&&(player.isCreative()||player.isSpectator()||player.getHealth()<=6))return -1;
+        if(!spar&&body.trainingActive()){
+            int result=plannedFight(body,level,inventory,target,false);if(result!=0)combatTarget=null;return result;
+        }
         var memory=PresenceMemory.get(level);
         if(!spar)equipBestSword(body,inventory,memory,instructed||body.soloActive());
         if(!body.perceives(target)){body.getNavigation().stop();combatTarget=null;return -1;}
@@ -840,7 +898,7 @@ final class PresenceSurvival {
             disengagingFrom=null;
         }
         if(body.soloActive()&&activeThreat(body,level)){
-            if(combatTarget!=null&&body.getHealth()<body.getMaxHealth()*.7f){disengagingFrom=combatTarget;disengageUntil=age+160;retreat(body,combatTarget,8);return true;}
+            if(combatTarget!=null&&body.getHealth()<body.getMaxHealth()*.55f){combat.release(body,inventory);disengagingFrom=combatTarget;disengageUntil=age+160;retreat(body,combatTarget,8);return true;}
             return fight(body,level,inventory,player,false,false)==0;
         }
         if(body.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()&&body.distanceToSqr(m)<100&&body.perceives(m)&&body.tickCount-body.getLastHurtByMobTimestamp()<100){
