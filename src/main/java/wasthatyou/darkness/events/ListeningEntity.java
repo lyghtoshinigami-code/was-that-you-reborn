@@ -1170,8 +1170,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(position().distanceToSqr(next)>0.04){cancelStrike();return false;}
         if(leapAge>=leapFlight){
             if(!stableLanding(position())){cancelStrike();return false;}
+            boolean heavyLanding=advancedAttack()==AdvancedAttack.GAP;
+            float impactPower=(float)Math.max(1.5,Math.min(3.0,1.2+leapFrom.distanceTo(leapTo)*0.10+leapHeight*0.15));
             endAuthoredLeap();
             if(level() instanceof ServerLevel server){
+                if(heavyLanding){
+                    // Vanilla explosion damage, knockback, sound and particles; NONE preserves terrain and creates no fire.
+                    server.explode(this,getX(),getY()+0.15,getZ(),impactPower,false,Level.ExplosionInteraction.NONE);
+                    server.sendParticles(ParticleTypes.CLOUD,getX(),getY()+0.2,getZ(),32,0.95,0.12,0.95,0.10);
+                }
                 BlockPos floor=BlockPos.containing(getX(),getY()-0.08,getZ());
                 BlockState block=server.getBlockState(floor);
                 if(!block.isAir())server.sendParticles(new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK,block),
