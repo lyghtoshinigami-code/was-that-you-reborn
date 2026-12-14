@@ -33,7 +33,7 @@ public final class PursuerAdaptation extends SavedData {
     public static void authorize(ServerLevel level){var d=data(level);d.authorized=true;d.setDirty();}
     public static boolean complete(ServerLevel level){if(!available(level))return false;var d=data(level);d.discovered=true;d.setDirty();return true;}
     public static void reset(ServerLevel level){var d=data(level);d.discovered=false;d.authorized=false;d.setDirty();}
-    public static int tolerance(ServerLevel level){return discovered(level)?10:7;}
+    public static int tolerance(ServerLevel level){return discovered(level)?10:1;}
     public static int repelThreshold(){return repel;}
     public static int boundaryTicks(){return boundary;}
     public static void loadOptions(){
