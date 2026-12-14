@@ -15,16 +15,61 @@ import net.minecraft.world.phys.Vec3;
 import wasthatyou.darkness.DarknessRuntime;
 
 public final class OtherPresenceEvents {
-    private static long next;
+    private static long next, quietUntil;
+    private static final java.util.Map<java.util.UUID, DaylightGlimpse> glimpses = new java.util.HashMap<>();
+    private static final String DAYLIGHT = "DAYLIGHT / WOODCUTTING";
+
+    private static boolean daylight(ServerPlayer p) {
+        var l = p.serverLevel();
+        return eligible(p) && DaylightGlimpse.daytime(l.getDayTime())
+                && l.getGameTime() >= quietUntil
+                && l.getBrightness(net.minecraft.world.level.LightLayer.SKY, p.blockPosition()) >= 9
+                && PursuerAdaptation.day(l) >= 2 && !DarknessRuntime.presencePressure(p);
+    }
+
+    private static boolean checkGlimpses(ServerLevel l) {
+        long now = l.getGameTime();
+        var it = glimpses.entrySet().iterator();
+        while (it.hasNext()) {
+            var entry = it.next();
+            var state = entry.getValue();
+            if (state.expired(now)) { it.remove(); continue; }
+            if (!state.pending()) continue;
+            var p = l.getServer().getPlayerList().getPlayer(entry.getKey());
+            if (p == null || p.level() != l || !daylight(p)) { state.cancel(); continue; }
+            if (state.tryNow(now) && Math.abs(p.getLookAngle().y) < 0.65
+                    && spawn(p, PresenceRules.Mode.PERIPHERAL, false, true)) {
+                state.seen(now);
+                OtherPresenceConfig.log(DAYLIGHT);
+                return true;
+            }
+        }
+        return false;
+    }
     private static int last=-1;
     private static boolean wasBusy;
     private OtherPresenceEvents(){}
     public static void initialize(){
-        ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;});
+        ServerLifecycleEvents.SERVER_STARTED.register(s->{glimpses.clear();quietUntil=0;OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;});
+        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
+            if (!(player instanceof ServerPlayer p) || !state.is(net.minecraft.tags.BlockTags.LOGS)
+                    || !daylight(p) || !ManifestationController.availableForEvent() || BlackoutEvents.eventActive()) return;
+            var l = p.serverLevel();
+            glimpses.computeIfAbsent(p.getUUID(), id -> new DaylightGlimpse())
+                    .logBroken(l.getGameTime(), l.random.nextInt(100), 30 + l.random.nextInt(41));
+        });
         ServerTickEvents.END_SERVER_TICK.register(OtherPresenceEvents::tick);
         CommandRegistrationCallback.EVENT.register((d,r,e)->{
             var root=Commands.literal("wtypresence").requires(s->s.hasPermission(2));
             for(var mode:PresenceRules.Mode.values())root.then(Commands.literal(mode.name().toLowerCase(java.util.Locale.ROOT)).executes(c->spawn(c.getSource().getPlayerOrException(),mode,true)?1:0));
+            root.then(Commands.literal("daylight").executes(c -> {
+                var p = c.getSource().getPlayerOrException();
+                boolean ok = DaylightGlimpse.daytime(p.serverLevel().getDayTime())
+                        && spawn(p, PresenceRules.Mode.PERIPHERAL, true, true);
+                if (!ok) c.getSource().sendFailure(net.minecraft.network.chat.Component.literal(
+                        "WTY: teste de dia, olhando para o horizonte. Confira se há terreno livre e nenhum evento ativo."));
+                return ok ? 1 : 0;
+            }));
             root.then(Commands.literal("memory").executes(c->{var p=c.getSource().getPlayerOrException();c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY evidence: "+PresenceMemory.get(p.serverLevel()).size()+" | form: "+ManifestationController.form()),false);return 1;}));
             d.register(root);
         });
@@ -33,9 +78,10 @@ public final class OtherPresenceEvents {
     private static void schedule(ServerLevel l){next=l.getGameTime()+OtherPresenceConfig.minInterval+l.random.nextInt(OtherPresenceConfig.maxInterval-OtherPresenceConfig.minInterval+1);}
     private static void tick(MinecraftServer s){
         var l=s.overworld();
-        if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()){wasBusy=true;return;}
+        if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()){if(!wasBusy)glimpses.values().forEach(DaylightGlimpse::cancel);wasBusy=true;return;}
         if(wasBusy){wasBusy=false;schedule(l);return;}
-        if(l.getGameTime()<next)return;
+        if(!glimpses.isEmpty() && checkGlimpses(l))return;
+        if(l.getGameTime()<next || glimpses.values().stream().anyMatch(DaylightGlimpse::pending))return;
         schedule(l);long day=PursuerAdaptation.day(l);
         if(day<2||l.random.nextInt(3)==0)return;
         var candidates=l.players().stream().filter(p->eligible(p)&&!DarknessRuntime.presencePressure(p)).toList();
@@ -71,6 +117,9 @@ public final class OtherPresenceEvents {
         }return false;
     }
     private static boolean spawn(ServerPlayer p,PresenceRules.Mode mode,boolean forced){
+        return spawn(p,mode,forced,false);
+    }
+    private static boolean spawn(ServerPlayer p,PresenceRules.Mode mode,boolean forced,boolean woodcutting){
         var l=p.serverLevel();long day=PursuerAdaptation.day(l);
         if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator()||!l.dimension().equals(Level.OVERWORLD)||(!forced&&(!eligible(p)||!PresenceRules.unlocked(mode,day)||DarknessRuntime.presencePressure(p))))return false;
         Vec3 eye=p.getEyePosition(),look=p.getLookAngle();double start=l.random.nextDouble()*Math.PI*2;
@@ -82,6 +131,9 @@ public final class OtherPresenceEvents {
                 var q=base.above(dy);if(!validGround(l,q))continue;
                 Vec3 pos=Vec3.atBottomCenterOf(q),delta=pos.add(0,1.5,0).subtract(eye);
                 double dot=delta.normalize().dot(look);
+                if(woodcutting && (dot<0.59 || dot>0.72
+                        || l.getBrightness(net.minecraft.world.level.LightLayer.SKY,q)<7
+                        || !l.getWorldBorder().isWithinBounds(q)))continue;
                 if(otherPlayerSees(l,p,pos))continue;
                 boolean visible=ray(l,eye,pos.add(0,1.5,0),p);
                 if(mode==PresenceRules.Mode.PERIPHERAL&&(!visible||!PresenceRules.peripheral(dot)))continue;
@@ -95,7 +147,7 @@ public final class OtherPresenceEvents {
                 int ticks=switch(mode){case PERIPHERAL->OtherPresenceConfig.peripheralTicks;case WATCHER->OtherPresenceConfig.watcherTicks;case PASSING->OtherPresenceConfig.passingTicks;};
                 mob.configure(p,mode,ticks,passingPath);
                 PursuerManifestations.releaseNightPatrol();
-                if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){last=mode.ordinal();schedule(l);OtherPresenceConfig.log("MANIFEST "+mode+" day="+day+" forced="+forced);return true;}
+                if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){last=mode.ordinal();schedule(l);quietUntil=l.getGameTime()+OtherPresenceConfig.minInterval;OtherPresenceConfig.log("MANIFEST "+mode+" day="+day+" forced="+forced);return true;}
                 mob.discard();
             }
         }
