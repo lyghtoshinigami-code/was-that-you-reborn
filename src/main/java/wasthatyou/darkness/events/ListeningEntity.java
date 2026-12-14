@@ -262,6 +262,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     public boolean runningAnimation(){return entityData.get(LOCOMOTION)==2;}
     private void setRunIntent(boolean value){runIntent=value;setSprinting(false);}
+    public boolean testingLight(){return entityData.get(LIGHT_BEHAVIOR)==5;}
     public boolean lightRoaring(){return entityData.get(LIGHT_BEHAVIOR)==3;}
     public boolean lightFleeing(){int mode=entityData.get(LIGHT_BEHAVIOR);return mode==1||mode==4;}
     private void lightMode(int mode){lightMode=mode;modeAge=0;entityData.set(LIGHT_BEHAVIOR,mode);}
