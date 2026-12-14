@@ -119,10 +119,10 @@ public final class BlackoutEvents {
     public static void hear(ServerLevel level,Vec3 source,double radius,ServerPlayer player){
         // Physical game sounds also work on manually spawned Pursuers.
         // Only the physical GameEvent path is eligible for shadow observation.
-        var search=new net.minecraft.world.phys.AABB(source.x-radius,source.y-radius,source.z-radius,
-            source.x+radius,source.y+radius,source.z+radius);
+        var search=new net.minecraft.world.phys.AABB(source.x-radius*3,source.y-radius*3,source.z-radius*3,
+            source.x+radius*3,source.y+radius*3,source.z+radius*3);
         for(var mob:level.getEntitiesOfClass(ListeningEntity.class,search,m->m.isAlive()&&!m.repelling()&&!m.comparisonPreview()&&!m.acousticOnly())){
-            if(PursuerPerception.canHear(player==null||player.isAlive()&&!player.isCreative()&&!player.isSpectator(),true,mob.position().distanceTo(source),radius))mob.hearWorldSound(source,player);
+            if(PursuerPerception.canHear(player==null||player.isAlive()&&!player.isCreative()&&!player.isSpectator(),true,mob.position().distanceTo(source),radius*mob.hearingMultiplier()))mob.hearWorldSound(source,player);
         }
     }
     private static ListeningEntity spawn(ServerPlayer p,BlackoutRegion region){
@@ -238,7 +238,7 @@ public final class BlackoutEvents {
         for(ServerPlayer p:level.players()){
             if(!ids.contains(p.getUUID()))continue;
             var band=EncounterVoiceActivity.consumeVolume(p.getUUID());
-            if(PursuerVoiceVolume.audible(band,mob.position().distanceTo(p.position()))&&mob.canHearVoice(p))
+            if(PursuerVoiceVolume.audible(band,mob.position().distanceTo(p.position())/mob.hearingMultiplier())&&mob.canHearVoice(p))
                 mob.hear(p.position(),p);
         }
     }
