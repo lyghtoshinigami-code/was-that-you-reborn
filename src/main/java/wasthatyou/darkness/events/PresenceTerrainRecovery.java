@@ -86,7 +86,7 @@ final class PresenceTerrainRecovery {
             for(int i=0;i<inv.getContainerSize();i++){float speed=inv.getItem(i).getDestroySpeed(state);if(speed>best){best=speed;slot=i;}}
             if(slot>=0)equip(b,slot);
         }
-        b.getNavigation().stop();b.lookAtPoint(Vec3.atCenterOf(target));
+        b.getNavigation().stop();if(!b.aimBlock(l,target)){if(breakTicks>0)clearBreak(b,l);return b.aimPending();}
         if(breakTicks%6==0)b.swingBlock();
         var tool=b.getMainHandItem();
         boolean harvest=!state.requiresCorrectToolForDrops()||tool.isCorrectToolForDrops(state);

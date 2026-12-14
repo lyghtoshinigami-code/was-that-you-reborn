@@ -176,7 +176,8 @@ final class PresenceHouseProject {
         if(age-routeProgressAge>80){failedTargets.put(q,age+200);target=null;routeProgress=null;b.getNavigation().stop();phase="replan";return -1;}
         if(b.getEyePosition().distanceToSqr(Vec3.atCenterOf(q))<=16&&b.visibleBlock(l,q)&&!b.getBoundingBox().intersects(new AABB(q))&&l.getEntities(b,new AABB(q)).isEmpty()){
             if(age<nextPlace)return 0;
-            nextPlace=age+10;b.getNavigation().stop();b.lookAtPoint(Vec3.atCenterOf(q));
+            if(!b.aimPlacement(l,q)){if(b.aimPending())return 0;failedTargets.put(q,age+200);target=null;routeProgress=null;return -1;}
+            nextPlace=age+10;b.getNavigation().stop();
             if(!chooseMaterial(b,pillar(site,q))){target=null;return -1;}
             var stack=b.getMainHandItem();BlockState state=((BlockItem)stack.getItem()).getBlock().defaultBlockState();
             if(!state.canSurvive(l,q)||!l.setBlockAndUpdate(q,state)){target=null;return -1;}

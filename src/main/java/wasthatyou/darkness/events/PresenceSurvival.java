@@ -152,6 +152,7 @@ final class PresenceSurvival {
     }
     boolean harvestFood(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,BlockPos pos){
         if(!permitted(level)||!ripeFood(level,pos)||!body.visibleBlock(level,pos)||body.distanceToSqr(Vec3.atCenterOf(pos))>6.25)return false;
+        if(!body.aimBlock(level,pos))return false;
         var state=level.getBlockState(pos);
         var crop=(net.minecraft.world.level.block.CropBlock)state.getBlock();
         var seed=state.is(Blocks.CARROTS)?Items.CARROT:state.is(Blocks.POTATOES)?Items.POTATO:state.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:Items.BEETROOT_SEEDS;
@@ -281,6 +282,7 @@ final class PresenceSurvival {
         for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
             var pos=body.blockPosition().relative(dir,2);
             if(!level.hasChunkAt(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
+            if(!body.aimPlacement(level,pos))return false;
             equip(body,inventory,slot);animate(body,pos);
             if(!level.setBlockAndUpdate(pos,Blocks.FURNACE.defaultBlockState()))return false;
             body.getMainHandItem().shrink(1);inventory.setChanged();last="furnace_placed";return true;
@@ -331,6 +333,7 @@ final class PresenceSurvival {
         for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
             var pos=body.blockPosition().relative(dir,2);
             if(!level.hasChunkAt(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
+            if(!body.aimPlacement(level,pos))return false;
             equip(body,inventory,slot);animate(body,pos);
             if(!level.setBlockAndUpdate(pos,Blocks.CRAFTING_TABLE.defaultBlockState()))return false;
             body.getMainHandItem().shrink(1);inventory.setChanged();rememberTable(level,pos);last="station_placed";return true;
@@ -394,6 +397,7 @@ final class PresenceSurvival {
         if(needsTableForCraft(body,level,inventory)&&count(inventory,x->x.is(Items.CRAFTING_TABLE))==0&&!knowsCraftingTable(body,level)&&age-lastTableCraft>=240&&recipe(body,level,inventory,2,2,List.of(plank,plank,plank,plank),x->x.is(Items.CRAFTING_TABLE),instructed)){lastTableCraft=age;return true;}
         var table=nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE));
         if(table==null)return false;
+        if(!body.aimBlock(level,table))return false;
         body.lookAtPoint(Vec3.atCenterOf(table));
         if(total(body,inventory,x->x.is(Items.WHEAT))>=3&&recipe(body,level,inventory,3,1,List.of(x->x.is(Items.WHEAT),x->x.is(Items.WHEAT),x->x.is(Items.WHEAT)),x->x.is(Items.BREAD),instructed))return true;
         if(wantsFurnace(body,inventory)&&total(body,inventory,x->x.is(Items.FURNACE))==0&&nearby(body,level,p->level.getBlockEntity(p) instanceof FurnaceBlockEntity)==null&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,stone,null,stone,stone,stone,stone),x->x.is(Items.FURNACE),instructed))return true;
@@ -428,12 +432,14 @@ final class PresenceSurvival {
                 var q=home.relative(dir);var state=Blocks.CHEST.defaultBlockState();
                 if(!level.hasChunkAt(q)||!level.getBlockState(q).isAir()||!body.visibleBlock(level,q)||body.distanceToSqr(Vec3.atCenterOf(q))>10||!level.getEntities(body,new net.minecraft.world.phys.AABB(q)).isEmpty()||body.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(q)))continue;
                 if(!state.canSurvive(level,q))continue;
+                if(!body.aimPlacement(level,q))return false;
                 equip(body,inventory,chestSlot);
                 if(level.setBlockAndUpdate(q,state)){body.getMainHandItem().shrink(1);inventory.setChanged();PresenceMemory.get(level).rememberStorage(level,q);animate(body,q);last="chest_placed";return true;}
             }
             return false;
         }
         if(pos==null||!(level.getBlockEntity(pos) instanceof ChestBlockEntity chest))return false;
+        if(!body.aimBlock(level,pos))return false;
         int slot=find(inventory,x->body.soloActive()?surplus(body,level,inventory,x)>0:x.is(ItemTags.LOGS)||x.is(ItemTags.PLANKS)||x.is(Items.COBBLESTONE));
         if(slot<0)return false;
         var stack=inventory.getItem(slot);
@@ -455,6 +461,7 @@ final class PresenceSurvival {
             if(body.distanceToSqr(Vec3.atCenterOf(furnace))>10||!body.visibleBlock(level,furnace))return -1;
             var result=f.getItem(2);
             if(result.isEmpty())return 0;
+            if(!body.aimBlock(level,furnace))return body.aimPending()?0:-1;
             if(!ItemStack.isSameItemSameComponents(expectedSmelt,result)||result.getCount()!=expectedSmelt.getCount()){furnace=null;return -1;}
             var trial=new SimpleContainer(inventory.getContainerSize());
             for(int i=0;i<inventory.getContainerSize();i++)trial.setItem(i,inventory.getItem(i).copy());
@@ -465,6 +472,7 @@ final class PresenceSurvival {
         }
         var pos=nearby(body,level,p->level.getBlockEntity(p) instanceof FurnaceBlockEntity);
         if(pos==null||!(level.getBlockEntity(pos) instanceof FurnaceBlockEntity f)||!f.getItem(0).isEmpty()||!f.getItem(1).isEmpty()||!f.getItem(2).isEmpty())return -1;
+        if(!body.aimBlock(level,pos))return body.aimPending()?0:-1;
         putHeldAway(body,inventory);
         // Prioritize charcoal when light is scarce. Wood is a legitimate fuel,
         // including a second log from the same stack if there are two.
@@ -531,7 +539,7 @@ final class PresenceSurvival {
             last="creeper_approach";return 0;
         }
         if(age<nextHit){retreat(body,creeper,safe);return 0;}
-        body.getNavigation().stop();nextHit=age+20;body.swing(InteractionHand.MAIN_HAND);
+        body.getNavigation().stop();if(!body.aimEntity(level,creeper))return 0;nextHit=age+20;body.swing(InteractionHand.MAIN_HAND);
         if(body.doHurtTarget(creeper)){
             memory.learnSkill(body.getMainHandItem(),"melee");
             if(!creeper.isAlive()){memory.learnTactic("creeper_defeated");retreatingCreeper=null;combatTarget=null;last="creeper_defeated";return 1;}
@@ -615,7 +623,7 @@ final class PresenceSurvival {
             if(age%10==0||body.getNavigation().isDone())body.getNavigation().moveTo(target,1.0);
             return 0;
         }
-        body.getNavigation().stop();if(age<nextHit)return 0;
+        body.getNavigation().stop();if(age<nextHit||!body.aimEntity(level,target))return 0;
         nextHit=age+20;body.swing(InteractionHand.MAIN_HAND);
         if(body.doHurtTarget(target)){
             PresenceMemory.get(level).learnSkill(body.getMainHandItem(),"melee");
@@ -652,7 +660,7 @@ final class PresenceSurvival {
             if(age%10==0)body.getNavigation().moveTo(target,1.1);return 0;
         }
         body.getNavigation().stop();
-        if(age<nextHit)return 0;nextHit=age+20;
+        if(age<nextHit||!body.aimEntity(level,target))return 0;nextHit=age+20;
         body.swing(InteractionHand.MAIN_HAND);
         if(spar){boolean ok=target.hurt(level.damageSources().mobAttack(body),1f);combatTarget=null;return ok?1:-1;}
         boolean hit=body.doHurtTarget(target);

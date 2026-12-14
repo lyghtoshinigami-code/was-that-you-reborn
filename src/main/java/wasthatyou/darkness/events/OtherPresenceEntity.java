@@ -212,6 +212,77 @@ public final class OtherPresenceEntity extends PathfinderMob {
     void lookAtPoint(Vec3 point){
         gaze=point;gazeUntil=age+12;
     }
+    private boolean aimPending;
+    boolean aimPending(){return aimPending;}
+    private net.minecraft.world.phys.BlockHitResult crosshairRay(ServerLevel l,double reach){
+        var eye=getEyePosition();
+        var end=eye.add(calculateViewVector(getXRot(),getYHeadRot()).scale(reach));
+        return l.clip(new net.minecraft.world.level.ClipContext(eye,end,net.minecraft.world.level.ClipContext.Block.OUTLINE,net.minecraft.world.level.ClipContext.Fluid.NONE,this));
+    }
+    private net.minecraft.world.phys.BlockHitResult rayTo(ServerLevel l,Vec3 point){
+        return l.clip(new net.minecraft.world.level.ClipContext(getEyePosition(),point,net.minecraft.world.level.ClipContext.Block.OUTLINE,net.minecraft.world.level.ClipContext.Fluid.NONE,this));
+    }
+    private boolean hitBlock(net.minecraft.world.phys.BlockHitResult hit,BlockPos pos){
+        return hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK&&hit.getBlockPos().equals(pos);
+    }
+    private void aimAt(Vec3 point){
+        getNavigation().stop();
+        lookAtPoint(point);
+        aimPending=true;
+    }
+    boolean aimBlock(ServerLevel l,BlockPos pos){
+        if(!training)return true;
+        if(!l.hasChunkAt(pos))return false;
+        var shape=l.getBlockState(pos).getShape(l,pos);
+        if(shape.isEmpty())return false;
+        var point=shape.bounds().getCenter().add(pos.getX(),pos.getY(),pos.getZ());
+        if(getEyePosition().distanceToSqr(point)>20.25||!hitBlock(rayTo(l,point),pos))return false;
+        var hit=crosshairRay(l,4.5);
+        if(hitBlock(hit,pos)){lookAtPoint(point);return true;}
+        aimAt(point);return false;
+    }
+    boolean aimPlacement(ServerLevel l,BlockPos pos){
+        if(!training)return true;
+        if(!l.hasChunkAt(pos)||!l.getBlockState(pos).isAir())return false;
+        var current=crosshairRay(l,4.5);
+        if(current.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK&&current.getBlockPos().relative(current.getDirection()).equals(pos))return true;
+        // A block is placed against an actual neighboring face, never into thin air.
+        Vec3 best=null;double distance=20.25;
+        for(var dir:net.minecraft.core.Direction.values()){
+            var support=pos.relative(dir);
+            if(!l.hasChunkAt(support)||l.getBlockState(support).getShape(l,support).isEmpty())continue;
+            var face=dir.getOpposite();
+            var point=Vec3.atCenterOf(support).add(face.getStepX()*.499,face.getStepY()*.499,face.getStepZ()*.499);
+            double d=getEyePosition().distanceToSqr(point);if(d>distance)continue;
+            var hit=rayTo(l,point);
+            if(!hitBlock(hit,support)||hit.getDirection()!=face)continue;
+            best=point;distance=d;
+        }
+        if(best!=null)aimAt(best);
+        return false;
+    }
+    boolean aimEntity(ServerLevel l,net.minecraft.world.entity.LivingEntity target){
+        if(!training)return true;
+        var eye=getEyePosition();
+        var point=target.getBoundingBox().getCenter();
+        var end=eye.add(calculateViewVector(getXRot(),getYHeadRot()).scale(3));
+        var box=target.getBoundingBox();
+        var intersection=box.clip(eye,end);
+        if(box.contains(eye)||intersection.isPresent()){
+            double distance=box.contains(eye)?0:eye.distanceToSqr(intersection.get());
+            var block=crosshairRay(l,3);
+            if(block.getType()==net.minecraft.world.phys.HitResult.Type.MISS||eye.distanceToSqr(block.getLocation())>=distance){
+                boolean obstructed=false;
+                for(var other:l.getEntities(this,getBoundingBox().inflate(4))){
+                    if(other==target||!other.isPickable())continue;
+                    var otherBox=other.getBoundingBox();var hit=otherBox.clip(eye,end);
+                    if(otherBox.contains(eye)||hit.isPresent()&&eye.distanceToSqr(hit.get())<distance){obstructed=true;break;}
+                }
+                if(!obstructed){lookAtPoint(point);return true;}
+            }
+        }
+        aimAt(point);return false;
+    }
     private void observePlayerGait(ServerLevel level,ServerPlayer p){
         if(!perceives(p)||distanceToSqr(p)>40*40||p.getAbilities().flying||p.isPassenger()||p.isSpectator()){
             previousPlayerSample=null;previousPlayerGround=true;return;
@@ -406,6 +477,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         for(BlockPos q:BlockPos.betweenClosed(origin.offset(-2,-1,-2),origin.offset(2,2,2))){
             var state=level.getBlockState(q);
             if(!(state.getBlock() instanceof net.minecraft.world.level.block.DoorBlock door)||state.is(net.minecraft.world.level.block.Blocks.IRON_DOOR)||!visibleBlock(level,q)||state.getValue(net.minecraft.world.level.block.DoorBlock.OPEN)==open||distanceToSqr(Vec3.atCenterOf(q))>9)continue;
+            if(!aimBlock(level,q))return false;
             lookAtPoint(Vec3.atCenterOf(q));swing(net.minecraft.world.InteractionHand.MAIN_HAND);
             door.setOpen(this,level,state,q,open);
             PresenceMemory.get(level).learnActivity(level,subject,q,open?"door_open_practiced":"door_close_practiced");return true;
@@ -423,6 +495,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 BlockPos q=blockPosition().relative(dir,2);
                 if(!level.hasChunkAt(q)||!level.getBlockState(q).isAir()||!level.getBlockState(q.below()).isSolidRender(level,q.below())||!visibleBlock(level,q)||!level.getEntities(this,new net.minecraft.world.phys.AABB(q)).isEmpty())continue;
                 if(!place.canSurvive(level,q))continue;
+                if(!aimPlacement(level,q))return false;
                 var held=getMainHandItem();inventory.setItem(i,held);
                 setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,stack);
                 lookAtPoint(Vec3.atCenterOf(q));swing(net.minecraft.world.InteractionHand.MAIN_HAND);
@@ -454,11 +527,11 @@ public final class OtherPresenceEntity extends PathfinderMob {
             case WOOD,MINE -> {if(!workWood(level))finishInstruction(level,false);}
             case OBSERVE -> watchLesson(level,p);
             case WAIT -> {getNavigation().stop();}
-            case OPEN,CLOSE -> finishInstruction(level,doorInteraction(level,instruction==PresenceTraining.Intent.OPEN));
+            case OPEN,CLOSE -> {boolean ok=doorInteraction(level,instruction==PresenceTraining.Intent.OPEN);if(ok||!aimPending)finishInstruction(level,ok);}
             case PICKUP -> finishInstruction(level,pickupNearby(level)>0);
-            case PLACE,BUILD -> finishInstruction(level,placePracticeBlock(level));
-            case CRAFT -> finishInstruction(level,survival.craft(this,level,inventory,true));
-            case DEPOSIT -> finishInstruction(level,survival.deposit(this,level,inventory));
+            case PLACE,BUILD -> {boolean ok=placePracticeBlock(level);if(ok||!aimPending)finishInstruction(level,ok);}
+            case CRAFT -> {boolean ok=survival.craft(this,level,inventory,true);if(ok||!aimPending)finishInstruction(level,ok);}
+            case DEPOSIT -> {boolean ok=survival.deposit(this,level,inventory);if(ok||!aimPending)finishInstruction(level,ok);}
             case SMELT -> {int result=survival.smelt(this,level,inventory);if(result!=0)finishInstruction(level,result>0);}
             case EAT -> {int result=survival.eat(this,level,inventory,true);if(result!=0)finishInstruction(level,result>0);}
             case DEFEND,SPAR -> {int result=survival.fight(this,level,inventory,p,instruction==PresenceTraining.Intent.SPAR,true);if(result!=0)finishInstruction(level,result>0);}
@@ -692,7 +765,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
         var pos=hit.getBlockPos();
         if(!lit(level,pos)||!removableBrush(level,pos,target)||brushCleared>=5||getEyePosition().distanceToSqr(Vec3.atCenterOf(pos))>16)return false;
         if(!pos.equals(brushTarget)){if(brushTarget!=null)level.destroyBlockProgress(getId(),brushTarget,-1);brushTarget=pos.immutable();brushTicks=0;}
-        getNavigation().stop();lookAtPoint(Vec3.atCenterOf(pos));planPhase="clear_obstruction";lastBreakContact=age;
+        getNavigation().stop();planPhase="clear_obstruction";lastBreakContact=age;
+        if(!aimBlock(level,pos)){if(brushTicks>0){level.destroyBlockProgress(getId(),pos,-1);brushTicks=0;}return aimPending;}
         var state=level.getBlockState(pos);
         if(brushTicks==0)equipWoodTool(level,state);
         if(brushTicks%6==0)swingBlock();
@@ -785,7 +859,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
         var currentState=level.getBlockState(woodTarget);
         if(breakingState!=currentState){breakTicks=0;breakingState=currentState;level.destroyBlockProgress(getId(),woodTarget,-1);}
         if(breakTicks==0){equipWoodTool(level,currentState);OtherPresenceConfig.log("BODY breaking wood="+woodTarget);}
-        planPhase="breaking";getNavigation().stop();lookAtPoint(at);lastBreakContact=age;
+        planPhase="breaking";getNavigation().stop();lastBreakContact=age;
+        if(!aimBlock(level,woodTarget)){if(breakTicks>0){level.destroyBlockProgress(getId(),woodTarget,-1);breakTicks=0;}if(aimPending)return true;return failWood(level,"crosshair_occluded");}
         if(breakTicks%6==0)swingBlock();
         int requiredTicks=PresenceActionRules.breakTicks(currentState.getDestroySpeed(level,woodTarget),getMainHandItem().getDestroySpeed(currentState),!currentState.requiresCorrectToolForDrops()||getMainHandItem().isCorrectToolForDrops(currentState),onGround(),isEyeInFluid(net.minecraft.tags.FluidTags.WATER));
         if(requiredTicks>(training?1200:300))return failWood(level,"too_hard");
@@ -1039,6 +1114,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
                     var q=origin.relative(dir);var state=net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState();
                     if(!level.hasChunkAt(q)||!level.getBlockState(q).isAir()||!state.canSurvive(level,q))continue;
+                    if(!aimPlacement(level,q)){if(aimPending){nextLightAction=age+1;return true;}continue;}
                     if(level.setBlockAndUpdate(q,state)){
                         if(slot>=0)inventory.getItem(slot).shrink(1);else hand.shrink(1);
                         inventory.setChanged();lookAtPoint(Vec3.atCenterOf(q));swing(net.minecraft.world.InteractionHand.OFF_HAND);
@@ -1117,7 +1193,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             case FOOD -> {
                 planPhase="harvest_food";
                 if(foodTarget==null||!survival.ripeFood(level,foodTarget)||!visibleBlock(level,foodTarget)){endPlayerGoal(level,false);return;}
-                if(distanceToSqr(Vec3.atCenterOf(foodTarget))<=6.25){boolean ok=survival.harvestFood(this,level,inventory,foodTarget);lastResult=ok?"food_harvested":"food_unavailable";endPlayerGoal(level,ok);return;}
+                if(distanceToSqr(Vec3.atCenterOf(foodTarget))<=6.25){boolean ok=survival.harvestFood(this,level,inventory,foodTarget);if(!ok&&aimPending)return;lastResult=ok?"food_harvested":"food_unavailable";endPlayerGoal(level,ok);return;}
                 if(position().distanceToSqr(resourceProgress)>.16){resourceProgress=position();resourceProgressAge=age;}
                 if(age-resourceProgressAge>80){endPlayerGoal(level,false);return;}
                 if(age%15==0||getNavigation().isDone()){
@@ -1163,26 +1239,26 @@ public final class OtherPresenceEntity extends PathfinderMob {
                     return;
                 }
                 boolean ok=survival.craft(this,level,inventory,true);
-                lastResult=ok?"crafted":"craft_unavailable";endPlayerGoal(level,ok);
+                if(!ok&&aimPending)return;lastResult=ok?"crafted":"craft_unavailable";endPlayerGoal(level,ok);
             }
             case FURNACE -> {
-                planPhase="place_furnace";boolean ok=survival.placeFurnace(this,level,inventory);lastResult=ok?"furnace_placed":"furnace_unavailable";endPlayerGoal(level,ok);
+                planPhase="place_furnace";boolean ok=survival.placeFurnace(this,level,inventory);if(!ok&&aimPending)return;lastResult=ok?"furnace_placed":"furnace_unavailable";endPlayerGoal(level,ok);
             }
             case SMELT -> {
                 planPhase="smelt";int result=survival.smelt(this,level,inventory);if(result!=0){lastResult=result>0?"smelted":"smelt_unavailable";endPlayerGoal(level,result>0);}
             }
             case STATION -> {
                 planPhase="place_station";boolean ok=survival.placeCraftingTable(this,level,inventory);
-                lastResult=ok?"station_placed":"station_unavailable";endPlayerGoal(level,ok);
+                if(!ok&&aimPending)return;lastResult=ok?"station_placed":"station_unavailable";endPlayerGoal(level,ok);
             }
             case BUILD -> {
                 if(solo&&houseProject.wantsWork(this,level,age)){
                     planPhase="build_home";int result=houseProject.tick(this,level,age);
                     if(result!=0){lastResult=result>0?"house_progress":"house_waiting";endPlayerGoal(level,result>0);}
-                }else{planPhase="free_build";boolean ok=placePracticeBlock(level);lastResult=ok?"built":"build_unavailable";endPlayerGoal(level,ok);}
+                }else{planPhase="free_build";boolean ok=placePracticeBlock(level);if(!ok&&aimPending)return;lastResult=ok?"built":"build_unavailable";endPlayerGoal(level,ok);}
             }
             case STORE -> {
-                planPhase="free_store";boolean ok=survival.deposit(this,level,inventory);lastResult=ok?"stored":"storage_unavailable";endPlayerGoal(level,ok);
+                planPhase="free_store";boolean ok=survival.deposit(this,level,inventory);if(!ok&&aimPending)return;lastResult=ok?"stored":"storage_unavailable";endPlayerGoal(level,ok);
             }
             case OBSERVE_MOB -> {
                 planPhase="observe_mob";
@@ -1293,7 +1369,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         // Spectators are not an observation subject, but the training body stays alive.
         if(spectatorExperiment&&!solo){solo=true;OtherPresenceConfig.log("TRAINING spectator independent mode enabled");}
         if(p==null&&instruction!=PresenceTraining.Intent.FREE){instruction=PresenceTraining.Intent.FREE;survival.pauseForLesson(this);cancelWood(level);getNavigation().stop();}
-        age++;
+        age++;aimPending=false;
         if(mode==PresenceRules.Mode.CURIOSITY&&!exiting){
             if(!inventoryRestored){PresenceMemory.get(level).restoreInventory(inventory,this);inventoryRestored=true;}
             if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);
