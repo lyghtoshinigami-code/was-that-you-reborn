@@ -10,6 +10,8 @@ import wasthatyou.darkness.events.ListeningEntity;
 /** Pursuer V5.1: original exported rig and base texture. No emissive layer in DEAD SILENCE. */
 final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
     private final PursuerMorphPlayer morphPlayer;
+    private ListeningEntity discoveryRenderEntity;
+    private org.joml.Matrix4f discoveryCameraToWorld;
     PursuerRenderer(EntityRendererProvider.Context context){
         super(context,new PursuerModel());
         morphPlayer=new PursuerMorphPlayer(context);
@@ -30,9 +32,29 @@ final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
         float visible=entity.repelling()?PursuerPresentation.visibleScale(entity.presentationRepelAge()+partialTick):1.0f;
         withScale(0.70f*(entity.repelling()?entity.getScale():1.0f));
         shadowRadius=0.55f*visible*(entity.repelling()?entity.getScale():1.0f);
-        if(entity.testingLight())light=net.minecraft.client.renderer.LightTexture.pack(Math.max(9,net.minecraft.client.renderer.LightTexture.block(light)),net.minecraft.client.renderer.LightTexture.sky(light));
-        super.render(entity,yaw,partialTick,poses,buffers,light);
+        if(entity.testingLight()){
+            discoveryRenderEntity=entity;
+            discoveryCameraToWorld=new org.joml.Matrix4f(poses.last().pose()).invert();
+        }
+        try{super.render(entity,yaw,partialTick,poses,buffers,light);}
+        finally{discoveryRenderEntity=null;discoveryCameraToWorld=null;}
         if(entity.repelling())PursuerAudio.recoil(net.minecraft.client.Minecraft.getInstance(),entity,true);
+    }
+    @Override public void renderCubesOfBone(PoseStack pose,software.bernie.geckolib.cache.object.GeoBone bone,
+            com.mojang.blaze3d.vertex.VertexConsumer buffer,int light,int overlay,int color){
+        var entity=discoveryRenderEntity;
+        if(entity!=null&&discoveryCameraToWorld!=null){
+            String name=bone.getName();
+            if(name.contains("hand")||name.contains("digit")||name.contains("forearm")||name.contains("upper_arm")){
+                var point=new org.joml.Vector3f();
+                pose.last().pose().transformPosition(point);
+                discoveryCameraToWorld.transformPosition(point);
+                var pos=net.minecraft.core.BlockPos.containing(entity.getX()+point.x,entity.getY()+point.y,entity.getZ()+point.z);
+                int local=entity.level().getBrightness(net.minecraft.world.level.LightLayer.BLOCK,pos);
+                light=net.minecraft.client.renderer.LightTexture.pack(local,net.minecraft.client.renderer.LightTexture.sky(light));
+            }
+        }
+        super.renderCubesOfBone(pose,bone,buffer,light,overlay,color);
     }
 }
 
