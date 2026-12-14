@@ -31,28 +31,33 @@ final class PresenceAutonomy {
         if(v.stock.planks()>=2)return STICKS;
         return v.stock.logs()>0?BOARDS:LOG;
     }
-    static Proposal decide(View v,boolean support,boolean diamond,boolean food){
+    static Proposal decide(View v,boolean support,boolean diamond,boolean food){return decide(v,support,support,diamond,food);}
+    static Proposal decide(View v,boolean shelter,boolean farm,boolean diamond,boolean food){
         var stock=v.stock;
         if(!v.permitted||!v.safe||stock.pick()<2)return null;
         if(v.wheat>=3&&v.food<4&&food)return new Proposal(Project.FOOD,table(v,BREAD));
         if(v.urgent||v.visibleIron)return null;
         // Use an actual observed diamond with a usable tool before routine work.
         if(stock.pick()>=3&&v.visibleDiamond&&diamond)return new Proposal(Project.DIAMOND,DIAMOND);
-        if(support&&!v.hungry){
-            if(!v.home){
+        if(!v.hungry){
+            if(shelter&&!v.home){
                 if(v.build)return new Proposal(Project.SHELTER,SHELTER);
                 if(v.houseBoards&&stock.logs()>=2)return new Proposal(Project.SHELTER,BOARDS);
                 if(v.tree&&stock.logs()<8&&stock.planks()<24)return new Proposal(Project.SHELTER,LOG);
                 if(!v.houseSite&&stock.logs()>2&&stock.planks()<16)return new Proposal(Project.SHELTER,BOARDS);
                 if(!v.houseSite&&stock.logs()+stock.planks()>=16)return new Proposal(Project.SHELTER,SCOUT);
+                // Seek supplies rather than silently abandoning an unfinished house.
+                if(!v.tree&&stock.logs()<8&&stock.planks()<16)return new Proposal(Project.SHELTER,SCOUT);
             }
-            if(v.home||stock.pick()>=3){
+            if(farm&&(v.home||stock.pick()>=3)){
+                if(v.wheat>=3&&v.food<8)return new Proposal(Project.FARM,table(v,BREAD));
                 if(v.seeds==0&&v.grass&&v.food<8)return new Proposal(Project.FARM,SEEDS);
                 if(v.seeds>0&&v.plot&&v.food<8){
                     if(v.hoe)return new Proposal(Project.FARM,SOW);
                     if(stock.stone()>=2)return new Proposal(Project.FARM,sticks(v,2,STONE_HOE));
                     return new Proposal(Project.FARM,STONE);
                 }
+                if(v.food<4&&(v.seeds==0&&!v.grass||v.seeds>0&&!v.plot))return new Proposal(Project.FARM,SCOUT);
             }
         }
         if(diamond&&stock.pick()>=3&&PresenceStrategy.objective(stock)==Objective.MAINTAIN){
@@ -79,12 +84,25 @@ final class PresenceAutonomy {
         var next=decide(v,v.age>=supportAt,v.age>=diamondAt,v.age>=foodAt);
         if(next==null&&v.age>=surveyAt&&v.permitted&&v.safe&&!v.hungry&&!v.visibleIron&&PresenceStrategy.objective(v.stock)==Objective.MAINTAIN&&v.stock.pick()>=4&&v.stock.sword()>=4&&v.stock.axe()>=4)
             next=new Proposal(Project.SURVEY,SCOUT);
+        return offer(next,baseline);
+    }
+    PresenceIronPlan.Plan propose(View v,PresenceIronPlan.Plan baseline,PresenceExperience history,String dimension,long now){
+        var next=decide(v,history.projectReady(dimension,Project.SHELTER,now),history.projectReady(dimension,Project.FARM,now),
+            history.projectReady(dimension,Project.DIAMOND,now),history.projectReady(dimension,Project.FOOD,now));
+        if(next==null&&history.projectReady(dimension,Project.SURVEY,now)&&v.permitted&&v.safe&&!v.hungry&&!v.visibleIron&&PresenceStrategy.objective(v.stock)==Objective.MAINTAIN&&v.stock.pick()>=4&&v.stock.sword()>=4&&v.stock.axe()>=4)
+            next=new Proposal(Project.SURVEY,SCOUT);
+        return offer(next,baseline);
+    }
+    private PresenceIronPlan.Plan offer(Proposal next,PresenceIronPlan.Plan baseline){
         offered=next==null?Project.EQUIPMENT:next.project;
         offeredPlan=next==null?baseline:new PresenceIronPlan.Plan(baseline.objective(),List.of(next.step));
         return offeredPlan;
     }
     void start(PresenceIronPlan.Plan plan,PresenceKnowledge chosen){
         active=plan==offeredPlan&&plan.next()==chosen?offered:Project.EQUIPMENT;
+    }
+    void finish(int age,boolean success,PresenceExperience history,String dimension,long now){
+        history.projectFinished(dimension,active,now,success);finish(age,success);
     }
     void finish(int age,boolean success){
         switch(active){

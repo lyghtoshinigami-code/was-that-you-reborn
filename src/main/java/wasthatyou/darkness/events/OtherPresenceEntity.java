@@ -1479,7 +1479,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(solo){
                 var memory=PresenceMemory.get(level);
                 cognition.finish(age,measuredStock(goal),success,lastResult,memory.experience());
-                autonomy.finish(age,success);
+                autonomy.finish(age,success,memory.experience(),level.dimension().location().toString(),level.getGameTime());
                 farm.resetAttempt();
                 memory.setDirty();
             }
@@ -1770,7 +1770,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             carriedCount(x->x.has(net.minecraft.core.component.DataComponents.FOOD)),carriedCount(x->x.is(net.minecraft.world.item.Items.DIAMOND)),
             table,nearbyTable,carriedCount(x->x.is(net.minecraft.world.item.Items.FURNACE))>0,survival.hasKnownFurnace(this,level),
             carriedCount(x->x.is(net.minecraft.world.item.Items.COAL)||x.is(net.minecraft.world.item.Items.CHARCOAL)),stock);
-        if(!hungry||crop==null)plan=autonomy.propose(autonomousView,plan);
+        if(!hungry||crop==null)plan=autonomy.propose(autonomousView,plan,memory.experience(),level.dimension().location().toString(),level.getGameTime());
         else plan=autonomy.baseline(plan);
         boolean ironDrop=drop!=null&&(drop.getItem().is(net.minecraft.world.item.Items.RAW_IRON)||
             drop.getItem().is(net.minecraft.world.item.Items.IRON_INGOT));
