@@ -13,6 +13,7 @@ import wasthatyou.mind.knowledge.RegionalMemory;
 public final class MindSavedData extends SavedData implements MemoryStorage {
     private final ArchiveWorker worker;
     private RegionalMemory latest;
+    private long completedTick;
     private boolean closed;
 
     public static MemoryStorage mount(MinecraftServer server, Path root) {
@@ -37,11 +38,22 @@ public final class MindSavedData extends SavedData implements MemoryStorage {
         if (!memory.identity().equals(status().committed().identity()))
             throw new IllegalArgumentException("Foreign save");
         latest = memory;
+        completedTick = memory.tick();
         setDirty();
+    }
+
+    @Override public void abortRevision() {
+        latest = null;
+        setDirty(false);
+        worker.abandon();
     }
 
     @Override public void flush() {
         if (closed || latest == null || !isDirty() || !status().writable()) return;
+        if (latest.tick() != completedTick) {
+            abortRevision();
+            return;
+        }
         worker.enqueue(latest.snapshot());
         // Dirty tracks capture. Only a verified disk round trip advances status.committed.
         setDirty(false);
@@ -53,7 +65,8 @@ public final class MindSavedData extends SavedData implements MemoryStorage {
     }
 
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
-        var image = latest == null ? status().committed() : latest.snapshot();
+        var image = latest == null || latest.tick() != completedTick
+            ? status().committed() : latest.snapshot();
         if (image == null) throw new IllegalStateException("No validated snapshot");
         try {
             tag.putByteArray(ArchiveCodec.FIELD, ArchiveCodec.payload(image));

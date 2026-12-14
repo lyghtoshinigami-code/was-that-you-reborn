@@ -162,6 +162,23 @@ class PersistenceLifecycleTest {
         }
     }
 
+    @Test void faultAfterAdvancingTheClockCannotPublishAPartialRevision() throws Exception {
+        var storage = new MindSavedData(root);
+        try (var runtime = enable(storage)) {
+            tick(runtime);
+            assertTrue(storage.isDirty());
+            // Valid as an integer, outside the regional storage domain. Failure follows clock advance.
+            runtime.acceptedSound(A, 0, 20000, 0, System.nanoTime());
+            tick(runtime);
+            assertEquals(ObserverRuntime.Fault.CORE, runtime.fault());
+            assertFalse(storage.isDirty());
+            assertEquals(State.WRITE_FAILED, storage.status().state());
+            runtime.enable();
+            assertFalse(runtime.active());
+        }
+        assertEquals(0, new WorldStore(root).open().tick());
+    }
+
     @Test void failedCommitBlocksFurtherMutationAndPreservesThePreviousPrimary() throws Exception {
         var store = new WorldStore(root);
         store.open();

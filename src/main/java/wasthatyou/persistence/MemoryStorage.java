@@ -17,5 +17,6 @@ public interface MemoryStorage extends AutoCloseable {
     void create();
     void dirty(RegionalMemory memory);
     void flush();
+    void abortRevision();
     @Override void close();
 }

@@ -184,17 +184,16 @@ public final class ObserverRuntime implements AutoCloseable {
             if (overhead < 0) throw new IllegalStateException("Invalid tick start");
             phase = Fault.CORE;
             observer.tick(input);
+            if (storage != null) {
+                phase = Fault.STORAGE;
+                storage.dirty(archive);
+            }
             phase = Fault.ADAPTER;
             long core = elapsed(before);
             long cleanup = timer.getAsLong();
             if (core > peak.nanos()) peak = new Peak(core, observer.ticks(), input.size(),
                 observer.pending(), observer.reviewedThisTick());
             input.clear();
-            if (storage != null) {
-                phase = Fault.STORAGE;
-                storage.dirty(archive);
-                phase = Fault.ADAPTER;
-            }
             if (++windowTick == TickBudget.WINDOW) {
                 windowTick = 0;
                 int occupied = observer.summary().knowledge().occupied();
@@ -205,6 +204,8 @@ public final class ObserverRuntime implements AutoCloseable {
             adapterNanos = 0;
             if (budget.record(core, adapter)) suspend(Fault.BUDGET);
         } catch (RuntimeException failure) {
+            if (storage != null && (phase == Fault.CORE || phase == Fault.STORAGE))
+                storage.abortRevision();
             suspend(phase);
         }
     }

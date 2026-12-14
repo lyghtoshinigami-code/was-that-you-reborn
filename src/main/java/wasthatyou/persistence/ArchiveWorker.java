@@ -104,6 +104,11 @@ final class ArchiveWorker implements AutoCloseable {
             old.readNanos(), elapsed, Math.max(elapsed, old.peakWriteNanos()));
     }
 
+    void abandon() {
+        abandoned = true;
+        pending.set(null);
+    }
+
     @Override public void close() {
         if (closed) return;
         closed = true;
