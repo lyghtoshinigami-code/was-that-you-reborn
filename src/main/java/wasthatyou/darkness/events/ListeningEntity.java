@@ -89,6 +89,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(transforming())return state.setAndContinue(v9Preview()?V9_MORPH:MORPH);
             if(repelling())return state.setAndContinue(v9DarkRepel()?V9_REPEL_DARK:REPEL);
             if(entityData.get(LIGHT_BEHAVIOR)==5)return state.setAndContinue(DISCOVERY);
+            if(crawling())return state.setAndContinue(CRAWL);
             if(entityData.get(LIGHT_BEHAVIOR)==6)return state.setAndContinue(entityData.get(LOCOMOTION)>0?WALK:IDLE);
             if(lightRoaring()||silenceIntro())return state.setAndContinue(ROAR);
             if(lightFleeing()&&entityData.get(LOCOMOTION)>0)return state.setAndContinue(RUN);
@@ -160,13 +161,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         refreshDimensions();
     }
     @Override protected net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose){
+        if(entityData!=null&&v9Preview()&&crawling())return net.minecraft.world.entity.EntityDimensions.scalable(1.6f,1.85f).withEyeHeight(1.25f);
         if(entityData!=null&&v9Preview())
             return net.minecraft.world.entity.EntityDimensions.scalable(1.6f,uprightStage()==0?3.5f:4.35f).withEyeHeight(uprightStage()==0?2.85f:3.65f);
         return super.getDefaultDimensions(pose);
     }
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key){
         super.onSyncedDataUpdated(key);
-        if(key.equals(V9_PREVIEW)||key.equals(UPRIGHT_STAGE))refreshDimensions();
+        if(key.equals(V9_PREVIEW)||key.equals(UPRIGHT_STAGE)||key.equals(CRAWLING))refreshDimensions();
     }
     private static final EntityDataAccessor<Boolean> INVESTIGATING=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> REPEL_AGE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
@@ -243,6 +245,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private Vec3 discoveryStart, discoveryLast;
     private int discoveryStall;
     private static final int DISCOVERY_TICKS=168;
+    private static final EntityDataAccessor<Boolean> CRAWLING=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
+    private static final RawAnimation CRAWL=RawAnimation.begin().thenLoop("animation.pursuer.crawl_2x2");
     private static final RawAnimation DISCOVERY=RawAnimation.begin().thenPlayAndHold("animation.pursuer.testing_light");
     void markNatural(){natural=true;}
     private int tolerance(){
@@ -255,7 +259,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0).add(Attributes.STEP_HEIGHT,0.6);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(ADVANCED_ATTACK,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(ADVANCED_ATTACK,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);builder.define(CRAWLING,false);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     public boolean restingPose(){
         return entityData.get(LOCOMOTION)==0&&entityData.get(LIGHT_BEHAVIOR)==0
@@ -1072,7 +1076,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return true;
     }
     private boolean mobilityReady(){
-        return v9Preview()&&!acousticOnly()&&!nightPatrol()&&!comparisonPreview()&&!repelling()&&!transforming()
+        return v9Preview()&&!crawling()&&!acousticOnly()&&!nightPatrol()&&!comparisonPreview()&&!repelling()&&!transforming()
             &&!silenceIntro()&&lightMode==0&&attackPose==0&&onGround()&&!isInWater()&&!isInLava();
     }
     private boolean advancedReady(){return mobilityReady()&&attackDelay==0;}
@@ -1375,7 +1379,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private Vec3 v9Stride(Vec3 motion){
         double horizontal=motion.horizontalDistance();
         if(horizontal<=0.000001)return motion;
-        double limit=stalking()&&!runIntent?0.10:PursuerHuntRules.v9Step(runIntent);
+        double limit=crawling()?0.10:stalking()&&!runIntent?0.10:PursuerHuntRules.v9Step(runIntent);
         double step=Math.min(horizontal,limit);
         var path=getNavigation().getPath();
         if(onGround()&&!isInWater()&&!isInLava()&&!targeting()&&attackPose==0&&horizontal>0.008
@@ -1480,10 +1484,44 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         getNavigation().stop();setRunIntent(false);ignoreUntil=tickCount+(acousticOnly()?200:20);roamGoal=null;roamRetry=tickCount+4;
         if(natural)discard();
     }
+    public boolean crawling(){return entityData.get(CRAWLING);}
+    private int crawlUntil;
+    private boolean standingRoom(Vec3 at){
+        double scale=getScale(), half=0.8*scale;
+        var box=new net.minecraft.world.phys.AABB(at.x-half,at.y,at.z-half,at.x+half,at.y+3.5*scale,at.z+half);
+        return level().noCollision(this,box);
+    }
+    private void crawl(boolean value){
+        if(crawling()==value)return;
+        if(value){lowerPosture();setRunIntent(false);crawlUntil=tickCount+20;}
+        entityData.set(CRAWLING,value);
+    }
+    private Path createCrawlAwarePath(BlockPos goal){
+        var nav=getNavigation();
+        Path normal=nav.createPath(goal,0);
+        if(!v9Preview()||crawling()||attackPose>0||lightMode==5||repelling()||transforming()||normal!=null&&normal.canReach())return normal;
+        crawl(true);
+        // The node evaluator snapshots the actual entity dimensions when constructing a path.
+        nav.stop();
+        Path low=nav.createPath(goal,0);
+        if(low!=null&&low.canReach()&&darkPath(low))return low;
+        if(standingRoom(position()))crawl(false);
+        return normal;
+    }
+    private void updateCrawl(){
+        if(!crawling())return;
+        if(tickCount<crawlUntil||!standingRoom(position()))return;
+        Path path=getNavigation().getPath();
+        if(path!=null&&!path.isDone()){
+            for(int i=path.getNextNodeIndex();i<path.getNodeCount();i++)
+                if(!standingRoom(path.getEntityPosAtNode(this,i)))return;
+        }
+        crawl(false);
+    }
     private Path route(Vec3 target){
         if(!inside(target)||!level().hasChunkAt(BlockPos.containing(target)))return null;
         if(bodyLight(target)>tolerance())return null;
-        var path=getNavigation().createPath(BlockPos.containing(target.x,target.y,target.z),0);
+        var path=createCrawlAwarePath(BlockPos.containing(target.x,target.y,target.z));
         if(path==null||!path.canReach())return null;
         if(failedWaypoint!=null&&tickCount<avoidUntil){
             for(int i=path.getNextNodeIndex();i<Math.min(path.getNodeCount(),path.getNextNodeIndex()+3);i++)
@@ -1498,7 +1536,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!inside(target)||!level().hasChunkAt(BlockPos.containing(target)))return null;
         int safe=tolerance();
         double initial=position().distanceTo(target);
-        Path direct=getNavigation().createPath(BlockPos.containing(target),0);
+        Path direct=createCrawlAwarePath(BlockPos.containing(target));
         if(usefulHuntPath(direct,target,initial,safe))return direct;
         Path best=null;double bestDistance=initial-0.35;int attempts=0;
         // Bounded alternative approach points; never load chunks or teleport.
@@ -1511,7 +1549,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 Vec3 point=Vec3.atBottomCenterOf(at);
                 if(!inside(point)||bodyLight(point)>safe||point.distanceTo(target)>=bestDistance)continue;
                 if(++attempts>12)return best;
-                Path path=getNavigation().createPath(at,0);
+                Path path=createCrawlAwarePath(at);
                 if(!usefulHuntPath(path,target,initial,safe))continue;
                 double end=path.getEntityPosAtNode(this,path.getNodeCount()-1).distanceTo(target);
                 if(end<bestDistance){best=path;bestDistance=end;}
@@ -1824,6 +1862,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         clearBoundary();holdPosition();setNoAi(false);
     }
     private void beginDiscoveryClip(ServerPlayer witness){
+        if(crawling()&&!standingRoom(position())){stopDiscovery();return;}
+        if(crawling())crawl(false);
         cancelStrike();lowerPosture();holdPosition();faceBoundary(witness.position());
         clearHuntEvidence();setNoAi(true);lockedBodyYaw=yBodyRot;
         discoveryWitness=witness.getUUID();discoveryAge=0;discoveryGoal=null;
@@ -1950,6 +1990,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         unsupportedTicks=0;
+        updateCrawl();
         int safe=tolerance();
         int ownLight=bodyLight(position());
         // Actual lava immersion is a trapped-body exit, not the scripted LIGHT REPEL.
