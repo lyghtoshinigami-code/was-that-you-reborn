@@ -1,0 +1,41 @@
+package wasthatyou.darkness.events;
+
+import net.minecraft.world.entity.ai.control.MoveControl;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
+
+/** Navigation selects waypoints. Movement consumes local input, never sets yaw.
+ * Vanilla collision, friction, gravity and jump control remain authoritative. */
+final class PresenceMoveControl extends MoveControl {
+    private final OtherPresenceEntity body;
+    PresenceMoveControl(OtherPresenceEntity body){super(body);this.body=body;}
+    @Override public void tick(){
+        if(!body.trainingActive()){super.tick();return;}
+        if(operation==Operation.JUMPING){
+            if(body.onGround())operation=Operation.WAIT;
+            else return; // retain horizontal input until landing
+        }
+        if(operation!=Operation.MOVE_TO){
+            body.setZza(0);body.setXxa(0);body.setSpeed(0);
+            operation=Operation.WAIT;return;
+        }
+        operation=Operation.WAIT;
+        double dx=wantedX-body.getX(),dy=wantedY-body.getY(),dz=wantedZ-body.getZ();
+        double horizontal=dx*dx+dz*dz;
+        if(horizontal+dy*dy<.0025){body.setZza(0);body.setXxa(0);body.setSpeed(0);return;}
+        var axes=PresenceMovementInput.project(dx,dz,body.getYRot());
+        // Backward and sideways input cannot initiate sprinting.
+        if(axes.forward()<.7f)body.setSprinting(false);
+        float speed=(float)(speedModifier*body.getAttributeValue(Attributes.MOVEMENT_SPEED));
+        body.setSpeed(speed);
+        body.setZza(axes.forward());body.setXxa(axes.strafe());
+        BlockPos pos=body.blockPosition();
+        var state=body.level().getBlockState(pos);
+        var shape=state.getCollisionShape(body.level(),pos);
+        boolean obstacle=!shape.isEmpty()&&body.getY()<shape.max(net.minecraft.core.Direction.Axis.Y)+pos.getY()&&!state.is(BlockTags.DOORS)&&!state.is(BlockTags.FENCES);
+        if((dy>body.maxUpStep()&&horizontal<Math.max(1.0,body.getBbWidth()))||obstacle){
+            body.getJumpControl().jump();operation=Operation.JUMPING;
+        }
+    }
+}

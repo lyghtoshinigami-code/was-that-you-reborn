@@ -47,14 +47,11 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private void rotatePlayer(Vec3 desired){
         var delta=desired.subtract(getEyePosition());
         if(delta.lengthSqr()<.0001)return;
-        boolean moving=!getNavigation().isDone();
         float yaw=(float)(Math.atan2(delta.z,delta.x)*180/Math.PI)-90f;
         float pitch=(float)(-Math.atan2(delta.y,delta.horizontalDistance())*180/Math.PI);
         float current=getYRot();
         float diff=net.minecraft.util.Mth.wrapDegrees(yaw-current);
-        // A traveling body follows its movement heading; modest look adjustments
-        // are applied to the whole torso, not a separately turning head.
-        if(moving)diff=net.minecraft.util.Mth.clamp(diff,-24f,24f);
+        // Camera yaw is independent of the path follower's movement vector.
         setYRot(current+net.minecraft.util.Mth.clamp(diff,-30f,30f));
         setXRot(net.minecraft.util.Mth.clamp(getXRot()+net.minecraft.util.Mth.clamp(pitch-getXRot(),-22f,22f),-90f,90f));
         alignPlayerYaw();
@@ -389,11 +386,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
         double desiredSpeed=training&&gait==PresenceLocomotion.Gait.WALK?walkCalibration:training&&gait==PresenceLocomotion.Gait.RUN?runCalibration:PresenceLocomotion.speed(gait);
         locomotionSpeed+=(desiredSpeed-locomotionSpeed)*.25;
         var attribute=getAttribute(Attributes.MOVEMENT_SPEED);if(attribute!=null)attribute.setBaseValue(locomotionSpeed);
-        setSprinting(gait==PresenceLocomotion.Gait.RUN||gait==PresenceLocomotion.Gait.RUN_JUMP);
+        boolean forwardTravel=!training||!moving||PresenceMovementInput.project(ahead.x,ahead.z,getYRot()).forward()>.7;
+        setSprinting(forwardTravel&&(gait==PresenceLocomotion.Gait.RUN||gait==PresenceLocomotion.Gait.RUN_JUMP));
         setShiftKeyDown(gait==PresenceLocomotion.Gait.CROUCH);
         // In solo practice, ordinary navigation handles steps. Occasional sprint
         // hops are spaced far apart, on actual flat unobstructed travel only.
-        if(training&&gait==PresenceLocomotion.Gait.RUN&&longTrip&&safeRun&&!working&&onGround()&&age-lastHop>100&&age%20==0&&freeChoiceRandom.nextInt(5)==0&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.9,0))){
+        if(training&&isSprinting()&&gait==PresenceLocomotion.Gait.RUN&&longTrip&&safeRun&&!working&&onGround()&&age-lastHop>100&&age%20==0&&freeChoiceRandom.nextInt(5)==0&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.9,0))){
             lastHop=age;getJumpControl().jump();
         }
         if(!training&&gait==PresenceLocomotion.Gait.RUN_JUMP&&safeRun&&onGround()&&age-lastHop>=12&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.75,0))){
@@ -1347,7 +1345,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
     public OtherPresenceEntity(EntityType<? extends OtherPresenceEntity> type,Level level){super(type,level);setPersistenceRequired();
         lookControl=new net.minecraft.world.entity.ai.control.LookControl(this){
             @Override public void tick(){if(!playerTurn())super.tick();}
-        };if(getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav){nav.setCanOpenDoors(true);nav.setCanFloat(true);}}
+        };
+        moveControl=new PresenceMoveControl(this);
+        if(getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav){nav.setCanOpenDoors(true);nav.setCanFloat(true);}}
     public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,20).add(Attributes.MOVEMENT_SPEED,0.25).add(Attributes.FOLLOW_RANGE,40).add(Attributes.ATTACK_DAMAGE,2);}
     @Override protected void registerGoals(){
         goalSelector.addGoal(0,new net.minecraft.world.entity.ai.goal.FloatGoal(this));
