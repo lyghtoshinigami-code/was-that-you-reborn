@@ -30,6 +30,7 @@ final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
         float visible=entity.repelling()?PursuerPresentation.visibleScale(entity.presentationRepelAge()+partialTick):1.0f;
         withScale(0.70f*(entity.repelling()?entity.getScale():1.0f));
         shadowRadius=0.55f*visible*(entity.repelling()?entity.getScale():1.0f);
+        if(entity.testingLight())light=net.minecraft.client.renderer.LightTexture.pack(Math.max(9,net.minecraft.client.renderer.LightTexture.block(light)),net.minecraft.client.renderer.LightTexture.sky(light));
         super.render(entity,yaw,partialTick,poses,buffers,light);
         if(entity.repelling())PursuerAudio.recoil(net.minecraft.client.Minecraft.getInstance(),entity,true);
     }
