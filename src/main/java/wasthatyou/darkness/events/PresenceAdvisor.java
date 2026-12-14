@@ -17,18 +17,19 @@ import java.util.concurrent.CompletableFuture;
  */
 final class PresenceAdvisor {
     enum Route {
-        CAVE("inspect seen entrance","visible reachable opening",80,"reach entrance","blocked entry"),
-        TRAIL("revisit earlier workings","remembered trail",140,"reach last waypoint","changed path"),
-        STAIR("excavate a descent","supported face and usable pick",240,"stand on step","unsafe floor"),
-        FRONTIER("continue surveying","marked return trail and light",120,"reach next opening","depleted"),
-        RETURN("bank partial yield or abandon fruitless survey","exit trail and ore or three fruitless legs",120,"reach origin","lost trail");
+        CAVE("one seen entrance","inspect seen entrance","visible reachable opening",80,"reach entrance","blocked entry"),
+        TRAIL("loaded site within 64 blocks","revisit earlier workings","remembered trail",140,"reach last waypoint","changed path"),
+        STAIR("one supported step, depth <= 24","excavate a descent","supported face and usable pick",240,"stand on step","unsafe floor"),
+        FRONTIER("16 legs and 42 waypoints","continue surveying","marked return trail and light",120,"reach next opening","depleted"),
+        RETURN("recorded waypoints only","bank partial yield or abandon fruitless survey","exit trail and ore or three fruitless legs",120,"reach origin","lost trail");
 
         final Skill contract;
-        Route(String purpose,String requires,int ticks,String success,String failure){
-            contract=new Skill(name(),purpose,requires,ticks,success,failure);
+        Route(String limit,String purpose,String requires,int ticks,String success,String failure){
+            contract=new Skill(name(),purpose,List.of(),requires,limit,ticks,success,failure);
         }
     }
-    record Skill(String id,String purpose,String requires,int ticks,String success,String failure) {}
+    record Skill(String id,String purpose,List<String> parameters,String requires,String limit,
+                 int ticks,String success,String failure) {}
     record Outcome(PresenceKnowledge skill,PresenceExperience.Result result,int gained) {}
     record Context(PresenceIronPlan.Plan plan, PresenceStrategy.Stock stock,int coal,int health,int hunger,
                    int minePriority,int surveyPriority,boolean sky,boolean dark,int knownSites,int productiveSites,
@@ -110,8 +111,8 @@ final class PresenceAdvisor {
         var gson=new Gson();
         var catalog=new ArrayList<Skill>();
         for(var route:c.alternatives)catalog.add(route.contract);
-        for(var s:c.plan.steps())catalog.add(new Skill(s.name(),s.goal.name(),s.requires,s.ticks,s.success,
-            s.bench()?"recipe or table unavailable":"missing inputs or blocked"));
+        for(var s:c.plan.steps())catalog.add(new Skill(s.name(),s.goal.name(),List.of(),s.requires,
+            s.limit(),s.ticks,s.success,s.failure()));
         var request=new JsonObject();
         String prompt="""
             Minecraft survival. Propose a hierarchical plan. Rank every available route once,

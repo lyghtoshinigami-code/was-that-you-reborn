@@ -1012,6 +1012,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(!aimBlock(level,pos)){if(brushTicks>0){level.destroyBlockProgress(getId(),pos,-1);brushTicks=0;}return aimPending;}
         var state=level.getBlockState(pos);
         if(brushTicks==0)equipWoodTool(level,state);
+        if(state.requiresCorrectToolForDrops()&&!getMainHandItem().isCorrectToolForDrops(state))return false;
         if(brushTicks%6==0)swingBlock();
         int needed=PresenceActionRules.breakTicks(state.getDestroySpeed(level,pos),getMainHandItem().getDestroySpeed(state),!state.requiresCorrectToolForDrops()||getMainHandItem().isCorrectToolForDrops(state),onGround(),isEyeInFluid(net.minecraft.tags.FluidTags.WATER));
         if(needed>1200)return false;
@@ -1058,7 +1059,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                             if(eye.distanceToSqr(Vec3.atCenterOf(q))>16)continue;
                             if(!accessibleResource(level,eye,q))continue;
                         }
-                        if(paths++>=12)break;
+                        if(solo&&paths++>=12)break;
                         Path candidate=getNavigation().createPath(stand,0);
                         if(candidate!=null&&candidate.canReach()){path=candidate;break;}
                     }
@@ -1662,7 +1663,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 }
             }
         }
-        if(training&&survival.craftLight(this,level,inventory)){planPhase="craft_light_from_inventory";return true;}
+        if(training&&survival.craftLight(this,level,inventory)){nextLightAction=age+10;planPhase="craft_light_from_inventory";return true;}
         // Return only to a location that was actually seen in light.
         if(autonomousMining&&!mineReturnTrail.isEmpty()){lastResult="mine_light_lost";endPlayerGoal(level,false);}
         if(mineReturning&&!mineReturnTrail.isEmpty())return returnFromMine(level);

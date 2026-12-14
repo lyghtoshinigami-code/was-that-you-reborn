@@ -41,6 +41,31 @@ enum PresenceKnowledge {
     PresenceKnowledge(Goal goal, int ticks, String requires, String success) {
         this.goal=goal; this.ticks=ticks; this.requires=requires; this.success=success;
     }
+    String limit(){
+        return switch(goal){
+            case MINE,WOOD -> "visible block within four blocks, mobGriefing";
+            case CRAFT -> bench()?"one 3x3 recipe at table":"one 2x2 recipe";
+            case SMELT -> "real fuel, furnace clock, own output";
+            case STATION,FURNACE,BUILD -> "reachable face, real materials, mobGriefing";
+            case FOOD -> "visible ripe crop only";
+            case COLLECT -> "free capacity and physical pickup";
+            case EXPLORE,OBSERVE_MOB -> "local navigable area";
+            case STORE -> "surplus only";
+            default -> "not callable";
+        };
+    }
+    String failure(){
+        return switch(goal){
+            case MINE,WOOD -> "occlusion, unsafe floor, tool or drop lost";
+            case CRAFT -> "recipe mismatch, missing input or no space";
+            case SMELT -> "fuel exhausted, station lost or no capacity";
+            case STATION,FURNACE,BUILD -> "collision, no support or denied";
+            case FOOD -> "crop changed or no seed";
+            case STORE,COLLECT -> "unreachable or full";
+            case EXPLORE,OBSERVE_MOB -> "route or target lost";
+            default -> "unavailable";
+        };
+    }
     boolean bench() {
         return switch(this) {
             case WOOD_PICK, STONE_PICK, KILN, IRON_PICK, IRON_SWORD, IRON_AXE, ARMOR -> true;
