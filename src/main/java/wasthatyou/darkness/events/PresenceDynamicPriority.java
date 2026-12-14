@@ -9,6 +9,27 @@ import static wasthatyou.darkness.events.PresencePlayerBrain.Goal;
 /** Recomputed evidence, bounded urgency, outcome feedback and commitment.
  * An absent candidate is not executable; a high score never makes it feasible. */
 final class PresenceDynamicPriority {
+    enum Trigger { ORE, CAVE, SHORTAGE, THREAT, STALL, HARVEST }
+    private record Pulse(Goal goal,double strength,int start,int duration) {
+        double value(int now) {
+            long elapsed=(long)now-start;
+            return elapsed<0||elapsed>=duration?0:strength*(duration-elapsed)/duration;
+        }
+    }
+    private final EnumMap<Trigger,Pulse> pulses=new EnumMap<>(Trigger.class);
+    void stimulate(Trigger trigger,Goal goal,double intensity,int duration) {
+        if(goal!=Goal.NONE&&Double.isFinite(intensity)&&duration>0)
+            pulses.put(trigger,new Pulse(goal,Math.clamp(intensity,-40,40),tick,Math.min(600,duration)));
+    }
+    void clear(Trigger reason){pulses.remove(reason);}
+    void veto(Goal g){candidates.remove(g);}
+    void assess(Goal g,boolean possible,int cost,int risk,int feedback,boolean continuing){
+        if(!possible){ veto(g);return; }
+        add(g,-Math.clamp(cost,0,480)/40.0,"time");
+        add(g,-Math.clamp(risk,0,24),"risk");
+        add(g,Math.clamp(feedback,-12,6),"experience");
+        if(continuing)add(g,9,"continuity");
+    }
     private record Signal(double score,String reason){}
     private final EnumMap<Goal,Signal> candidates=new EnumMap<>(Goal.class);
     private final EnumMap<Goal,Double> scores=new EnumMap<>(Goal.class);
@@ -21,16 +42,17 @@ final class PresenceDynamicPriority {
     private String lastSwitchReason="none";
     void begin(int age){tick=age;candidates.clear();scores.clear();}
     void offer(Goal goal,double base,String reason){
-        if(goal==Goal.NONE)return;
+        if(goal==Goal.NONE||!Double.isFinite(base))return;
         var old=candidates.get(goal);
         if(old==null||base>old.score())candidates.put(goal,new Signal(base,reason));
     }
     void add(Goal goal,double amount,String reason){
         var old=candidates.get(goal);
-        if(old!=null&&amount!=0)candidates.put(goal,new Signal(old.score()+amount,old.reason()+";"+reason));
+        if(old!=null&&amount!=0&&Double.isFinite(amount))candidates.put(goal,new Signal(old.score()+amount,old.reason()+";"+reason));
     }
     Goal rank(Goal running,ToDoubleFunction<Goal> temperament){
         waiting.keySet().removeIf(g->!candidates.containsKey(g)||g==running);
+        pulses.values().removeIf(p->p.value(tick)==0);
         winner=Goal.NONE;
         for(var entry:candidates.entrySet()){
             var g=entry.getKey();
@@ -41,7 +63,10 @@ final class PresenceDynamicPriority {
             double recovery=successAge<160?10*(1-successAge/160.0):0;
             double penalty=failureAge<400?Math.min(24,6*failures.getOrDefault(g,0))*(1-failureAge/400.0):0;
             double mood=Math.max(-8,Math.min(8,(temperament.applyAsDouble(g)-1)*8));
-            scores.put(g,entry.getValue().score()+urgency+mood-recovery-penalty);
+            double drive=0;
+            for(var pulse:pulses.values())if(pulse.goal()==g)drive+=pulse.value(tick);
+            double net=entry.getValue().score()+Math.clamp(drive,-45,45)+urgency+mood-recovery-penalty;
+            scores.put(g,Math.clamp(net,-200,200));
             if(winner==Goal.NONE||score(g)>score(winner))winner=g;
         }
         return winner;
@@ -56,6 +81,7 @@ final class PresenceDynamicPriority {
         lastSwitch=age;lastSwitchReason=from+"->"+to;
     }
     void finished(Goal goal,int age,boolean success){
+        tick=age;
         if(goal==Goal.NONE)return;
         waiting.remove(goal);
         if(success){successAt.put(goal,age);failures.remove(goal);failureAt.remove(goal);}
@@ -69,6 +95,6 @@ final class PresenceDynamicPriority {
             var g=ordered.get(i);if(i>0)out.append(", ");
             out.append(g).append("=").append(Math.round(score(g))).append("(").append(candidates.get(g).reason()).append(")");
         }
-        return out.append("] switch=").append(lastSwitchReason).toString();
+        return out.append("] triggers=").append(pulses.keySet()).append(" switch=").append(lastSwitchReason).toString();
     }
 }

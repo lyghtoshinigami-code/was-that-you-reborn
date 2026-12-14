@@ -39,9 +39,7 @@ final class PresenceTraversal {
         return loaded(l,BlockPos.containing(p))&&l.noCollision(b,box);
     }
     private static boolean material(ItemStack x){
-        if(x.isEmpty()||!(x.getItem() instanceof BlockItem block))return false;
-        var s=block.getBlock().defaultBlockState();
-        return s.is(Blocks.DIRT)||s.is(Blocks.COBBLESTONE)||s.is(Blocks.COBBLED_DEEPSLATE)||s.is(Blocks.STONE)||s.is(BlockTags.PLANKS);
+        return PresenceEngineering.material(x);
     }
     private static int blocks(OtherPresenceEntity b){
         int n=material(b.getMainHandItem())?b.getMainHandItem().getCount():0;
@@ -93,12 +91,17 @@ final class PresenceTraversal {
         }
         return null;
     }
+    private int nextSweep;
     Plan nearby(OtherPresenceEntity b,ServerLevel l,int age,boolean descending){
         Plan best=null;double score=-Double.MAX_VALUE;
         var origin=b.blockPosition();
+        int[] heights=descending?new int[]{-2,-3,-4,-5,-6,-8,-12,-16,0}:new int[]{0,1,2,-2,3,-3,4,-4,5,-5,6,8};
+        int sweep=nextSweep++;
         for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++){
             if(dx==0&&dz==0)continue;
-            for(int dy:new int[]{-2,-3,-4,-5,-6,-8,-12,-16,0,1,2,3,4,5,6,8}){
+            int start=Math.floorMod(dx*7+dz+sweep*2,heights.length);
+            for(int i=0;i<2;i++){
+                int dy=heights[(start+i)%heights.length];
                 var q=origin.offset(dx,dy,dz);var p=evaluate(b,l,q,age);if(p==null)continue;
                 double v=(descending?-dy*1.2:Math.abs(dy)*.2)+(p.mode()==Mode.WATER?4:p.mode()==Mode.GAP?3:0)-origin.distSqr(q)*.025;
                 if(v>score){score=v;best=p;}
@@ -121,7 +124,10 @@ final class PresenceTraversal {
     boolean tick(OtherPresenceEntity b,ServerLevel l,int age){
         if(plan==null)return false;
         var to=Vec3.atBottomCenterOf(plan.target());var delta=to.subtract(b.position());
-        if(age-started>220||b.isInLava()){finish(b,l,age,false);return false;}
+        if(age-started>220||b.isInLava()||!loaded(l,plan.target())||hazardous(l,plan.target())
+                ||hazardous(l,plan.target().below())||!l.getWorldBorder().isWithinBounds(plan.target())
+                ||plan.mode()==Mode.WATER&&(!water(l,plan.target())||!water(l,plan.target().below()))
+                ||plan.mode()!=Mode.WATER&&!OtherPresenceEvents.validGround(l,plan.target())){finish(b,l,age,false);return false;}
         if(delta.horizontalDistanceSqr()<.64&&Math.abs(delta.y)<1.0&&(b.onGround()||b.isInWater())){finish(b,l,age,true);return false;}
         if(plan.mode()==Mode.TOWER&&placed<plan.height()){
             var base=b.blockPosition();
@@ -133,9 +139,11 @@ final class PresenceTraversal {
             b.lookAtPoint(Vec3.atCenterOf(pillar.below()));
             if(age-stepAt>22){finish(b,l,age,false);return false;}
             if(b.getY()>=pillar.getY()+1.0&&l.getBlockState(pillar).isAir()&&l.getEntities(b,new AABB(pillar)).isEmpty()&&material(b.getMainHandItem())){
-                var held=b.getMainHandItem();var state=PresencePlacement.orient(((BlockItem)held.getItem()).getBlock().defaultBlockState(),b.getDirection(),Direction.UP);
-                if(!state.canSurvive(l,pillar)||!l.setBlockAndUpdate(pillar,state)){finish(b,l,age,false);return false;}
-                PresenceMemory.get(l).placedWood(l,pillar,false);held.shrink(1);b.recoveryInventory().setChanged();b.swing(InteractionHand.MAIN_HAND);placed++;pillar=null;
+                if(!PresenceEngineering.place(b,l,pillar)){
+                    if(!b.aimPending())finish(b,l,age,false);
+                    return true;
+                }
+                placed++;pillar=null;
             }
             return true;
         }

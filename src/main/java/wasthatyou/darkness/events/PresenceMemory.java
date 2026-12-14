@@ -41,6 +41,8 @@ public final class PresenceMemory extends SavedData {
         if(houseSite(l)==null||houseComplete(l))return;
         houseSite=null;houseWood="";houseComplete=false;setDirty();
     }
+    private final PresenceExperience experience=new PresenceExperience();
+    PresenceExperience experience(){ return experience; }
     private final PresenceSpatialMemory spatial=new PresenceSpatialMemory();
     PresenceSpatialMemory spatial(){return spatial;}
     private BlockPos home,houseSite,storage,workFurnace,workTable;
@@ -89,6 +91,7 @@ public final class PresenceMemory extends SavedData {
         if(changed)setDirty();
     }
     void clearInventory(){
+        experience.clearIntent();
         for(int i=0;i<carried.size();i++)carried.set(i,net.minecraft.world.item.ItemStack.EMPTY);
         setDirty();
     }
@@ -142,6 +145,7 @@ public final class PresenceMemory extends SavedData {
         if(n.contains("storage_pos",Tag.TAG_LONG)){m.storage=BlockPos.of(n.getLong("storage_pos"));m.storageDimension=n.getString("storage_dimension");}
         if(n.contains("work_furnace",Tag.TAG_LONG)){m.workFurnace=BlockPos.of(n.getLong("work_furnace"));m.workFurnaceDimension=n.getString("work_furnace_dim");}
         if(n.contains("work_table",Tag.TAG_LONG)){m.workTable=BlockPos.of(n.getLong("work_table"));m.workTableDimension=n.getString("work_table_dim");}
+        m.experience.load(n.getCompound("solo_experience"));
         m.spatial.load(n.getCompound("strategic_memory"));
         m.woodOrigin.load(n.getCompound("wood_origin"));
         m.houseWood=n.getString("house_wood");
@@ -150,6 +154,7 @@ public final class PresenceMemory extends SavedData {
         return m;
     }
     @Override public CompoundTag save(CompoundTag n,HolderLookup.Provider provider){
+        n.put("solo_experience",experience.save());
         n.put("strategic_memory",spatial.save());
         n.put("wood_origin",woodOrigin.save());
         if(autoOwner!=null)n.putUUID("auto_owner",autoOwner);

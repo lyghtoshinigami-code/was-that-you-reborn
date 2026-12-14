@@ -8,10 +8,20 @@ final class PresencePlayerBrain {
     private final EnumMap<Goal,Integer> retry=new EnumMap<>(Goal.class);
     private final EnumMap<Goal,Integer> failures=new EnumMap<>(Goal.class);
     private Goal goal=Goal.NONE;
-    private int deadline,nextDecision;
+    private int deadline,nextDecision,pausedAt=-1;
+    private final PresenceControl control=new PresenceControl();
+    PresenceControl control(){ return control; }
+    boolean paused(){ return pausedAt>=0; }
+    void suspend(int tick){ if(goal!=Goal.NONE && !paused()) pausedAt=tick; }
+    int resume(int tick) {
+        if(!paused()) return 0;
+        int elapsed=Math.max(0,tick-pausedAt);
+        deadline+=elapsed;pausedAt=-1;
+        return elapsed;
+    }
     Goal goal(){return goal;}
     boolean ready(int tick){return tick>=nextDecision;}
-    boolean expired(int tick){return goal!=Goal.NONE&&tick>=deadline;}
+    boolean expired(int tick){return !paused()&&goal!=Goal.NONE&&tick>=deadline;}
     boolean available(Goal g,int tick){return tick>=retry.getOrDefault(g,0);}
     Goal choose(int tick,int logs,int planks,int sticks,int stone,boolean pick,boolean table,boolean nearbyTable,boolean drop,boolean permitted,boolean food,boolean upgrade,boolean smelt,boolean furnace){
         if(permitted&&food&&available(Goal.FOOD,tick))return Goal.FOOD;
@@ -84,14 +94,15 @@ final class PresencePlayerBrain {
         for(var entry:weights.entrySet()){draw-=entry.getValue();if(draw<0)return entry.getKey();}
         return Goal.EXPLORE;
     }
-    void start(Goal next,int tick){if(previous==next)repetitions++;else{previous=next;repetitions=1;}goal=next;deadline=tick+(next==Goal.EXPLORE?520:next==Goal.COLLECT?180:next==Goal.SMELT?2400:next==Goal.MINE?3600:next==Goal.WOOD?1800:440);}
+    void start(Goal next,int tick){pausedAt=-1;if(previous==next)repetitions++;else{previous=next;repetitions=1;}goal=next;deadline=tick+(next==Goal.EXPLORE?520:next==Goal.COLLECT?180:next==Goal.SMELT?2400:next==Goal.MINE?3600:next==Goal.WOOD?1800:440);}
     void finish(int tick,boolean success){
+        pausedAt=-1;
         if(goal!=Goal.NONE){
             int streak=success?0:Math.min(5,failures.getOrDefault(goal,0)+1);
             failures.put(goal,streak);retry.put(goal,tick+PresenceActionRules.retryDelay(success,streak));
         }
         goal=Goal.NONE;nextDecision=tick+(success?12:20);
     }
-    void interrupt(){goal=Goal.NONE;}
-    String status(int tick){return goal+" deadline="+Math.max(0,deadline-tick)+" failures="+failures;}
+    void interrupt(){goal=Goal.NONE;pausedAt=-1;}
+    String status(int tick){return goal+" owner="+control.owner()+" paused="+paused()+" deadline="+Math.max(0,deadline-(paused()?pausedAt:tick))+" failures="+failures;}
 }

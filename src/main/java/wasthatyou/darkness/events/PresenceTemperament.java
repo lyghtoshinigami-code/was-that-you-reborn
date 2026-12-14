@@ -70,6 +70,7 @@ final class PresenceTemperament {
             PresenceMemory.get(level).learnActivity(level,player.getUUID(),body.blockPosition(),"gesture_"+gesture);
         }
     }
+    boolean wantsGesture(int age){return age<gestureUntil&&gestureTarget!=null;}
     boolean gesture(OtherPresenceEntity body,int age,boolean available){
         if(age>=gestureUntil){gesture="none";return false;}
         if(!available)return false;

@@ -14,7 +14,7 @@ final class PresenceProgressWatch {
             x=px;y=py;z=pz;bestDistance=remaining;highWork=work;return false;
         }
         if((px-x)*(px-x)+(py-y)*(py-y)+(pz-z)*(pz-z)>=.36){x=px;y=py;z=pz;lastProgress=tick;}
-        if(!target.equals(destination)){target=destination;bestDistance=remaining;lastApproach=tick;highWork=0;}
+        if(!target.equals(destination)){target=destination;bestDistance=remaining;highWork=0;}
         if(work>highWork){highWork=work;lastProgress=lastApproach=tick;}
         if(remaining+.5<bestDistance){bestDistance=remaining;lastApproach=tick;}
         if(tick-lastProgress>=limit||Double.isFinite(remaining)&&tick-lastApproach>=Math.max(240,limit)){

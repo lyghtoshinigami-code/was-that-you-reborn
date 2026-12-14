@@ -30,9 +30,12 @@ final class PresenceSpatialMemory {
     private int required,stock;
     private static String dimension(ServerLevel l){return l.dimension().location().toString();}
     private static String key(String dim,BlockPos p){return dim+":"+p.asLong();}
+    // Trails overlap. Invalidate the small, per-dimension index only when geometry changes.
+    private final Map<String,Set<BlockPos>> protectedFloors=new HashMap<>();
     private void put(Site s){
-        String k=key(s.dimension(),s.entry());sites.remove(k);sites.put(k,s);
-        while(sites.size()>64)sites.remove(sites.keySet().iterator().next());
+        String k=key(s.dimension(),s.entry());var old=sites.remove(k);sites.put(k,s);
+        if(old==null||!old.trail().equals(s.trail()))protectedFloors.remove(s.dimension());
+        if(sites.size()>64)protectedFloors.remove(sites.remove(sites.keySet().iterator().next()).dimension());
     }
     boolean plan(String o,String sub,int need,int have){
         if(o.equals(objective)&&sub.equals(subtask)&&need==required&&have==stock)return false;
@@ -45,7 +48,7 @@ final class PresenceSpatialMemory {
         if(route.isEmpty())route.add(entry.immutable());
         if(old!=null&&old.depth()>depth&&!cave)return;
         put(new Site(dim,entry.immutable(),end.immutable(),heading==null?"":heading.getName(),depth,List.copyOf(route),
-            old==null?0:old.stone(),old==null?0:old.iron(),l.getGameTime(),0,0,cave));
+            old==null?0:old.stone(),old==null?0:old.iron(),l.getGameTime(),old==null?0:old.retry(),old==null?0:old.failures(),cave));
     }
     void yield(ServerLevel l,BlockPos entry,boolean iron){
         if(entry==null)return;
@@ -68,8 +71,12 @@ final class PresenceSpatialMemory {
         return false;
     }
     boolean protects(ServerLevel l,BlockPos p){
-        for(var s:sites.values())if(s.dimension().equals(dimension(l)))for(var step:s.trail())if(step.below().equals(p))return true;
-        return false;
+        return protectedFloors.computeIfAbsent(dimension(l),dim->{
+            var floors=new HashSet<BlockPos>();
+            for(var site:sites.values())if(site.dimension().equals(dim))
+                for(var step:site.trail())floors.add(step.below());
+            return floors;
+        }).contains(p);
     }
     CompoundTag save(){
         var n=new CompoundTag();n.putString("objective",objective);n.putString("subtask",subtask);n.putInt("required",required);n.putInt("stock",stock);
@@ -81,6 +88,7 @@ final class PresenceSpatialMemory {
         n.put("regions",regions);return n;
     }
     void load(CompoundTag n){
+        sites.clear();explored.clear();protectedFloors.clear();
         objective=n.getString("objective");subtask=n.getString("subtask");required=n.getInt("required");stock=n.getInt("stock");
         var regions=n.getList("regions",Tag.TAG_COMPOUND);
         for(int i=Math.max(0,regions.size()-96);i<regions.size();i++){var t=regions.getCompound(i);explored.addLast(new Region(t.getString("dim"),BlockPos.of(t.getLong("pos")),t.getLong("tick")));}

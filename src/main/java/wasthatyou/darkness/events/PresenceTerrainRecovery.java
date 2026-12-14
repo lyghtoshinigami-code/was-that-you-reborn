@@ -31,16 +31,16 @@ final class PresenceTerrainRecovery {
         return l.hasChunkAt(p)&&l.getBlockState(p).getCollisionShape(l,p).isEmpty()&&l.getFluidState(p).isEmpty();
     }
     private static boolean material(ItemStack stack){
-        if(!(stack.getItem() instanceof BlockItem item)||stack.isEmpty())return false;
-        var s=item.getBlock().defaultBlockState();
-        return s.is(Blocks.DIRT)||s.is(Blocks.COBBLESTONE)||s.is(Blocks.COBBLED_DEEPSLATE)||s.is(Blocks.STONE)||s.is(BlockTags.PLANKS)||s.is(BlockTags.LOGS);
+        return PresenceEngineering.material(stack);
     }
     private Path exit(OtherPresenceEntity b,ServerLevel l){
         var origin=b.blockPosition();
         boolean enclosed=!l.canSeeSky(origin);
+        int attempts=0;
         for(int r=1;r<=5;r++)for(var d:Direction.Plane.HORIZONTAL)for(int y:new int[]{1,2,3,0,-1}){
             var p=origin.relative(d,r).above(y);
             if(!OtherPresenceEvents.validGround(l,p)||!air(l,p)||enclosed&&y<=0&&!l.canSeeSky(p))continue;
+            if(++attempts>8)return null;
             var path=b.getNavigation().createPath(p,0);
             if(path!=null&&path.canReach()&&path.getNodeCount()>1)return path;
         }
@@ -50,7 +50,7 @@ final class PresenceTerrainRecovery {
         if(!l.hasChunkAt(p))return false;
         var home=PresenceMemory.get(l).home(l);
         if(home!=null&&Math.abs(p.getX()-home.getX())<=5&&Math.abs(p.getZ()-home.getZ())<=5&&Math.abs(p.getY()-home.getY())<=3)return false;
-        return b.mayRecoverBreak(l,p);
+        return PresenceEngineering.removable(b,l,p);
     }
     private void clearBreak(OtherPresenceEntity b,ServerLevel l){
         if(breaking!=null)l.destroyBlockProgress(b.getId(),breaking,-1);
@@ -84,16 +84,15 @@ final class PresenceTerrainRecovery {
         if(!target.equals(breaking)){clearBreak(b,l);breaking=target;}
         var state=l.getBlockState(target);
         if(breakTicks==0){
-            int slot=-1;float best=b.getMainHandItem().getDestroySpeed(state);
-            var inv=b.recoveryInventory();
-            for(int i=0;i<inv.getContainerSize();i++){float speed=inv.getItem(i).getDestroySpeed(state);if(speed>best){best=speed;slot=i;}}
-            if(slot>=0)equip(b,slot);
+            b.equipForTerrain(l,state);
         }
         b.getNavigation().stop();if(!b.aimBlock(l,target)){if(breakTicks>0)clearBreak(b,l);return b.aimPending();}
         if(breakTicks%6==0)b.swingBlock();
         var tool=b.getMainHandItem();
         boolean harvest=!state.requiresCorrectToolForDrops()||tool.isCorrectToolForDrops(state);
-        int needed=Math.max(5,(int)Math.ceil(state.getDestroySpeed(l,target)*(harvest?30:100)/Math.max(1f,tool.getDestroySpeed(state))));
+        if(!harvest){clearBreak(b,l);return false;}
+        int needed=PresenceActionRules.breakTicks(state.getDestroySpeed(l,target),tool.getDestroySpeed(state),true,
+            b.onGround(),b.isEyeInFluid(net.minecraft.tags.FluidTags.WATER));
         l.destroyBlockProgress(b.getId(),target,Math.min(9,breakTicks*10/needed));
         if(++breakTicks>=needed){
             clearBreak(b,l);
@@ -103,6 +102,14 @@ final class PresenceTerrainRecovery {
             if(tool.getDestroySpeed(state)>1)tool.hurtAndBreak(1,b,EquipmentSlot.MAINHAND);
         }
         return true;
+    }
+    boolean wantsControl(OtherPresenceEntity b,ServerLevel l,int age){
+        if(active||exitUntil>age&&!b.getNavigation().isDone())return true;
+        if(anchor==null||anchor.distanceToSqr(b.position())>1||!b.recoveryMayProbe()){
+            anchor=b.position();since=age;return false;
+        }
+        return age>=retry&&age>=nextCheck&&age-since>=100&&b.onGround()&&!b.isInWater()&&!b.isInLava()
+            &&l.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);
     }
     boolean tick(OtherPresenceEntity b,ServerLevel l,int age){
         if(anchor==null||anchor.distanceToSqr(b.position())>1){anchor=b.position();since=age;}
@@ -123,12 +130,10 @@ final class PresenceTerrainRecovery {
         if(pillar!=null){
             if(age>=pillarUntil){pillar=null;pillarFailures++;retry=age+20;return true;}
             if(b.getY()>=pillar.getY()+1.0&&l.getBlockState(pillar).isAir()&&material(b.getMainHandItem())&&l.getEntities(b,new AABB(pillar)).isEmpty()){
-                var held=b.getMainHandItem();var state=PresencePlacement.orient(((BlockItem)held.getItem()).getBlock().defaultBlockState(),b.getDirection(),Direction.UP);
-                if(l.setBlockAndUpdate(pillar,state)){
-                    PresenceMemory.get(l).placedWood(l,pillar,false);
-                    b.swing(InteractionHand.MAIN_HAND);PresenceMemory.get(l).learnSkill(held,"pillar_escape");held.shrink(1);
-                    b.recoveryInventory().setChanged();pillarFailures=0;OtherPresenceConfig.log("RECOVERY pillar placed "+pillar);
-                }
+                if(PresenceEngineering.place(b,l,pillar)){
+                    pillarFailures=0;PresenceMemory.get(l).learnTactic("pillar_escape");
+                }else if(b.aimPending())return true;
+                else pillarFailures++;
                 pillar=null;retry=age+15;
             }
             return true;

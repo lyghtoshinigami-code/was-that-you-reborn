@@ -1,0 +1,65 @@
+package wasthatyou.darkness.events;
+
+import static wasthatyou.darkness.events.PresencePlayerBrain.Goal;
+
+/**
+ * The training body's executable vocabulary. Cost is a planning estimate in ticks,
+ * never a replacement for the world recipe, reach, mining speed or furnace clock.
+ * There are no model-supplied block coordinates, item identifiers or quantities.
+ */
+enum PresenceKnowledge {
+    LOG(Goal.WOOD, 100, "visible natural timber", "logs acquired"),
+    BOARDS(Goal.CRAFT, 12, "one convertible log", "planks in inventory"),
+    STICKS(Goal.CRAFT, 12, "two planks", "sticks in inventory"),
+    TABLE(Goal.CRAFT, 12, "four planks", "crafting table in inventory"),
+    SET_TABLE(Goal.STATION, 24, "carried table, supported face", "table placed"),
+    WOOD_PICK(Goal.CRAFT, 24, "table, three planks, two sticks", "usable pickaxe"),
+    STONE(Goal.MINE, 120, "usable pickaxe, accessible rock", "furnace stone acquired"),
+    STONE_PICK(Goal.CRAFT, 24, "table, three cobbles, two sticks", "stone pickaxe"),
+    KILN(Goal.CRAFT, 24, "table, eight cobbles", "furnace in inventory"),
+    SET_KILN(Goal.FURNACE, 24, "carried furnace, supported face", "furnace placed"),
+    CHARCOAL(Goal.SMELT, 200, "furnace, burnable log, separate fuel", "charcoal collected"),
+    TORCH(Goal.CRAFT, 12, "coal or charcoal, one stick", "torches in inventory"),
+    ORE(Goal.MINE, 400, "stone pick or better, illumination", "raw iron acquired"),
+    REFINE(Goal.SMELT, 200, "furnace, raw iron, fuel", "ingots collected"),
+    TEND(Goal.SMELT, 200, "own active furnace or output", "output collected"),
+    IRON_PICK(Goal.CRAFT, 24, "table, three ingots, two sticks", "iron pickaxe"),
+    IRON_SWORD(Goal.CRAFT, 24, "table, two ingots, one stick", "iron sword"),
+    IRON_AXE(Goal.CRAFT, 24, "table, three ingots, two sticks", "iron axe"),
+    ARMOR(Goal.CRAFT, 24, "table, ingots for missing slot", "armor piece acquired"),
+    SCOUT(Goal.EXPLORE, 160, "reachable unexplored region", "arrived at waypoint"),
+    HARVEST(Goal.FOOD, 60, "visible mature crop, replanting seed", "crop harvested and replanted"),
+    STORE(Goal.STORE, 40, "surplus and own storage", "items moved or chest placed"),
+    SHELTER(Goal.BUILD, 100, "validated project and materials", "verified project step"),
+    PICKUP(Goal.COLLECT, 40, "visible drop, free capacity", "items transferred"),
+    WATCH(Goal.OBSERVE_MOB, 60, "visible living mob", "observation completed"),
+    OTHER(Goal.NONE, 0, "native only", "executor receipt");
+
+    final Goal goal;
+    final int ticks;
+    final String requires, success;
+    PresenceKnowledge(Goal goal, int ticks, String requires, String success) {
+        this.goal=goal; this.ticks=ticks; this.requires=requires; this.success=success;
+    }
+    boolean bench() {
+        return switch(this) {
+            case WOOD_PICK, STONE_PICK, KILN, IRON_PICK, IRON_SWORD, IRON_AXE, ARMOR -> true;
+            default -> false;
+        };
+    }
+    static PresenceKnowledge ordinary(Goal goal) {
+        return switch(goal) {
+            case EXPLORE -> SCOUT;
+            case WOOD -> LOG;
+            case FOOD -> HARVEST;
+            case BUILD -> SHELTER;
+            case STORE -> STORE;
+            case COLLECT -> PICKUP;
+            case OBSERVE_MOB -> WATCH;
+            default -> OTHER;
+        };
+    }
+    static int nextIronCost(PresenceStrategy.Stock stock, int armorCost) {
+        return stock.pick()<3 ? 3 : stock.sword()<3 ? 2 : stock.axe()<3 ? 3 : armorCost;
+    }
+}

@@ -41,13 +41,14 @@ final class PresenceSurvival {
     void resetWorkAttempt(){furnace=null;furnaceJobSince=-1;furnaceRouteAt=0;tableRouteAt=0;}
     private BlockPos rejectedFurnace;
     private int rejectedFurnaceUntil;
-    PresenceIronPlan.Task ironTask(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv,PresenceStrategy.Stock stock,PresenceStrategy.Objective objective,boolean search){
+    PresenceProgression.Plan progression(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv,PresenceStrategy.Stock stock,PresenceStrategy.Objective objective,boolean search){
+        if(objective==PresenceStrategy.Objective.MAINTAIN) return new PresenceProgression.Plan(objective,List.of());
         boolean tools=objective==PresenceStrategy.Objective.IRON_TOOLS;
-        int cost=tools?(stock.pick()<3?3:stock.sword()<3?2:3):Math.min(8,stock.armorCost());
+        int cost=PresenceKnowledge.nextIronCost(stock, nextArmorCost(b,inv));
         var known=knownFurnace(b,l);
         var f=known!=null&&l.getBlockEntity(known) instanceof FurnaceBlockEntity furnaceEntity?furnaceEntity:null;
         boolean ready=f!=null&&(!f.getItem(1).isEmpty()||l.getBlockState(known).getValue(net.minecraft.world.level.block.AbstractFurnaceBlock.LIT));
-        return PresenceIronPlan.choose(new PresenceIronPlan.Supply(stock.logs(),stock.planks(),stock.sticks(),stock.stone(),stock.torches(),total(b,inv,PresenceSurvival::coal),stock.rawIron(),stock.iron(),cost,tools,knowsCraftingTable(b,l),total(b,inv,x->x.is(Items.CRAFTING_TABLE))>0,known!=null,total(b,inv,x->x.is(Items.FURNACE))>0,f!=null&&!f.getItem(2).isEmpty(),f!=null&&!f.getItem(0).isEmpty(),ready,search));
+        return PresenceProgression.resolve(stock,new PresenceIronPlan.Supply(stock.logs(),stock.planks(),stock.sticks(),stock.stone(),stock.torches(),total(b,inv,PresenceSurvival::coal),stock.rawIron(),stock.iron(),cost,tools,knowsCraftingTable(b,l),total(b,inv,x->x.is(Items.CRAFTING_TABLE))>0,known!=null,total(b,inv,x->x.is(Items.FURNACE))>0,f!=null&&!f.getItem(2).isEmpty(),f!=null&&!f.getItem(0).isEmpty(),ready,search));
     }
     private boolean hasFuel(OtherPresenceEntity b,SimpleContainer inv){return total(b,inv,this::fuel)>0;}
     private BlockPos ownFurnace(ServerLevel l){
@@ -69,7 +70,7 @@ final class PresenceSurvival {
             var path=b.getNavigation().createPath(stand,0);
             if(path!=null&&path.canReach()&&b.getNavigation().moveTo(path,speed))return true;
         }
-        return false;
+        return b.engineerToward(l,station);
     }
     private final PresenceCombatPlanner combat=new PresenceCombatPlanner();
     void combatMaintenance(OtherPresenceEntity b,SimpleContainer inv,int tick){combat.maintenance(b,inv,tick);}
@@ -336,7 +337,7 @@ final class PresenceSurvival {
         putHeldAway(body,inventory);int slot=find(inventory,x->x.is(Items.FURNACE));if(slot<0)return false;
         for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
             var pos=body.blockPosition().relative(dir,2);
-            if(!level.hasChunkAt(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
+            if(!level.hasChunkAt(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
             if(!body.aimPlacement(level,pos)){if(body.aimPending())return false;continue;}
             equip(body,inventory,slot);animate(body,pos);
             if(!level.setBlockAndUpdate(pos,body.orientedPlacement(level,Blocks.FURNACE.defaultBlockState(),pos)))return false;
@@ -386,7 +387,7 @@ final class PresenceSurvival {
         putHeldAway(body,inventory);int slot=find(inventory,s->s.is(Items.CRAFTING_TABLE));if(slot<0)return false;
         for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
             var pos=body.blockPosition().relative(dir,2);
-            if(!level.hasChunkAt(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
+            if(!level.hasChunkAt(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
             if(!body.aimPlacement(level,pos)){if(body.aimPending())return false;continue;}
             equip(body,inventory,slot);animate(body,pos);
             if(!level.setBlockAndUpdate(pos,Blocks.CRAFTING_TABLE.defaultBlockState()))return false;
@@ -442,6 +443,15 @@ final class PresenceSurvival {
             total(b,inv,x->x.is(Items.COBBLESTONE)||x.is(Items.COBBLED_DEEPSLATE)),total(b,inv,x->x.is(ItemTags.LOGS)),
             total(b,inv,x->x.is(ItemTags.PLANKS)),total(b,inv,x->x.is(Items.STICK)),total(b,inv,x->x.is(Items.TORCH)));
     }
+    int nextArmorCost(OtherPresenceEntity b,SimpleContainer inv){
+        int minimum=9;
+        for(var slot:new EquipmentSlot[]{EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.HEAD,EquipmentSlot.FEET}){
+            int defense=slot==EquipmentSlot.CHEST?6:slot==EquipmentSlot.LEGS?5:2;
+            if(armorScore(b.getItemBySlot(slot))>=defense*100||find(inv,x->x.getItem() instanceof net.minecraft.world.item.ArmorItem a&&a.getEquipmentSlot()==slot&&armorScore(x)>=defense*100)>=0)continue;
+            minimum=Math.min(minimum,slot==EquipmentSlot.CHEST?8:slot==EquipmentSlot.LEGS?7:slot==EquipmentSlot.HEAD?5:4);
+        }
+        return minimum;
+    }
     private boolean armorNeeded(OtherPresenceEntity b,SimpleContainer inv){
         int iron=total(b,inv,x->x.is(Items.IRON_INGOT));
         if(bestTier(b,inv,PresenceSurvival::pickTier)<3)return false;
@@ -477,6 +487,36 @@ final class PresenceSurvival {
         if(pick<4&&diamond>=3||sword<4&&diamond>=2||bestTier(body,inventory,PresenceSurvival::axeTier)<4&&diamond>=3)return true;
         int axe=bestTier(body,inventory,PresenceSurvival::axeTier);
         return sword==0&&wood>=2||pick==0&&wood>=3||sword<2&&stone>=2||pick<2&&stone>=3||sword<3&&iron>=2||pick<3&&iron>=3||axe<1&&wood>=3||axe<2&&stone>=3||axe<3&&iron>=3||armorNeeded(body,inventory);
+    }
+    /** Perform only the requested recipe. A different successful craft cannot complete this step. */
+    boolean craftStep(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv,PresenceKnowledge step){
+        if(step==PresenceKnowledge.OTHER)return craft(b,l,inv,true);
+        if(step.goal!=PresencePlayerBrain.Goal.CRAFT||!permitted(l))return false;
+        if(step.bench()){
+            var table=nearby(b,l,q->l.getBlockState(q).is(Blocks.CRAFTING_TABLE));
+            if(table==null||!b.aimBlock(l,table))return false;
+        }
+        putHeldAway(b,inv);
+        Predicate<ItemStack> p=x->x.is(ItemTags.PLANKS),s=x->x.is(Items.STICK),
+            c=x->x.is(Items.COBBLESTONE)||x.is(Items.COBBLED_DEEPSLATE),i=x->x.is(Items.IRON_INGOT);
+        return switch(step){
+            case BOARDS -> recipe(b,l,inv,1,1,List.of(PresenceSurvival::timber),p,true);
+            case STICKS -> recipe(b,l,inv,1,2,List.of(p,p),s,true);
+            case TABLE -> !knowsCraftingTable(b,l)&&recipe(b,l,inv,2,2,List.of(p,p,p,p),x->x.is(Items.CRAFTING_TABLE),true);
+            case TORCH -> recipe(b,l,inv,1,2,List.of(PresenceSurvival::coal,s),x->x.is(Items.TORCH),true);
+            case KILN -> knownFurnace(b,l)==null&&recipe(b,l,inv,3,3,
+                java.util.Arrays.asList(c,c,c,c,null,c,c,c,c),x->x.is(Items.FURNACE),true);
+            case WOOD_PICK,STONE_PICK,IRON_PICK -> {
+                var material=step==PresenceKnowledge.WOOD_PICK?p:step==PresenceKnowledge.STONE_PICK?c:i;
+                var expected=step==PresenceKnowledge.WOOD_PICK?Items.WOODEN_PICKAXE:
+                    step==PresenceKnowledge.STONE_PICK?Items.STONE_PICKAXE:Items.IRON_PICKAXE;
+                yield recipe(b,l,inv,3,3,java.util.Arrays.asList(material,material,material,null,s,null,null,s,null),x->x.is(expected),true);
+            }
+            case IRON_SWORD -> recipe(b,l,inv,1,3,List.of(i,i,s),x->x.is(Items.IRON_SWORD),true);
+            case IRON_AXE -> recipe(b,l,inv,2,3,java.util.Arrays.asList(i,i,i,s,null,s),x->x.is(Items.IRON_AXE),true);
+            case ARMOR -> craftArmor(b,l,inv,true);
+            default -> false;
+        };
     }
     boolean craft(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,boolean instructed){
         // Put the held stack back if space exists so recipes can use all carried ingredients.
@@ -556,6 +596,9 @@ final class PresenceSurvival {
         return false;
     }
     int smelt(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
+        return smelt(body,level,inventory,PresenceKnowledge.OTHER);
+    }
+    int smelt(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,PresenceKnowledge step){
         if(!permitted(level))return -1;
         var pos=knownFurnace(body,level);
         if(pos==null||!(level.getBlockEntity(pos) instanceof FurnaceBlockEntity f)){furnace=null;furnaceJobSince=-1;return -1;}
@@ -589,16 +632,21 @@ final class PresenceSurvival {
             return age-furnaceJobSince>2200?-1:0;
         }
         putHeldAway(body,inventory);
+        if(step==PresenceKnowledge.TEND)return -1;
         // Use a whole fuel batch, not a single ore for eight items' worth of coal.
         for(int pass=0;pass<3;pass++)for(int i=0;i<inventory.getContainerSize();i++){
             var stack=inventory.getItem(i);if(stack.isEmpty()||!usefulSmeltingInput(body,inventory,stack))continue;
+            if(step==PresenceKnowledge.REFINE&&!stack.is(Items.RAW_IRON))continue;
+            if(step==PresenceKnowledge.CHARCOAL&&!stack.is(ItemTags.LOGS_THAT_BURN))continue;
             boolean makingCharcoal=charcoalNeeded(body,inventory)&&timber(stack);
             int priority=rawFood(stack)&&hunger<17?0:makingCharcoal?1:2;
             if(pass!=priority)continue;
             var input=new SingleRecipeInput(stack.copyWithCount(1));
             var match=level.getRecipeManager().getRecipeFor(RecipeType.SMELTING,input,level);
             if(match.isEmpty()||!f.canPlaceItem(0,stack))continue;
-            var output=match.get().value().assemble(input,level.registryAccess());if(output.isEmpty()||makingCharcoal&&!output.is(Items.CHARCOAL))continue;
+            var output=match.get().value().assemble(input,level.registryAccess());
+            if(output.isEmpty()||makingCharcoal&&!output.is(Items.CHARCOAL)
+                    ||step==PresenceKnowledge.REFINE&&!output.is(Items.IRON_INGOT))continue;
             int fuelSlot=-1,best=-1;
             boolean burning=level.getBlockState(pos).getValue(net.minecraft.world.level.block.AbstractFurnaceBlock.LIT);
             if(f.getItem(1).isEmpty()&&!burning){
@@ -612,6 +660,8 @@ final class PresenceSurvival {
             }
             var fs=fuelSlot>=0?inventory.getItem(fuelSlot):f.getItem(1);
             int batch=PresenceSurvivalRules.smeltBatch(stack.getCount(),fuelSlot==i,coal(fs),makingCharcoal);
+            // A plank or log supplies 300 ticks, enough to guarantee just one normal operation.
+            if(step!=PresenceKnowledge.OTHER&&!coal(fs))batch=Math.min(1,batch);
             if(batch<=0)continue;
             var productInput=stack.split(batch);
             if(fuelSlot>=0)f.setItem(1,inventory.getItem(fuelSlot).split(1));
@@ -897,8 +947,21 @@ final class PresenceSurvival {
         if(hit){memory.learnSkill(body.getMainHandItem(),"melee");last="melee";if(!target.isAlive()){combatTarget=null;return 1;}}
         return 0;
     }
+    boolean needsControl(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv){
+        if(!eating.isEmpty()||b.isOnFire()||b.isInLava())return true;
+        if(b.soloActive()&&(disengagingFrom!=null||activeThreat(b,l)))return true;
+        if(b.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()
+                &&b.distanceToSqr(m)<100&&b.perceives(m)&&b.tickCount-b.getLastHurtByMobTimestamp()<100)return true;
+        if(age<nextAction||hunger>=17&&b.getHealth()>=b.getMaxHealth()-4)return false;
+        boolean urgent=PresenceSurvivalRules.urgentFood(hunger,b.getHealth(),b.getMaxHealth());
+        boolean food=total(b,inv,s->foodScore(s,x->x.has(DataComponents.FOOD)&&!x.is(Items.POISONOUS_POTATO)
+            &&!x.is(Items.SPIDER_EYE)&&!x.is(Items.PUFFERFISH),urgent)>=0)>0;
+        if(!food)nextAction=age+40;
+        return food;
+    }
+
     boolean autonomous(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,ServerPlayer player,int tick,boolean training){
-        if(!eating.isEmpty()){eat(body,level,inventory,false);return true;}
+        if(!eating.isEmpty()){eat(body,level,inventory,false);nextAction=age+20;return true;}
         if(body.isOnFire()||body.isInLava()){
             if(tick>=nextAction){nextAction=tick+30;var away=net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(body,7,3);
                 if(away!=null)body.getNavigation().moveTo(away.x,away.y,away.z,1.2);}
