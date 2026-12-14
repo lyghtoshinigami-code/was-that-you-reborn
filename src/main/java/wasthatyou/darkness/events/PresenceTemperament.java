@@ -89,5 +89,10 @@ final class PresenceTemperament {
     }
     boolean crouching(int age){return gestureBegan&&gesture.equals("crouch_reply")&&age<gestureUntil&&(age-gestureStart)%10<5;}
     boolean gesturing(int age){return gestureBegan&&!gesture.equals("none")&&age<gestureUntil;}
+    String disposition(){
+        if(fear>.55)return "cautious";
+        if(frustration>.55)return "frustrated";
+        return confidence>curiosity?"confident":"curious";
+    }
     String status(){return String.format(java.util.Locale.ROOT,"curiosity=%.2f confidence=%.2f frustration=%.2f fear=%.2f contentment=%.2f gesture=%s",curiosity,confidence,frustration,fear,contentment,gesture);}
 }
