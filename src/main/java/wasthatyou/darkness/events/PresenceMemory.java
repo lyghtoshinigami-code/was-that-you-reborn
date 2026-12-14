@@ -28,7 +28,12 @@ public final class PresenceMemory extends SavedData {
     private static final int SKILL_LIMIT=1024;
     private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(42,net.minecraft.world.item.ItemStack.EMPTY);
     private static final net.minecraft.world.entity.EquipmentSlot[] ARMOR={net.minecraft.world.entity.EquipmentSlot.FEET,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.HEAD};
-    private BlockPos home,houseSite,storage;
+    private BlockPos home,houseSite,storage,workFurnace,workTable;
+    private String workFurnaceDimension="",workTableDimension="";
+    BlockPos workFurnace(ServerLevel l){return workFurnaceDimension.equals(l.dimension().location().toString())?workFurnace:null;}
+    BlockPos workTable(ServerLevel l){return workTableDimension.equals(l.dimension().location().toString())?workTable:null;}
+    void rememberFurnace(ServerLevel l,BlockPos p){workFurnace=p==null?null:p.immutable();workFurnaceDimension=l.dimension().location().toString();setDirty();}
+    void rememberWorkTable(ServerLevel l,BlockPos p){workTable=p==null?null:p.immutable();workTableDimension=l.dimension().location().toString();setDirty();}
     private String storageDimension="";
     BlockPos storage(ServerLevel level){return storageDimension.equals(level.dimension().location().toString())?storage:null;}
     void rememberStorage(ServerLevel level,BlockPos pos){storage=pos.immutable();storageDimension=level.dimension().location().toString();setDirty();}
@@ -120,6 +125,8 @@ public final class PresenceMemory extends SavedData {
         net.minecraft.world.ContainerHelper.loadAllItems(n.getCompound("carried"),m.carried,provider);
         if(n.contains("home",Tag.TAG_LONG)&&n.contains("home_dimension",Tag.TAG_STRING)){m.home=BlockPos.of(n.getLong("home"));m.homeDimension=n.getString("home_dimension");}
         if(n.contains("storage_pos",Tag.TAG_LONG)){m.storage=BlockPos.of(n.getLong("storage_pos"));m.storageDimension=n.getString("storage_dimension");}
+        if(n.contains("work_furnace",Tag.TAG_LONG)){m.workFurnace=BlockPos.of(n.getLong("work_furnace"));m.workFurnaceDimension=n.getString("work_furnace_dim");}
+        if(n.contains("work_table",Tag.TAG_LONG)){m.workTable=BlockPos.of(n.getLong("work_table"));m.workTableDimension=n.getString("work_table_dim");}
         m.houseWood=n.getString("house_wood");
         if(n.contains("house_site",Tag.TAG_LONG)){m.houseSite=BlockPos.of(n.getLong("house_site"));m.houseDimension=n.getString("house_dimension");m.houseComplete=n.getBoolean("house_complete");}
         if(n.contains("last_home_night",Tag.TAG_LONG))m.lastHomeNight=n.getLong("last_home_night");
@@ -138,6 +145,8 @@ public final class PresenceMemory extends SavedData {
         n.put("skills",learned);
         var items=new CompoundTag();net.minecraft.world.ContainerHelper.saveAllItems(items,carried,provider);n.put("carried",items);
         if(storage!=null){n.putLong("storage_pos",storage.asLong());n.putString("storage_dimension",storageDimension);}
+        if(workFurnace!=null){n.putLong("work_furnace",workFurnace.asLong());n.putString("work_furnace_dim",workFurnaceDimension);}
+        if(workTable!=null){n.putLong("work_table",workTable.asLong());n.putString("work_table_dim",workTableDimension);}
         if(!houseWood.isEmpty())n.putString("house_wood",houseWood);
         if(houseSite!=null){n.putLong("house_site",houseSite.asLong());n.putString("house_dimension",houseDimension);n.putBoolean("house_complete",houseComplete);}
         if(home!=null){n.putLong("home",home.asLong());n.putString("home_dimension",homeDimension);n.putLong("last_home_night",lastHomeNight);}

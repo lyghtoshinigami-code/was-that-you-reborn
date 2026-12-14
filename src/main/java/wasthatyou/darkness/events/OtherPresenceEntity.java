@@ -654,7 +654,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         var memory=PresenceMemory.get(level);
         var home=solo?memory.home(level):null;
         if(home!=null&&Math.abs(pos.getY()-home.getY())<=3&&Math.abs(pos.getX()-home.getX())<=2&&Math.abs(pos.getZ()-home.getZ())<=2)return false;
-        if(houseProject.protects(level,pos)||protectsMineFloor(pos))return false;
+        if(houseProject.protects(level,pos)||protectsMineFloor(pos)||pos.equals(memory.workFurnace(level))||pos.equals(memory.workTable(level))||pos.equals(memory.storage(level)))return false;
         if(!state.requiresCorrectToolForDrops())return true;
         if(getMainHandItem().isCorrectToolForDrops(state))return true;
         for(int i=0;i<inventory.getContainerSize();i++)if(inventory.getItem(i).isCorrectToolForDrops(state))return true;
@@ -1194,7 +1194,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             lastHomeVisit=age;returningHome=false;
             if(night){
                 memory.recordHomeNight(day);
-                if(training&&!visionDark&&survival.needsLight(this,inventory)&&(playerBrain.goal()==PresencePlayerBrain.Goal.CRAFT||playerBrain.goal()==PresencePlayerBrain.Goal.SMELT||playerBrain.goal()==PresencePlayerBrain.Goal.FURNACE||playerBrain.goal()==PresencePlayerBrain.Goal.NONE))return false;
+                if(training&&!visionDark&&(survival.needsLight(this,inventory)||survival.needsSmelting(this,level,inventory)||survival.shouldPlaceFurnace(this,level,inventory)||survival.wantsUpgrade(this,inventory))&&(playerBrain.goal()==PresencePlayerBrain.Goal.CRAFT||playerBrain.goal()==PresencePlayerBrain.Goal.SMELT||playerBrain.goal()==PresencePlayerBrain.Goal.FURNACE||playerBrain.goal()==PresencePlayerBrain.Goal.STATION||playerBrain.goal()==PresencePlayerBrain.Goal.NONE))return false;
                 if(playerBrain.goal()!=PresencePlayerBrain.Goal.NONE){playerBrain.interrupt();autonomousMining=false;resourceTarget=null;foodTarget=null;cancelWood(level);exploreTarget=null;}
                 getNavigation().stop();planPhase="home_rest";return true;
             }
@@ -1252,7 +1252,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             goal!=PresencePlayerBrain.Goal.NONE?goal.name():visionDark?"darkness":dropOrigin!=null?"pickup":destination!=null?"travel":"idle";
         double remaining=destination==null?Double.POSITIVE_INFINITY:Math.sqrt(distanceToSqr(Vec3.atBottomCenterOf(destination)));
         int work=recovering?recovery.workProgress():Math.max(breakTicks,brushTicks);
-        int limit=goal==PresencePlayerBrain.Goal.SMELT?520:action.equals("idle")?180:120;
+        int limit=goal==PresencePlayerBrain.Goal.SMELT&&survival.smeltingWork()&&getNavigation().isDone()?2250:action.equals("idle")?180:120;
         if(!progressWatch.stalled(age,action,String.valueOf(destination),getX(),getY(),getZ(),remaining,work,limit,waiting))return;
         var here=blockPosition();
         if(replanRegion!=null&&here.distSqr(replanRegion)<25&&age-lastReplan<600)replanStreak++;
@@ -1452,7 +1452,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 planPhase="craft";
                 if(survival.needsTableForCraft(this,level,inventory)&&survival.knowsCraftingTable(this,level)&&!survival.hasCraftingTable(this,level)){
                     planPhase="return_to_crafting_table";
-                    if(age%15==0||getNavigation().isDone())survival.approachCraftingTable(this,level);
+                    if(age%15==0||getNavigation().isDone()){if(!survival.approachCraftingTable(this,level)){lastResult="table_route_unavailable";endPlayerGoal(level,false);}}
                     return;
                 }
                 boolean ok=survival.craft(this,level,inventory,true);
