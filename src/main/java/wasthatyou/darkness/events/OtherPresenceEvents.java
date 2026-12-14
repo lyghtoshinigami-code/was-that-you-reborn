@@ -87,6 +87,7 @@ public final class OtherPresenceEvents {
                 }
                 return 1;
             }));
+            for(String alias:new String[]{"tp","teleportar"})root.then(Commands.literal(alias).executes(c->teleportToTrainingBody(c.getSource().getPlayerOrException(),c.getSource())));
             root.then(Commands.literal("status").executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
                 if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: no training body"));return 0;}
@@ -137,6 +138,38 @@ public final class OtherPresenceEvents {
         }
         if(ManifestationController.free()&&!BlackoutEvents.eventActive())spawnCuriosityTest(p,true,true);
         return true;
+    }
+    private static int teleportToTrainingBody(ServerPlayer p,net.minecraft.commands.CommandSourceStack source){
+        var mob=trainingBody(p);
+        if(mob==null||!(mob.level() instanceof ServerLevel target)){
+            source.sendFailure(net.minecraft.network.chat.Component.literal("WTY: nenhum humanoide seu em treinamento ativo. Verifique /wtypresence status ou /wtypresence auto."));return 0;
+        }
+        Vec3 destination=mob.position();
+        if(!p.isSpectator()){
+            destination=null;
+            var origin=mob.blockPosition();
+            search: for(int radius=1;radius<=4;radius++)for(int dy:new int[]{0,1,-1,2,-2})for(int dx=-radius;dx<=radius;dx++)for(int dz=-radius;dz<=radius;dz++){
+                if(Math.max(Math.abs(dx),Math.abs(dz))!=radius)continue;
+                var q=origin.offset(dx,dy,dz);
+                if(!validGround(target,q)||!target.getWorldBorder().isWithinBounds(q))continue;
+                if(target.getBlockState(q.below()).is(net.minecraft.world.level.block.Blocks.MAGMA_BLOCK))continue;
+                var point=Vec3.atBottomCenterOf(q);
+                var box=p.getBoundingBox().move(point.subtract(p.position()));
+                if(!target.noCollision(p,box)||target.containsAnyLiquid(box)||box.intersects(mob.getBoundingBox()))continue;
+                destination=point;break search;
+            }
+            if(destination==null){
+                source.sendFailure(net.minecraft.network.chat.Component.literal("WTY: nenhum local livre perto do humanoide. Use /gamemode spectator e tente novamente."));return 0;
+            }
+        }
+        var delta=mob.getEyePosition().subtract(destination.add(0,p.getEyeHeight(),0));
+        float yaw=delta.horizontalDistanceSqr()<.0001?p.getYRot():(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,Math.sqrt(delta.horizontalDistanceSqr())));
+        p.stopRiding();
+        p.teleportTo(target,destination.x,destination.y,destination.z,yaw,pitch);
+        p.fallDistance=0;
+        source.sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: humanoide localizado em "+mob.blockPosition().toShortString()+" | "+target.dimension().location()),false);
+        return 1;
     }
     private static OtherPresenceEntity trainingBody(ServerPlayer p){
         return ManifestationController.trainingBody(p);
