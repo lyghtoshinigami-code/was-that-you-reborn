@@ -19,6 +19,7 @@ final class PresenceAutonomy {
     private PresenceIronPlan.Plan offeredPlan;
     String status(){return active.name()+" proposed="+offered;}
     boolean shelterSurvey(){return active==Project.SHELTER;}
+    boolean farmSurvey(){return active==Project.FARM;}
     PresenceIronPlan.Plan baseline(PresenceIronPlan.Plan plan){offered=Project.EQUIPMENT;offeredPlan=plan;return plan;}
     private static PresenceKnowledge table(View v,PresenceKnowledge step){
         if(v.knownTable)return step;
@@ -47,7 +48,7 @@ final class PresenceAutonomy {
                 if(!v.houseSite&&stock.logs()>2&&stock.planks()<16)return new Proposal(Project.SHELTER,BOARDS);
                 if(!v.houseSite&&stock.logs()+stock.planks()>=16)return new Proposal(Project.SHELTER,SCOUT);
                 // Seek supplies rather than silently abandoning an unfinished house.
-                if(!v.tree&&stock.logs()<8&&stock.planks()<16)return new Proposal(Project.SHELTER,SCOUT);
+                if(!v.tree&&stock.logs()<8&&stock.planks()<16)return new Proposal(Project.SHELTER,LOG);
             }
             if(farm&&(v.home||stock.pick()>=3)){
                 if(v.wheat>=3&&v.food<8)return new Proposal(Project.FARM,table(v,BREAD));
@@ -86,8 +87,11 @@ final class PresenceAutonomy {
             next=new Proposal(Project.SURVEY,SCOUT);
         return offer(next,baseline);
     }
-    PresenceIronPlan.Plan propose(View v,PresenceIronPlan.Plan baseline,PresenceExperience history,String dimension,long now){
-        var next=decide(v,history.projectReady(dimension,Project.SHELTER,now),history.projectReady(dimension,Project.FARM,now),
+    PresenceIronPlan.Plan propose(View v,PresenceIronPlan.Plan baseline,PresenceExperience history,String dimension,long now,boolean equipmentBlocked,boolean farmFull){
+        // Complete the critical tool chain before repeatedly switching to side projects.
+        // A blocked equipment task may yield to shelter/farm work, but not erase that milestone.
+        boolean focus=baseline.next()!=OTHER&&v.stock.pick()<3&&!equipmentBlocked;
+        var next=decide(v,!focus&&history.projectReady(dimension,Project.SHELTER,now),!focus&&!farmFull&&history.projectReady(dimension,Project.FARM,now),
             history.projectReady(dimension,Project.DIAMOND,now),history.projectReady(dimension,Project.FOOD,now));
         if(next==null&&history.projectReady(dimension,Project.SURVEY,now)&&v.permitted&&v.safe&&!v.hungry&&!v.visibleIron&&PresenceStrategy.objective(v.stock)==Objective.MAINTAIN&&v.stock.pick()>=4&&v.stock.sword()>=4&&v.stock.axe()>=4)
             next=new Proposal(Project.SURVEY,SCOUT);
@@ -99,7 +103,7 @@ final class PresenceAutonomy {
         return offeredPlan;
     }
     void start(PresenceIronPlan.Plan plan,PresenceKnowledge chosen){
-        active=plan==offeredPlan&&plan.next()==chosen?offered:Project.EQUIPMENT;
+        active=plan==offeredPlan&&(plan.next()==chosen||chosen==SCOUT&&plan.next()!=OTHER)?offered:Project.EQUIPMENT;
     }
     void finish(int age,boolean success,PresenceExperience history,String dimension,long now){
         history.projectFinished(dimension,active,now,success);finish(age,success);

@@ -345,12 +345,27 @@ final class PresenceSurvival {
     boolean shouldPlaceFurnace(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
         return total(body,inventory,x->x.is(Items.FURNACE))>0&&wantsFurnace(body,inventory)&&knownFurnace(body,level)==null;
     }
+    private static boolean stationGround(ServerLevel level,BlockPos pos){
+        return level.hasChunkAt(pos)&&level.hasChunkAt(pos.below())&&level.getWorldBorder().isWithinBounds(pos)&&level.getBlockState(pos).isAir()&&level.getFluidState(pos).isEmpty()&&level.getBlockState(pos.below()).isSolidRender(level,pos.below());
+    }
+    static boolean stationWorksite(ServerLevel level,BlockPos stand){
+        if(!OtherPresenceEvents.validGround(level,stand)||!level.getFluidState(stand).isEmpty())return false;
+        for(var d:net.minecraft.core.Direction.Plane.HORIZONTAL)if(stationGround(level,stand.relative(d)))return true;
+        return false;
+    }
+    private static java.util.List<BlockPos> stationPositions(OtherPresenceEntity body,ServerLevel level){
+        var origin=body.blockPosition();var candidates=new java.util.ArrayList<BlockPos>();
+        for(var q:BlockPos.betweenClosed(origin.offset(-3,-2,-3),origin.offset(3,1,3))){
+            if(!stationGround(level,q)||body.getEyePosition().distanceToSqr(Vec3.atCenterOf(q))>16||body.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(q))||!body.visibleBlock(level,q)||!level.getEntities(body,new net.minecraft.world.phys.AABB(q)).isEmpty())continue;
+            candidates.add(q.immutable());
+        }
+        candidates.sort(java.util.Comparator.comparingDouble(q->body.getEyePosition().distanceToSqr(Vec3.atCenterOf(q))));
+        return candidates;
+    }
     boolean placeFurnace(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
         if(!permitted(level)||body.soloActive()&&knownFurnace(body,level)!=null)return false;
         putHeldAway(body,inventory);int slot=find(inventory,x->x.is(Items.FURNACE));if(slot<0)return false;
-        for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
-            var pos=body.blockPosition().relative(dir,2);
-            if(!level.hasChunkAt(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
+        for(var pos:stationPositions(body,level)){
             if(!body.aimPlacement(level,pos)){if(body.aimPending())return false;continue;}
             equip(body,inventory,slot);animate(body,pos);
             if(!level.setBlockAndUpdate(pos,body.orientedPlacement(level,Blocks.FURNACE.defaultBlockState(),pos)))return false;
@@ -399,9 +414,7 @@ final class PresenceSurvival {
     boolean placeCraftingTable(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
         if(!permitted(level)||knowsCraftingTable(body,level))return false;
         putHeldAway(body,inventory);int slot=find(inventory,s->s.is(Items.CRAFTING_TABLE));if(slot<0)return false;
-        for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
-            var pos=body.blockPosition().relative(dir,2);
-            if(!level.hasChunkAt(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.getBlockState(pos).isAir()||!level.getBlockState(pos.below()).isSolidRender(level,pos.below())||!body.visibleBlock(level,pos)||!level.getEntities(body,new net.minecraft.world.phys.AABB(pos)).isEmpty())continue;
+        for(var pos:stationPositions(body,level)){
             if(!body.aimPlacement(level,pos)){if(body.aimPending())return false;continue;}
             equip(body,inventory,slot);animate(body,pos);
             if(!level.setBlockAndUpdate(pos,Blocks.CRAFTING_TABLE.defaultBlockState()))return false;

@@ -16,6 +16,9 @@ final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,Humano
     OtherPresenceRenderer(EntityRendererProvider.Context context){
         super(context,new PresencePlayerModel(context.bakeLayer(ModelLayers.PLAYER)),0.25f);
         addLayer(new net.minecraft.client.renderer.entity.layers.ItemInHandLayer<>(this,context.getItemInHandRenderer()));
+        addLayer(new net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer<>(this,
+            new HumanoidModel<OtherPresenceEntity>(context.bakeLayer(ModelLayers.PLAYER_INNER_ARMOR)),
+            new HumanoidModel<OtherPresenceEntity>(context.bakeLayer(ModelLayers.PLAYER_OUTER_ARMOR)),context.getModelManager()));
         var img=new NativeImage(64,64,false);
         for(int y=0;y<64;y++)for(int x=0;x<64;x++){
             int v=24+Math.floorMod(x*13+y*17+x*y*3,11);

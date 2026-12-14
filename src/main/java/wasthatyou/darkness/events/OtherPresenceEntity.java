@@ -136,6 +136,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private PresenceIronPlan.Task ironTask=PresenceIronPlan.Task.NONE;
     private final PresenceDynamicPriority priorities=cognition.dps;
     private int nextPriorityReview;
+    private int stationMoves;
+    private int nextNaturalGesture;
     private BlockPos priorityOre;
     private int priorityOreUntil;
     private PresenceStrategy.Objective strategicObjective=PresenceStrategy.Objective.STONE_TOOLS;
@@ -436,7 +438,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
         // In solo practice, ordinary navigation handles steps. Occasional sprint
         // hops are spaced far apart, on actual flat unobstructed travel only.
         if(training&&!traversal.active()&&PresenceStability.sprintHop(isSprinting(),longTrip,safeRun&&!ledge,working,onGround(),survival.hunger(),age-lastHop,PresenceMovementInput.project(ahead.x,ahead.z,getYRot()).forward())&&level.noCollision(this,getBoundingBox().move(0,.9,0))){
-            lastHop=age;getJumpControl().jump();
+            lastHop=age;
+            // Occasionally mistime an optional flat-ground sprint hop; never required navigation jumps.
+            if(!solo||freeChoiceRandom.nextInt(12)!=0)getJumpControl().jump();
         }
         if(!training&&gait==PresenceLocomotion.Gait.RUN_JUMP&&safeRun&&onGround()&&age-lastHop>=12&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.75,0))){
             lastHop=age;getJumpControl().jump();
@@ -1324,12 +1328,23 @@ public final class OtherPresenceEntity extends PathfinderMob {
         Vec3 best=null;Path bestRoute=null;double score=-Double.MAX_VALUE;
         boolean timber=training&&solo&&cognition.plan()!=null&&cognition.plan().next()==PresenceKnowledge.LOG;
         boolean foodSearch=training&&solo&&survival.hunger()<=6&&!survival.hasCookableFood(this,inventory);
-        boolean shelterSearch=training&&solo&&!foodSearch&&autonomy.shelterSurvey();
-        boolean seekCave=training&&solo&&!timber&&!foodSearch&&!shelterSearch&&ironExpedition();
+        var dependency=cognition.plan()==null?PresenceKnowledge.OTHER:cognition.plan().next();
+        boolean stationSearch=training&&solo&&(dependency==PresenceKnowledge.SET_KILN||dependency==PresenceKnowledge.SET_TABLE||playerBrain.goal()==PresencePlayerBrain.Goal.FURNACE||playerBrain.goal()==PresencePlayerBrain.Goal.STATION);
+        boolean farmSearch=training&&solo&&(autonomy.farmSurvey()||dependency==PresenceKnowledge.SEEDS||dependency==PresenceKnowledge.SOW);
+        boolean shelterSearch=training&&solo&&!foodSearch&&!timber&&autonomy.shelterSurvey();
+        boolean seekCave=training&&solo&&!timber&&!foodSearch&&!shelterSearch&&!stationSearch&&!farmSearch&&(ironExpedition()||dependency==PresenceKnowledge.DIAMOND);
         for(int i=0;i<(training?12:5);i++){
             Vec3 q=DefaultRandomPos.getPos(this,training?20:10,training?5:3);if(q==null||q.distanceToSqr(position())<4||training&&!lit(level,BlockPos.containing(q)))continue;
             if(training&&rejectedRoutes.keySet().stream().anyMatch(old->old.distSqr(BlockPos.containing(q))<16))continue;
             double value=position().distanceToSqr(q)*.05;
+            var candidatePos=BlockPos.containing(q);
+            if(stationSearch){if(!PresenceSurvival.stationWorksite(level,candidatePos))continue;value-=position().distanceToSqr(q)*.08;}
+            if(timber&&level.canSeeSky(candidatePos))value+=18;
+            if(farmSearch){
+                if(level.canSeeSky(candidatePos))value+=15;
+                if(level.getBlockState(candidatePos.below()).is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))value+=12;
+                for(var cell:BlockPos.betweenClosed(candidatePos.offset(-3,-1,-3),candidatePos.offset(3,0,3)))if(level.hasChunkAt(cell)&&level.getFluidState(cell).is(net.minecraft.tags.FluidTags.WATER))value+=1;
+            }
             if(shelterSearch){
                 var pos=BlockPos.containing(q);
                 if(level.canSeeSky(pos))value+=20;
@@ -1363,8 +1378,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
             }
         }
         if(bestRoute!=null&&getNavigation().moveTo(bestRoute,.85)){
-            exploreTarget=best;progressOrigin=position();progressAge=age;planDeadline=age+(training?480:240);planPhase="explore";
-            OtherPresenceConfig.log("PLAN explore target="+best);
+            exploreTarget=best;progressOrigin=position();progressAge=age;planDeadline=age+(training?480:240);planPhase=stationSearch?"seek_station_ground":timber?"seek_timber":foodSearch?"seek_food":farmSearch?"seek_farm":shelterSearch?"seek_house_site":seekCave?"seek_ore_region":"survey";
+            OtherPresenceConfig.log("PLAN "+planPhase+" dependency="+dependency+" target="+best);
         }else if(training&&solo&&traversal.start(this,traversal.nearby(this,level,age,seekCave),age)){
             planPhase="terrain_traversal";lastResult="traversal_started";progressOrigin=position();progressAge=age;
         }else {curiosity.nextDecision=age+50;lastResult="explore_no_route";lastRouteFailure=age;}
@@ -1770,7 +1785,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             carriedCount(x->x.has(net.minecraft.core.component.DataComponents.FOOD)),carriedCount(x->x.is(net.minecraft.world.item.Items.DIAMOND)),
             table,nearbyTable,carriedCount(x->x.is(net.minecraft.world.item.Items.FURNACE))>0,survival.hasKnownFurnace(this,level),
             carriedCount(x->x.is(net.minecraft.world.item.Items.COAL)||x.is(net.minecraft.world.item.Items.CHARCOAL)),stock);
-        if(!hungry||crop==null)plan=autonomy.propose(autonomousView,plan,memory.experience(),level.dimension().location().toString(),level.getGameTime());
+        if(!hungry||crop==null)plan=autonomy.propose(autonomousView,plan,memory.experience(),level.dimension().location().toString(),level.getGameTime(),!playerBrain.available(plan.next().goal,age),farm.full());
         else plan=autonomy.baseline(plan);
         boolean ironDrop=drop!=null&&(drop.getItem().is(net.minecraft.world.item.Items.RAW_IRON)||
             drop.getItem().is(net.minecraft.world.item.Items.IRON_INGOT));
@@ -1791,6 +1806,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(goal==PresencePlayerBrain.Goal.WOOD)return carriedCount(x->x.is(net.minecraft.tags.ItemTags.LOGS));
         if(goal==PresencePlayerBrain.Goal.SMELT)return carriedCount(x->x.is(net.minecraft.world.item.Items.CHARCOAL)||x.is(net.minecraft.world.item.Items.IRON_INGOT));
         return 0;
+    }
+    private boolean relocateStation(ServerLevel level){
+        if(stationMoves>=3)return false;
+        if(age%20!=0)return true;
+        stationMoves++;curiosity.nextDecision=age;lastResult="station_relocating";explore(level);
+        return exploreTarget!=null||traversal.active()||stationMoves<3;
     }
     private void playerTick(ServerLevel level,ServerPlayer p){
         if(!survival.portable.busy()&&homeRoutine(level))return;
@@ -1827,7 +1848,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
             strategicObjective=PresenceStrategy.objective(stock);
             ironTask=choice.ironTask();
             leisureTarget=goal==PresencePlayerBrain.Goal.HUNT?huntMob:goal==PresencePlayerBrain.Goal.OBSERVE_MOB?nearbyMob:null;
-            leisureUntil=age+60+freeChoiceRandom.nextInt(100);
+            leisureUntil=age+(solo&&goal==PresencePlayerBrain.Goal.REST?20:60+freeChoiceRandom.nextInt(100));
+            stationMoves=0;
             if(goal==PresencePlayerBrain.Goal.FOOD){foodTarget=crop;resourceProgress=position();resourceProgressAge=age;}
             if(solo){var mem=PresenceMemory.get(level);if(mem.spatial().plan(strategicObjective.name(),goal.name(),PresenceStrategy.ironRequired(strategicObjective,stock),stock.iron()+stock.rawIron()))mem.setDirty();}
             if(!solo)playerBrain.start(goal,age);nextPriorityReview=age+40;cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
@@ -1970,14 +1992,20 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(!ok&&aimPending)return;lastResult=ok?"crafted":"craft_unavailable";endPlayerGoal(level,ok);
             }
             case FURNACE -> {
-                planPhase="place_furnace";boolean ok=survival.placeFurnace(this,level,inventory);if(!ok&&aimPending)return;lastResult=ok?"furnace_placed":"furnace_unavailable";endPlayerGoal(level,ok);
+                if(solo&&exploreTarget!=null){explore(level);return;}
+                planPhase="place_furnace";boolean ok=survival.placeFurnace(this,level,inventory);if(!ok&&aimPending)return;
+                if(!ok&&solo&&relocateStation(level))return;
+                lastResult=ok?"furnace_placed":"furnace_unavailable";endPlayerGoal(level,ok);
             }
             case SMELT -> {
                 planPhase="smelt";int result=survival.smelt(this,level,inventory,solo?cognition.step():PresenceKnowledge.OTHER);if(result!=0){lastResult=result>0?"smelted":"smelt_unavailable";endPlayerGoal(level,result>0);}
             }
             case STATION -> {
+                if(solo&&exploreTarget!=null){explore(level);return;}
                 planPhase="place_station";boolean ok=survival.placeCraftingTable(this,level,inventory);
-                if(!ok&&aimPending)return;lastResult=ok?"station_placed":"station_unavailable";endPlayerGoal(level,ok);
+                if(!ok&&aimPending)return;
+                if(!ok&&solo&&relocateStation(level))return;
+                lastResult=ok?"station_placed":"station_unavailable";endPlayerGoal(level,ok);
             }
             case BUILD -> {
                 if(solo&&houseProject.wantsWork(this,level,age)){
@@ -2005,6 +2033,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
             case REST -> {
                 planPhase="free_rest";getNavigation().stop();
                 if(age>=leisureUntil){lastResult="rested";endPlayerGoal(level,true);}
+                else if(solo&&p!=null&&!p.isSpectator()&&age>=nextNaturalGesture&&distanceToSqr(p)<9&&perceives(p)){
+                    nextNaturalGesture=age+1200+freeChoiceRandom.nextInt(1200);
+                    if(freeChoiceRandom.nextInt(3)==0){lookAtPoint(p.getEyePosition());swing(net.minecraft.world.InteractionHand.MAIN_HAND);}
+                }
             }
             case EXPLORE -> {
                 boolean had=exploreTarget!=null;

@@ -64,6 +64,7 @@ final class PresenceFarm {
     }
     boolean hasGrass(){return grass!=null;}
     boolean hasPlot(){return soil!=null;}
+    boolean full(){return planted.size()>=12;}
     private static ItemStack equip(OtherPresenceEntity b,java.util.function.Predicate<ItemStack> test){
         var hand=b.getMainHandItem();if(test.test(hand))return hand;
         var inv=b.recoveryInventory();

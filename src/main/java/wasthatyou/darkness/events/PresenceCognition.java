@@ -30,19 +30,19 @@ final class PresenceCognition {
         var next=v.plan.next();
         int now=v.tick;
         dps.begin(now);
-        dps.offer(Goal.EXPLORE,20,"survey");
-        dps.offer(Goal.REST,8,"rest");
-        if(v.mob)dps.offer(Goal.OBSERVE_MOB,14,"curiosity");
+        // Free exploration and curiosity cannot compete with an unfinished dependency.
+        dps.offer(Goal.REST,v.hurt?36:4,"bounded_wait");
+        if(next==OTHER&&v.mob&&!v.hungry)dps.offer(Goal.OBSERVE_MOB,14,"curiosity");
         if(v.permitted){
             if(v.drop)dps.offer(Goal.COLLECT,v.ironDrop?127:38,v.ironDrop?"iron_drop":"drop");
             if(v.hungry&&v.crop)dps.offer(Goal.FOOD,68+(17-v.hunger)*5,"crop");
-            if(v.hungry&&v.hunger<=6&&!v.crop&&!v.foodMob&&!v.foodPrep&&!v.ore&&next!=BREAD)
+            if(v.hungry&&v.hunger<=6&&!v.crop&&!v.foodMob&&!v.foodPrep&&next!=BREAD)
                 dps.offer(Goal.EXPLORE,132,"seek_food_before_expedition");
-            if(v.foodMob&&!v.foodPrep)dps.offer(Goal.HUNT,v.hungry?58+(17-v.hunger)*5:15,"food_or_leisure");
+            if(v.foodMob&&!v.foodPrep&&v.hungry)dps.offer(Goal.HUNT,90+(17-v.hunger)*5,"food");
             if(v.store)dps.offer(Goal.STORE,36,"surplus");
             boolean shelterWindow=s.pick()>=2&&!v.ore&&!v.ironDrop&&!v.hurt&&!v.dark&&(!v.hungry||!v.crop&&!v.foodMob&&!v.foodPrep)&&now-lastShelter>=600;
-            if(v.build)dps.offer(Goal.BUILD,shelterWindow&&next!=DIAMOND?123:39,shelterWindow?"shelter_milestone":"house");
-            if(v.houseBoards&&next!=SHELTER)dps.offer(Goal.CRAFT,shelterWindow&&s.logs()>=6&&next==OTHER?112:35,"house_boards");
+            if(v.build&&(next==OTHER||next==SHELTER))dps.offer(Goal.BUILD,shelterWindow?113:39,"house");
+            if(v.houseBoards&&next==OTHER)dps.offer(Goal.CRAFT,shelterWindow&&s.logs()>=6?92:35,"house_boards");
             if(v.canSmelt&&(next==OTHER||next==REFINE||next==TEND||next==CHARCOAL||v.foodPrep))dps.offer(Goal.SMELT,72,"furnace");
             if(v.placeFurnace&&(next==OTHER||next==SET_KILN||v.foodPrep))dps.offer(Goal.FURNACE,65,"place_furnace");
             if(v.need!=Goal.NONE && (v.foodPrep||next==OTHER))
@@ -62,8 +62,18 @@ final class PresenceCognition {
                         if(v.ore)dps.stimulate(Trigger.ORE,Goal.MINE,32,100);
                         if(v.cave)dps.stimulate(Trigger.CAVE,Goal.MINE,14,200);
                     }
-                }else if(PresenceStability.surveyForBlockedDependency(next.name(),false))dps.offer(Goal.EXPLORE,74,next==LOG&&!v.tree?"seek_timber":"retry_elsewhere");
-                else dps.offer(Goal.REST,78,"wait_local_dependency");
+                }else {
+                    // Keep the missing dependency in the plan while exploring its prerequisite.
+                    if(next==SET_KILN||next==SET_TABLE||next==SHELTER)
+                        dps.offer(Goal.EXPLORE,94,"find_worksite_"+next);
+                    else if(next==LOG&&!v.tree||next==ORE||next==DIAMOND||next==SEEDS||next==SOW||next==SCOUT||next==STONE)
+                        dps.offer(Goal.EXPLORE,88,"seek_"+next);
+                    else {
+                        if(s.pick()>0&&s.stone()<8)dps.offer(Goal.MINE,55,"prepare_stone_reserve");
+                        if(v.tree&&s.logs()<2&&s.planks()<4)dps.offer(Goal.WOOD,58,"prepare_wood_reserve");
+                        if(v.canSmelt&&next.goal!=Goal.SMELT)dps.offer(Goal.SMELT,65,"finish_existing_furnace_job");
+                    }
+                }
             }
         }
         if(next!=ORE&&next!=DIAMOND||!v.ore)dps.clear(Trigger.ORE);
@@ -102,8 +112,8 @@ final class PresenceCognition {
             reason.contains("unavailable")?PresenceExperience.Result.REJECTED:PresenceExperience.Result.BLOCKED;
         history.finish(result,delta,tick-started);
         dps.finished(brain.goal(),tick,ok);
-        if(result==PresenceExperience.Result.STALLED)
-            dps.stimulate(Trigger.STALL,Goal.EXPLORE,28,240);
+        // A stall is evidence about the failed task, not permission for aimless wandering.
+        if(result==PresenceExperience.Result.STALLED)dps.clear(Trigger.STALL);
         step=OTHER;
     }
 }
