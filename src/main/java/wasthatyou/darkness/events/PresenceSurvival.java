@@ -258,7 +258,7 @@ final class PresenceSurvival {
         }
         Predicate<ItemStack> log=s->s.is(ItemTags.LOGS),plank=s->s.is(ItemTags.PLANKS),stick=s->s.is(Items.STICK),stone=s->s.is(Items.COBBLESTONE)||s.is(Items.COBBLED_DEEPSLATE);
         if(count(inventory,plank)<12&&recipe(body,level,inventory,1,1,List.of(log),plank,instructed))return true;
-        if(count(inventory,stick)<8&&recipe(body,level,inventory,1,2,List.of(plank,plank),stick,instructed))return true;
+        if(count(inventory,stick)<2&&recipe(body,level,inventory,1,2,List.of(plank,plank),stick,instructed))return true;
         if(count(inventory,s->s.is(Items.CRAFTING_TABLE))==0&&nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE))==null&&recipe(body,level,inventory,2,2,List.of(plank,plank,plank,plank),s->s.is(Items.CRAFTING_TABLE),instructed))return true;
         var table=nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE));
         if(table==null)return false;
@@ -274,7 +274,9 @@ final class PresenceSurvival {
         if(sword<3&&recipe(body,level,inventory,1,3,List.of(iron,iron,stick),x->x.is(Items.IRON_SWORD),instructed))return true;
         if(sword<2&&recipe(body,level,inventory,1,3,List.of(stone,stone,stick),x->x.is(Items.STONE_SWORD),instructed))return true;
         if(sword<1&&recipe(body,level,inventory,1,3,List.of(plank,plank,stick),x->x.is(Items.WOODEN_SWORD),instructed))return true;
-        return count(inventory,s->s.is(Items.FURNACE))==0&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,stone,null,stone,stone,stone,stone),s->s.is(Items.FURNACE),instructed);
+        Predicate<ItemStack> coal=x->x.is(Items.COAL)||x.is(Items.CHARCOAL);
+        if(count(inventory,x->x.is(Items.TORCH))<8&&recipe(body,level,inventory,1,2,List.of(coal,stick),x->x.is(Items.TORCH),instructed))return true;
+        return count(inventory,s->s.is(Items.FURNACE))==0&&nearby(body,level,p->level.getBlockEntity(p) instanceof FurnaceBlockEntity)==null&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,stone,null,stone,stone,stone,stone),s->s.is(Items.FURNACE),instructed);
     }
     boolean deposit(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
         if(!permitted(level))return false;

@@ -26,6 +26,7 @@ public final class ManifestationController {
         ServerEntityEvents.ENTITY_UNLOAD.register((entity,world)->{if(body==entity)body=null;comparisons.remove(entity);});
     }
     public static Form form(){return body==null||!body.isAlive()?Form.NONE:body instanceof ListeningEntity?Form.PURSUER:Form.HUMANOID;}
+    static OtherPresenceEntity trainingBody(net.minecraft.server.level.ServerPlayer player){return body instanceof OtherPresenceEntity other&&other.trainingFor(player)&&owns(other)?other:null;}
     static OtherPresenceEntity soloBody(){return body instanceof OtherPresenceEntity other&&other.playerLikeTarget()?other:null;}
     static ListeningEntity listener(){
         return body instanceof ListeningEntity mob&&owns(mob)?mob:null;

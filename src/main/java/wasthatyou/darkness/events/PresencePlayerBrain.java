@@ -26,6 +26,20 @@ final class PresencePlayerBrain {
         if(canCraft&&available(Goal.CRAFT,tick))return Goal.CRAFT;
         return Goal.EXPLORE;
     }
+    // Basic Minecraft knowledge: obtain the prerequisites before spending time on leisure.
+    static Goal foundation(int logs,int planks,int sticks,boolean pick,boolean table,boolean nearTable,boolean drop,boolean food,boolean permitted,java.util.function.Predicate<Goal> available){
+        if(!permitted)return Goal.NONE;
+        if(food&&available.test(Goal.FOOD))return Goal.FOOD;
+        if(drop&&available.test(Goal.COLLECT))return Goal.COLLECT;
+        if(pick)return Goal.NONE;
+        if(logs>0&&planks<9&&available.test(Goal.CRAFT))return Goal.CRAFT;
+        if(planks>=2&&sticks<2&&available.test(Goal.CRAFT))return Goal.CRAFT;
+        if(nearTable&&planks>=3&&sticks>=2&&available.test(Goal.CRAFT))return Goal.CRAFT;
+        if(table&&!nearTable&&available.test(Goal.STATION))return Goal.STATION;
+        if(planks>=4&&!table&&!nearTable&&available.test(Goal.CRAFT))return Goal.CRAFT;
+        if(available.test(Goal.WOOD))return Goal.WOOD;
+        return Goal.EXPLORE;
+    }
     private Goal previous=Goal.NONE;
     private int repetitions;
     // Soft preferences, not a fixed progression sequence. All choices remain physically feasible.
@@ -33,9 +47,11 @@ final class PresencePlayerBrain {
                     int logs,int planks,int sticks,int stone,boolean pick,boolean table,boolean nearbyTable,
                     boolean drop,boolean permitted,boolean food,boolean upgrade,boolean smelt,boolean furnace,
                     boolean build,boolean store,boolean mob,boolean hunt,boolean hungry){
+        Goal essential=foundation(logs,planks,sticks,pick,table,nearbyTable,drop,food&&hungry,permitted,g->available(g,tick));
+        if(essential!=Goal.NONE)return essential;
         var weights=new EnumMap<Goal,Double>(Goal.class);
-        weights.put(Goal.EXPLORE,3.4);
-        weights.put(Goal.REST,.65);
+        weights.put(Goal.EXPLORE,1.5);
+        weights.put(Goal.REST,.25);
         if(mob)weights.put(Goal.OBSERVE_MOB,1.8);
         if(permitted){
             if(drop)weights.put(Goal.COLLECT,3.0);

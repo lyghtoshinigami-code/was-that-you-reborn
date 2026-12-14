@@ -59,6 +59,11 @@ public final class OtherPresenceEvents {
                 if(mob==null||!mob.soloMode(p,false))return 0;
                 c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: autonomia independente desativada."),false);return 1;
             })));
+            for(String alias:new String[]{"inventario","inventory"})root.then(Commands.literal(alias).executes(c->{
+                var p=c.getSource().getPlayerOrException();var mob=ManifestationController.trainingBody(p);
+                if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: nenhum humanoide em treinamento ativo."));return 0;}
+                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(mob.inventorySummary()),false);return 1;
+            }));
             root.then(Commands.literal("status").executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
                 if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: no training body"));return 0;}
@@ -80,9 +85,7 @@ public final class OtherPresenceEvents {
         });
     }
     private static OtherPresenceEntity trainingBody(ServerPlayer p){
-        for(var mob:p.serverLevel().getEntitiesOfClass(OtherPresenceEntity.class,p.getBoundingBox().inflate(128)))
-            if(mob.trainingFor(p)&&ManifestationController.owns(mob))return mob;
-        return null;
+        return ManifestationController.trainingBody(p);
     }
     private static boolean eligible(ServerPlayer p){return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!p.isSleeping()&&p.serverLevel().dimension().equals(Level.OVERWORLD);}
     private static void schedule(ServerLevel l){next=l.getGameTime()+OtherPresenceConfig.minInterval+l.random.nextInt(OtherPresenceConfig.maxInterval-OtherPresenceConfig.minInterval+1);}

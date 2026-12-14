@@ -197,13 +197,13 @@ public final class OtherPresenceEntity extends PathfinderMob {
             learnedHop=memory.locomotionSamples(subject,gaitContext,"run_jump");
             learnedSneak=memory.locomotionSamples(subject,"local","crouch");
         }
-        var next=PresenceLocomotion.choose(moving,urgent,cautious,safeRun,learnedWalk,learnedRun,learnedHop,learnedSneak);
+        var next=training?(moving?(urgent&&safeRun?PresenceLocomotion.Gait.RUN:PresenceLocomotion.Gait.WALK):PresenceLocomotion.Gait.IDLE):PresenceLocomotion.choose(moving,urgent,cautious,safeRun,learnedWalk,learnedRun,learnedHop,learnedSneak);
         if(next!=gait){gait=next;OtherPresenceConfig.log("LOCOMOTION gait="+gait+" context="+gaitContext+" learned="+learnedWalk+"/"+learnedRun+"/"+learnedHop+"/"+learnedSneak);}
         locomotionSpeed+=(PresenceLocomotion.speed(gait)-locomotionSpeed)*.18;
         var attribute=getAttribute(Attributes.MOVEMENT_SPEED);if(attribute!=null)attribute.setBaseValue(locomotionSpeed);
         setSprinting(gait==PresenceLocomotion.Gait.RUN||gait==PresenceLocomotion.Gait.RUN_JUMP);
         setShiftKeyDown(gait==PresenceLocomotion.Gait.CROUCH);
-        if(gait==PresenceLocomotion.Gait.RUN_JUMP&&safeRun&&onGround()&&age-lastHop>=12&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.75,0))){
+        if(!training&&gait==PresenceLocomotion.Gait.RUN_JUMP&&safeRun&&onGround()&&age-lastHop>=12&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.75,0))){
             lastHop=age;getJumpControl().jump();
         }
     }
@@ -410,16 +410,17 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)){lastResult="mobgriefing_disabled";return false;}
         BlockPos origin=blockPosition();
         var candidates=new java.util.ArrayList<BlockPos>();
-        for(BlockPos q:BlockPos.betweenClosed(origin.offset(-10,-2,-10),origin.offset(10,3,10))){
-            if(!level.hasChunkAt(q)||failedWood.containsKey(q)||!practiceTarget(level,q)||!visibleBlock(level,q))continue;
+        int radius=training&&!brainMining()?16:10;
+        for(BlockPos q:BlockPos.betweenClosed(origin.offset(-radius,-2,-radius),origin.offset(radius,4,radius))){
+            if(!level.hasChunkAt(q)||failedWood.containsKey(q)||!practiceTarget(level,q)||(!visibleBlock(level,q)&&(!training||brainMining())))continue;
             candidates.add(q.immutable());
         }
         candidates.sort(java.util.Comparator.comparingDouble(q->distanceToSqr(Vec3.atCenterOf(q))-(brainMining()?orePriority(level.getBlockState(q))*2.0:0)+(observedWood!=null&&age-observedWoodAge<1200?Vec3.atCenterOf(q).distanceToSqr(Vec3.atCenterOf(observedWood))*.08:0)));
         int checked=0;
         for(BlockPos q:candidates){
-            if(++checked>6)break;
+            if(++checked>(training?16:6))break;
             Path path=null;
-            if(distanceToSqr(Vec3.atCenterOf(q))>6.25){
+            if(distanceToSqr(Vec3.atCenterOf(q))>6.25||!visibleBlock(level,q)){
                 for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
                     for(int dy:new int[]{0,-1,1}){
                         BlockPos stand=q.relative(dir).above(dy);
@@ -459,6 +460,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(age-progressAge>65)return failWood(level,"navigation_stalled");
             if(age>=nextRoute&&getNavigation().isDone()){
                 nextRoute=age+20;
+                if(woodPath==null){for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){var stand=woodTarget.relative(dir);if(!OtherPresenceEvents.validGround(level,stand))continue;var path=getNavigation().createPath(stand,0);if(path!=null&&path.canReach()){woodPath=path;break;}}}
                 if(woodPath==null||!getNavigation().moveTo(woodPath,.9))return failWood(level,"route_unavailable");
                 woodPath=null;
             }
@@ -479,9 +481,11 @@ public final class OtherPresenceEntity extends PathfinderMob {
             var tool=getMainHandItem();
             var blockEntity=level.getBlockEntity(broken);
             boolean harvest=!state.requiresCorrectToolForDrops()||tool.isCorrectToolForDrops(state);
+            var drops=harvest?net.minecraft.world.level.block.Block.getDrops(state,level,broken,blockEntity,this,tool):java.util.List.<net.minecraft.world.item.ItemStack>of();
             boolean success=level.destroyBlock(broken,false,this);
             if(success){
-                if(harvest)net.minecraft.world.level.block.Block.dropResources(state,level,broken,blockEntity,this,tool);
+                if(training){for(var drop:drops){var remainder=inventory.addItem(drop.copy());if(!remainder.isEmpty())net.minecraft.world.level.block.Block.popResource(level,broken,remainder);}inventory.setChanged();}
+                else if(harvest)net.minecraft.world.level.block.Block.dropResources(state,level,broken,blockEntity,this,tool);
                 PresenceMemory.get(level).learnSkill(tool,PresenceMemory.miningAction(state));
                 PresenceMemory.get(level).learnSkill(tool,blockSkill(state));
                 if(mining&&orePriority(state)>0)PresenceMemory.get(level).learnActivity(level,subject,broken,"ore_mined_"+net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath());
@@ -515,6 +519,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             double value=position().distanceToSqr(q)*.05;
             for(BlockPos past:recentExplore)value-=Math.max(0,36-q.distanceToSqr(Vec3.atBottomCenterOf(past)))*.15;
             if(observedWood!=null&&age-observedWoodAge<1200)value-=q.distanceToSqr(Vec3.atCenterOf(observedWood))*.015;
+            if(training&&carriedCount(x->x.is(net.minecraft.tags.ItemTags.PICKAXES))==0){var around=BlockPos.containing(q);for(int dx=-4;dx<=4;dx+=2)for(int dz=-4;dz<=4;dz+=2){var sample=around.offset(dx,0,dz);if(level.hasChunkAt(sample)&&(level.getBlockState(sample).is(net.minecraft.tags.BlockTags.LOGS)||level.getBlockState(sample.above()).is(net.minecraft.tags.BlockTags.LOGS)))value+=12;}}
             if(value>score){best=q;score=value;}
         }
         var route=best==null?null:getNavigation().createPath(BlockPos.containing(best),0);
@@ -522,6 +527,21 @@ public final class OtherPresenceEntity extends PathfinderMob {
             exploreTarget=best;progressOrigin=position();progressAge=age;planDeadline=age+240;planPhase="explore";
             OtherPresenceConfig.log("PLAN explore target="+best);
         }else {curiosity.nextDecision=age+50;lastResult="explore_no_route";}
+    }
+    String inventorySummary(){
+        var out=new StringBuilder("WTY | inventário (somente leitura)");
+        int used=0;
+        for(int i=0;i<inventory.getContainerSize();i++){
+            var stack=inventory.getItem(i);if(stack.isEmpty())continue;
+            used++;out.append("\n").append(i+1).append(": ").append(stack.getHoverName().getString()).append(" x").append(stack.getCount());
+            if(stack.isDamageableItem())out.append(" [").append(stack.getMaxDamage()-stack.getDamageValue()).append("/").append(stack.getMaxDamage()).append("]");
+        }
+        out.append("\nSlots: ").append(used).append("/36");
+        for(var slot:new net.minecraft.world.entity.EquipmentSlot[]{net.minecraft.world.entity.EquipmentSlot.MAINHAND,net.minecraft.world.entity.EquipmentSlot.OFFHAND,net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET}){
+            var stack=getItemBySlot(slot);
+            out.append("\n").append(slot.getName()).append(": ").append(stack.isEmpty()?"vazio":stack.getHoverName().getString()+" x"+stack.getCount());
+        }
+        return out.append("\nVida: ").append(getHealth()).append("/").append(getMaxHealth()).append(" | Fome: ").append(survival.hunger()).append("/20 | Objetivo: ").append(playerBrain.goal()).toString();
     }
     private int carriedCount(java.util.function.Predicate<net.minecraft.world.item.ItemStack> test){
         int count=test.test(getMainHandItem())?getMainHandItem().getCount():0;
