@@ -124,7 +124,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private boolean mineReturning;
     private int mineReturnRetry,mineReturnProgressAge,mineReturnCooldown;
     private Vec3 mineReturnProgress;
-    private int exploredLegs,nextOpportunityScan,nextCaveSearch;
+    private int exploredLegs,nextOpportunityScan,nextCaveSearch,opportunityUntil;
+    private PresencePlayerBrain.Goal noticedOpportunity=PresencePlayerBrain.Goal.NONE;
     private BlockPos caveTarget;
     private Vec3 caveProgress;
     private int caveProgressAge,caveRouteAt;
@@ -1279,13 +1280,13 @@ public final class OtherPresenceEntity extends PathfinderMob {
             int logs=carriedCount(x->x.is(net.minecraft.tags.ItemTags.LOGS));
             int planks=carriedCount(x->x.is(net.minecraft.tags.ItemTags.PLANKS));
             if(level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)&&logs<8&&planks<20&&playerBrain.available(PresencePlayerBrain.Goal.WOOD,age)&&nearbyUsefulWood(level)){
-                lastResult="noticed_useful_wood";endPlayerGoal(level,true);return;
+                noticedOpportunity=PresencePlayerBrain.Goal.WOOD;opportunityUntil=age+100;lastResult="noticed_useful_wood";endPlayerGoal(level,true);return;
             }
             if(carriedCount(x->x.is(net.minecraft.tags.ItemTags.PICKAXES))>0&&playerBrain.available(PresencePlayerBrain.Goal.MINE,age)){
                 var cave=findCaveEntrance(level);
                 if(cave!=null){
                     nextCaveSearch=age;
-                    lastResult="noticed_cave";endPlayerGoal(level,true);return;
+                    noticedOpportunity=PresencePlayerBrain.Goal.MINE;opportunityUntil=age+100;lastResult="noticed_cave";endPlayerGoal(level,true);return;
                 }
             }
         }
@@ -1324,6 +1325,11 @@ public final class OtherPresenceEntity extends PathfinderMob {
                     if(cave!=null){goal=PresencePlayerBrain.Goal.MINE;nextCaveSearch=age;}
                 }
             }
+            if(solo&&permitted&&!hungry&&drop==null&&age<opportunityUntil&&playerBrain.available(noticedOpportunity,age)){
+                if(noticedOpportunity==PresencePlayerBrain.Goal.WOOD&&logs<8&&planks<20&&nearbyUsefulWood(level))goal=noticedOpportunity;
+                if(noticedOpportunity==PresencePlayerBrain.Goal.MINE&&pick&&(goal==PresencePlayerBrain.Goal.EXPLORE||goal==PresencePlayerBrain.Goal.REST||goal==PresencePlayerBrain.Goal.OBSERVE_MOB)){goal=noticedOpportunity;nextCaveSearch=age;}
+            }
+            noticedOpportunity=PresencePlayerBrain.Goal.NONE;
             if(hungry&&permitted&&crop==null&&huntMob!=null&&playerBrain.available(PresencePlayerBrain.Goal.HUNT,age)&&drop==null)goal=PresencePlayerBrain.Goal.HUNT;
             leisureTarget=goal==PresencePlayerBrain.Goal.HUNT?huntMob:goal==PresencePlayerBrain.Goal.OBSERVE_MOB?nearbyMob:null;
             leisureUntil=age+60+freeChoiceRandom.nextInt(100);
@@ -1334,7 +1340,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(goal==PresencePlayerBrain.Goal.MINE){autonomousMining=true;seekingStone=stone<12;mineStartStock=mineStock();mineTargetStock=PresenceActionRules.mineTarget(seekingStone,mineStartStock);}
             workDone=0;workOrigin=blockPosition();
             workBatch=goal==PresencePlayerBrain.Goal.WOOD?(logs<3?3:2):goal==PresencePlayerBrain.Goal.MINE?(stone<8?4:2):1;
-            if(goal==PresencePlayerBrain.Goal.EXPLORE)curiosity.nextDecision=age;
+            if(goal==PresencePlayerBrain.Goal.EXPLORE){curiosity.nextDecision=age;lastResult="explore_planning";}
             OtherPresenceConfig.log("PLAYER PLAN "+goal+" logs="+logs+" planks="+planks+" sticks="+sticks+" stone="+stone+" pick="+pick);
         }
         switch(playerBrain.goal()){
@@ -1374,7 +1380,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(woodTarget==null&&age<woodProbeAt)return;
                 if(!workWood(level)){
                     if(solo&&approachCave(level))return;
-                    if(!mineReturnTrail.isEmpty()&&stairDepth==0){lastResult="cave_resources_exhausted";endPlayerGoal(level,mineStock()>mineStartStock);return;}
+                    if(!mineReturnTrail.isEmpty()&&stairDepth==0&&mineEntrance==null){lastResult="cave_resources_exhausted";endPlayerGoal(level,mineStock()>mineStartStock);return;}
                     if(beginStair(level))return;
                     lastResult="mine_no_viable_resource";endPlayerGoal(level,mineStock()>mineStartStock);return;
                 }
