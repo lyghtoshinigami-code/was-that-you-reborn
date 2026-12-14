@@ -1041,6 +1041,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 }
             }
         }
+        if(training&&survival.craftLight(this,level,inventory)){planPhase="craft_light_from_inventory";return true;}
         // Return only to a location that was actually seen in light.
         if(lastLitPosition!=null&&level.hasChunkAt(lastLitPosition)){
             var path=getNavigation().createPath(lastLitPosition,0);
@@ -1079,6 +1080,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(houseProject.canBuild(this,level)&&playerBrain.available(PresencePlayerBrain.Goal.BUILD,age))goal=PresencePlayerBrain.Goal.BUILD;
                 else if(houseProject.needsPlanks(this,level)&&hasHouseTimber(level)&&playerBrain.available(PresencePlayerBrain.Goal.CRAFT,age))goal=PresencePlayerBrain.Goal.CRAFT;
                 else if(playerBrain.available(PresencePlayerBrain.Goal.WOOD,age))goal=PresencePlayerBrain.Goal.WOOD;
+            }
+            if(solo&&permitted&&!hungry&&drop==null){
+                var essential=survival.survivalGoal(this,level,inventory,pick,table,nearbyTable,stone,logs,planks,sticks);
+                if(essential!=PresencePlayerBrain.Goal.NONE&&playerBrain.available(essential,age))goal=essential;
             }
             if(hungry&&permitted&&crop==null&&huntMob!=null&&playerBrain.available(PresencePlayerBrain.Goal.HUNT,age)&&drop==null)goal=PresencePlayerBrain.Goal.HUNT;
             leisureTarget=goal==PresencePlayerBrain.Goal.HUNT?huntMob:goal==PresencePlayerBrain.Goal.OBSERVE_MOB?nearbyMob:null;

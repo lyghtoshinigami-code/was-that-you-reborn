@@ -90,14 +90,33 @@ final class PresenceHouseProject {
         if(age<nextSiteSearch||materialCount(b)<4)return false;
         nextSiteSearch=age+200;
         var origin=b.blockPosition();
-        for(int r=4;r<=12;r+=2)for(var d:Direction.Plane.HORIZONTAL)for(int y:new int[]{0,1,-1}){
+        BlockPos best=null;double bestScore=-Double.MAX_VALUE;int routed=0;
+        for(int r=4;r<=16;r+=4)for(var d:Direction.Plane.HORIZONTAL)for(int y:new int[]{0,1,-1}){
             var p=origin.relative(d,r).above(y);
-            if(!siteClear(l,p))continue;
+            if(!siteClear(l,p)||!b.visibleBlock(l,p))continue;
+            double score=0;
+            for(int x=-3;x<=3;x++)for(int z=-3;z<=3;z++){
+                var floor=p.offset(x,-1,z);var foot=floor.above();
+                if(!l.hasChunkAt(floor))continue;
+                if(l.getBlockState(floor).isSolidRender(l,floor)&&l.getBlockState(foot).isAir())score+=1;
+                if(!l.getFluidState(floor).isEmpty()||!l.getFluidState(foot).isEmpty())score-=4;
+            }
+            int nearbyTrees=0;
+            for(int x=-6;x<=6;x+=2)for(int z=-6;z<=6;z+=2){
+                var q=p.offset(x,0,z);
+                if(l.hasChunkAt(q)&&(l.getBlockState(q).is(BlockTags.LOGS)||l.getBlockState(q.above()).is(BlockTags.LOGS)))nearbyTrees++;
+            }
+            score+=Math.min(nearbyTrees,6)*2;
+            if(l.canSeeSky(p))score+=8;
+            score-=r*.4;
+            if(score<=bestScore||routed>=8)continue;
+            routed++;
             var path=b.getNavigation().createPath(p,0);
             if(path==null||!path.canReach())continue;
-            memory.planHouse(l,p);palette=selectPalette(b,l,p);phase="site_selected";return true;
+            best=p.immutable();bestScore=score;
         }
-        return false;
+        if(best==null)return false;
+        memory.planHouse(l,best);palette=selectPalette(b,l,best);phase="site_selected";return true;
     }
     private boolean siteClear(ServerLevel l,BlockPos p){
         for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
