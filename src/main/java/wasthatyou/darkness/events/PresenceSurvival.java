@@ -75,7 +75,7 @@ final class PresenceSurvival {
         return best;
     }
     void observe(OtherPresenceEntity body,ServerLevel level,ServerPlayer player){
-        if(!body.hasLineOfSight(player)||body.distanceToSqr(player)>144){observedFood=ItemStack.EMPTY;return;}
+        if(!body.perceives(player)||body.distanceToSqr(player)>144){observedFood=ItemStack.EMPTY;return;}
         var memory=PresenceMemory.get(level);
         var using=player.getUseItem();
         if(player.isUsingItem()&&using.has(DataComponents.FOOD)){
@@ -85,7 +85,7 @@ final class PresenceSurvival {
         if(player.getLastHurtMobTimestamp()!=lastObservedAttack){
             lastObservedAttack=player.getLastHurtMobTimestamp();
             var target=player.getLastHurtMob();
-            if(target instanceof Monster&&body.hasLineOfSight(target)&&body.distanceToSqr(target)<256)
+            if(target instanceof Monster&&body.perceives(target)&&body.distanceToSqr(target)<256)
                 memory.learnSkill(player.getMainHandItem(),"melee");
         }
     }
@@ -405,7 +405,7 @@ final class PresenceSurvival {
             retreatingCreeper=null;
         }
         if(swelling||body.getHealth()<6){body.getNavigation().stop();last="creeper_keep_distance";return 0;}
-        if(!body.isWithinMeleeAttackRange(creeper)||!body.hasLineOfSight(creeper)){
+        if(!body.isWithinMeleeAttackRange(creeper)||!body.perceives(creeper)){
             if(age%8==0||body.getNavigation().isDone())body.getNavigation().moveTo(creeper,1.05);
             last="creeper_approach";return 0;
         }
@@ -418,12 +418,12 @@ final class PresenceSurvival {
         kiteUntil=age+16;retreatingCreeper=creeper;retreatHealth=body.getHealth();retreat(body,creeper,safe);last="creeper_hit_and_retreat";return 0;
     }
     private boolean activeThreat(OtherPresenceEntity body,ServerLevel level){
-        if(combatTarget instanceof Mob mob&&mob instanceof Enemy&&mob.isAlive()&&body.distanceToSqr(mob)<144&&body.hasLineOfSight(mob)&&mob.getTarget()==body)return true;
+        if(combatTarget instanceof Mob mob&&mob instanceof Enemy&&mob.isAlive()&&body.distanceToSqr(mob)<144&&body.perceives(mob)&&mob.getTarget()==body)return true;
         if(age<nextThreatScan)return false;
         nextThreatScan=age+10;
         Mob nearest=null;double best=144;
         for(Mob mob:level.getEntitiesOfClass(Mob.class,body.getBoundingBox().inflate(12))){
-            if(!(mob instanceof Enemy)||!mob.isAlive()||mob.getTarget()!=body||!body.hasLineOfSight(mob))continue;
+            if(!(mob instanceof Enemy)||!mob.isAlive()||mob.getTarget()!=body||!body.perceives(mob))continue;
             double d=body.distanceToSqr(mob);if(d<best){best=d;nearest=mob;}
         }
         if(nearest==null)return false;
@@ -434,7 +434,7 @@ final class PresenceSurvival {
         return material>24&&nearby(body,level,p->level.getBlockEntity(p) instanceof ChestBlockEntity)!=null;
     }
     private boolean leisureCandidate(OtherPresenceEntity body,LivingEntity target,boolean combat){
-        if(target==body||!target.isAlive()||target instanceof OtherPresenceEntity||target instanceof ListeningEntity||target instanceof net.minecraft.world.entity.player.Player||!body.hasLineOfSight(target))return false;
+        if(target==body||!target.isAlive()||target instanceof OtherPresenceEntity||target instanceof ListeningEntity||target instanceof net.minecraft.world.entity.player.Player||!body.perceives(target))return false;
         if(!combat)return target instanceof Mob;
         // Fictional sandbox interactions: animals, villagers, and ordinary hostile mobs.
         return target instanceof net.minecraft.world.entity.animal.Animal||
@@ -472,12 +472,12 @@ final class PresenceSurvival {
         if(spar){if(player==null)return -1;combatTarget=player;}
         else if(combatTarget==null||!combatTarget.isAlive()||body.distanceToSqr(combatTarget)>144||!(combatTarget instanceof Enemy)){
             combatTarget=null;
-            if(body.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()&&body.distanceToSqr(m)<144&&body.hasLineOfSight(m))combatTarget=m;
+            if(body.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()&&body.distanceToSqr(m)<144&&body.perceives(m))combatTarget=m;
             if(combatTarget==null&&instructed){
                 double best=144;
                 for(Monster m:level.getEntitiesOfClass(Monster.class,body.getBoundingBox().inflate(12))){
                     double d=body.distanceToSqr(m);
-                    if(m.isAlive()&&d<best&&body.hasLineOfSight(m)){combatTarget=m;best=d;}
+                    if(m.isAlive()&&d<best&&body.perceives(m)){combatTarget=m;best=d;}
                 }
             }
         }
@@ -486,12 +486,13 @@ final class PresenceSurvival {
         if(spar&&(player.isCreative()||player.isSpectator()||player.getHealth()<=6))return -1;
         var memory=PresenceMemory.get(level);
         if(!spar)equipBestSword(body,inventory,memory,instructed||body.soloActive());
+        if(!body.perceives(target)){body.getNavigation().stop();combatTarget=null;return -1;}
         body.lookAtPoint(target.getEyePosition());
         if(!spar&&body.soloActive()&&target instanceof Creeper creeper)return kite(body,level,creeper);
         if(!spar&&body.soloActive()&&body.getHealth()<6){
             retreat(body,target,8);last="combat_retreat";return 0;
         }
-        if(!body.isWithinMeleeAttackRange(target)||!body.hasLineOfSight(target)){
+        if(!body.isWithinMeleeAttackRange(target)||!body.perceives(target)){
             if(age%10==0)body.getNavigation().moveTo(target,1.1);return 0;
         }
         body.getNavigation().stop();
@@ -512,7 +513,7 @@ final class PresenceSurvival {
         if(body.soloActive()&&activeThreat(body,level)){
             fight(body,level,inventory,player,false,false);return true;
         }
-        if(body.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()&&body.distanceToSqr(m)<100&&body.hasLineOfSight(m)&&body.tickCount-body.getLastHurtByMobTimestamp()<100){
+        if(body.getLastHurtByMob() instanceof Mob m&&m instanceof Enemy&&m.isAlive()&&body.distanceToSqr(m)<100&&body.perceives(m)&&body.tickCount-body.getLastHurtByMobTimestamp()<100){
             combatTarget=m;return fight(body,level,inventory,player,false,false)==0;
         }
         if(tick<nextAction)return false;

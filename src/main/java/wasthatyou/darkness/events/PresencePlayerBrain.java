@@ -46,7 +46,7 @@ final class PresencePlayerBrain {
     Goal chooseFree(int tick,java.util.Random random,PresenceMemory memory,java.util.UUID subject,
                     int logs,int planks,int sticks,int stone,boolean pick,boolean table,boolean nearbyTable,
                     boolean drop,boolean permitted,boolean food,boolean upgrade,boolean smelt,boolean furnace,
-                    boolean build,boolean store,boolean mob,boolean hunt,boolean hungry){
+                    boolean build,boolean store,boolean mob,boolean hunt,boolean hungry,PresenceTemperament temperament){
         Goal essential=foundation(logs,planks,sticks,pick,table,nearbyTable,drop,food&&hungry,permitted,g->available(g,tick));
         if(essential!=Goal.NONE)return essential;
         var weights=new EnumMap<Goal,Double>(Goal.class);
@@ -76,7 +76,7 @@ final class PresencePlayerBrain {
             int failed=memory.activityKnowledge(subject,key+"_failed");
             double experience=(success+3.0)/(success+failed+6.0);
             double variety=g==previous?1.0/(1+repetitions*.65):1.0;
-            double weight=entry.getValue()*(.65+experience)*variety;
+            double weight=entry.getValue()*(.65+experience)*variety*temperament.weight(g);
             entry.setValue(weight);total+=weight;
         }
         if(total<=0)return Goal.EXPLORE;

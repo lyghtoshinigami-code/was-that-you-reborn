@@ -30,19 +30,26 @@ final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,Humano
     }
     private static final class PresencePlayerModel extends PlayerModel<OtherPresenceEntity>{
         PresencePlayerModel(net.minecraft.client.model.geom.ModelPart root){super(root,false);}
+        private int animatedId=-1;
+        private float lastAge,travelPhase,travelAmount;
         @Override public void setupAnim(OtherPresenceEntity mob,float limbSwing,float limbSwingAmount,float age,float yaw,float pitch){
             super.setupAnim(mob,limbSwing,limbSwingAmount,age,yaw,pitch);
-            // Use the player's alternating arm/leg cycle, driven by actual rendered travel.
-            // Preserve vanilla use-item, attack, swimming and riding poses.
-            if(!mob.isInWater()&&!mob.isPassenger()&&!mob.isFallFlying()&&limbSwingAmount>.025f){
-                float amount=Mth.clamp(limbSwingAmount*1.65f,0f,1f);
-                float phase=limbSwing*.6662f;
-                rightLeg.xRot=Mth.cos(phase)*1.4f*amount;
-                leftLeg.xRot=Mth.cos(phase+(float)Math.PI)*1.4f*amount;
-                if(attackTime<=.001f&&!mob.isUsingItem()){
-                    rightArm.xRot=Mth.cos(phase+(float)Math.PI)*1.4f*amount;
-                    leftArm.xRot=Mth.cos(phase)*1.4f*amount;
-                }
+            // Client movement interpolation is authoritative for gait; do not
+            // depend solely on MobRenderer's potentially weak limbSwingAmount.
+            if(animatedId!=mob.getId()){animatedId=mob.getId();lastAge=age;travelPhase=0;travelAmount=0;}
+            float dt=Mth.clamp(age-lastAge,0f,2f);lastAge=age;
+            double dx=mob.getX()-mob.xo,dz=mob.getZ()-mob.zo;
+            float speed=(float)Math.sqrt(dx*dx+dz*dz);
+            float target=Mth.clamp(Math.max(limbSwingAmount*1.8f,speed*5.0f),0f,1f);
+            travelAmount=Mth.lerp(Mth.clamp(dt*.45f,0f,1f),travelAmount,target);
+            travelPhase+=dt*(.18f+Math.max(speed,limbSwingAmount*.2f)*3.1f);
+            if(!mob.isInWater()&&!mob.isPassenger()&&!mob.isFallFlying()){
+                float a=Mth.cos(travelPhase)*1.35f*travelAmount;
+                rightLeg.xRot=a;leftLeg.xRot=-a;
+                boolean rightUsing=mob.isUsingItem()&&mob.getUsedItemHand()==net.minecraft.world.InteractionHand.MAIN_HAND;
+                boolean leftUsing=mob.isUsingItem()&&mob.getUsedItemHand()==net.minecraft.world.InteractionHand.OFF_HAND;
+                if(!rightUsing&&attackTime<=.001f)rightArm.xRot=-a;
+                if(!leftUsing)leftArm.xRot=a;
                 rightPants.copyFrom(rightLeg);leftPants.copyFrom(leftLeg);
                 rightSleeve.copyFrom(rightArm);leftSleeve.copyFrom(leftArm);
             }
