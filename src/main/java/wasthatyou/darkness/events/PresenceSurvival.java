@@ -38,6 +38,7 @@ final class PresenceSurvival {
     private BlockPos blockedTable;
     private int blockedTableUntil;
     boolean smeltingWork(){return furnace!=null;}
+    void resetWorkAttempt(){furnace=null;furnaceJobSince=-1;furnaceRouteAt=0;tableRouteAt=0;}
     private boolean hasFuel(OtherPresenceEntity b,SimpleContainer inv){return total(b,inv,this::fuel)>0;}
     private BlockPos ownFurnace(ServerLevel l){
         var pos=PresenceMemory.get(l).workFurnace(l);
@@ -114,6 +115,12 @@ final class PresenceSurvival {
                 memory.learnSkill(player.getMainHandItem(),"melee");
         }
     }
+    private static int foodScore(ItemStack x,Predicate<ItemStack> usable,boolean desperate){
+        if(!usable.test(x))return -1;
+        if(!desperate&&(rawFood(x)||x.is(Items.ROTTEN_FLESH)))return -1;
+        var food=x.get(DataComponents.FOOD);
+        return food==null?-1:food.nutrition()*10+(rawFood(x)?0:5);
+    }
     int eat(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,boolean instructed){
         var memory=PresenceMemory.get(level);
         if(!eating.isEmpty()){
@@ -127,10 +134,15 @@ final class PresenceSurvival {
             }
             eating=ItemStack.EMPTY;return consumed?1:-1;
         }
-        Predicate<ItemStack> usable=s->s.has(DataComponents.FOOD)&&(instructed||memory.skill(s,"eat")>0);
-        if(!usable.test(body.getMainHandItem())){
-            int slot=find(inventory,usable);if(slot<0)return -1;equip(body,inventory,slot);
+        Predicate<ItemStack> usable=s->s.has(DataComponents.FOOD)&&(instructed||memory.skill(s,"eat")>0)&&!s.is(Items.POISONOUS_POTATO)&&!s.is(Items.SPIDER_EYE)&&!s.is(Items.PUFFERFISH);
+        boolean desperate=PresenceSurvivalRules.urgentFood(hunger,body.getHealth(),body.getMaxHealth());
+        int slot=-1,best=foodScore(body.getMainHandItem(),usable,desperate);
+        for(int i=0;i<inventory.getContainerSize();i++){
+            int score=foodScore(inventory.getItem(i),usable,desperate);
+            if(score>best){best=score;slot=i;}
         }
+        if(best<0)return -1;
+        if(slot>=0)equip(body,inventory,slot);
         var held=body.getMainHandItem();
         eating=held.copyWithCount(1);eatingCount=held.getCount();body.getNavigation().stop();
         body.startUsingItem(InteractionHand.MAIN_HAND);last="eating";return 0;
@@ -215,6 +227,7 @@ final class PresenceSurvival {
     private static int total(OtherPresenceEntity b,SimpleContainer inv,Predicate<ItemStack> test){
         return count(inv,test)+(test.test(b.getMainHandItem())?b.getMainHandItem().getCount():0)+(test.test(b.getOffhandItem())?b.getOffhandItem().getCount():0);
     }
+    boolean hasCookableFood(OtherPresenceEntity b,SimpleContainer inv){return total(b,inv,PresenceSurvival::rawFood)>0;}
     boolean needsLight(OtherPresenceEntity b,SimpleContainer inv){
         return total(b,inv,x->x.is(Items.TORCH))<8;
     }
@@ -260,6 +273,10 @@ final class PresenceSurvival {
     PresencePlayerBrain.Goal survivalGoal(OtherPresenceEntity b,ServerLevel l,SimpleContainer inv,boolean pick,boolean table,boolean nearTable,int stone,int logs,int planks,int sticks){
         var G=PresencePlayerBrain.Goal.NONE;
         if(!pick)return G;
+        if(hunger<17&&hasCookableFood(b,inv)){
+            if(needsSmelting(b,l,inv))return PresencePlayerBrain.Goal.SMELT;
+            if(shouldPlaceFurnace(b,l,inv))return PresencePlayerBrain.Goal.FURNACE;
+        }
         if(needsLight(b,inv)&&total(b,inv,PresenceSurvival::coal)>0){
             if(sticks>0||planks>=2||logs>0)return PresencePlayerBrain.Goal.CRAFT;
             return PresencePlayerBrain.Goal.WOOD;
@@ -385,8 +402,12 @@ final class PresenceSurvival {
         return stack.is(ItemTags.PICKAXES)?2:0;
     }
     private static int bestTier(OtherPresenceEntity body,SimpleContainer inventory,java.util.function.ToIntFunction<ItemStack> tier){
-        int best=tier.applyAsInt(body.getMainHandItem());
-        for(int i=0;i<inventory.getContainerSize();i++)best=Math.max(best,tier.applyAsInt(inventory.getItem(i)));
+        var held=body.getMainHandItem();
+        int best=PresenceSurvivalRules.usableTool(held.getMaxDamage(),held.getDamageValue())?tier.applyAsInt(held):0;
+        for(int i=0;i<inventory.getContainerSize();i++){
+            var stack=inventory.getItem(i);
+            if(PresenceSurvivalRules.usableTool(stack.getMaxDamage(),stack.getDamageValue()))best=Math.max(best,tier.applyAsInt(stack));
+        }
         return best;
     }
     private static int axeTier(ItemStack stack){
@@ -402,7 +423,8 @@ final class PresenceSurvival {
         if(bestTier(b,inv,PresenceSurvival::pickTier)<3)return false;
         for(var slot:new EquipmentSlot[]{EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.HEAD,EquipmentSlot.FEET}){
             int cost=slot==EquipmentSlot.CHEST?8:slot==EquipmentSlot.LEGS?7:slot==EquipmentSlot.HEAD?5:4;
-            if(iron>=cost&&armorScore(b.getItemBySlot(slot))<100&&find(inv,x->x.getItem() instanceof net.minecraft.world.item.ArmorItem armor&&armor.getEquipmentSlot()==slot)<0)return true;
+            int defense=slot==EquipmentSlot.CHEST?6:slot==EquipmentSlot.LEGS?5:2;
+            if(iron>=cost&&armorScore(b.getItemBySlot(slot))<defense*100&&find(inv,x->x.getItem() instanceof net.minecraft.world.item.ArmorItem armor&&armor.getEquipmentSlot()==slot&&armorScore(x)>=defense*100)<0)return true;
         }
         return false;
     }
@@ -410,7 +432,8 @@ final class PresenceSurvival {
         if(bestTier(b,inv,PresenceSurvival::pickTier)<3)return false;
         Predicate<ItemStack> i=x->x.is(Items.IRON_INGOT);
         for(var slot:new EquipmentSlot[]{EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.HEAD,EquipmentSlot.FEET}){
-            if(armorScore(b.getItemBySlot(slot))>=100||find(inv,x->x.getItem() instanceof net.minecraft.world.item.ArmorItem armor&&armor.getEquipmentSlot()==slot)>=0)continue;
+            int defense=slot==EquipmentSlot.CHEST?6:slot==EquipmentSlot.LEGS?5:2;
+            if(armorScore(b.getItemBySlot(slot))>=defense*100||find(inv,x->x.getItem() instanceof net.minecraft.world.item.ArmorItem armor&&armor.getEquipmentSlot()==slot&&armorScore(x)>=defense*100)>=0)continue;
             List<Predicate<ItemStack>> pattern=switch(slot){
                 case CHEST -> java.util.Arrays.asList(i,null,i,i,i,i,i,i,i);
                 case LEGS -> java.util.Arrays.asList(i,i,i,i,null,i,i,null,i);
@@ -543,10 +566,11 @@ final class PresenceSurvival {
         }
         putHeldAway(body,inventory);
         // Use a whole fuel batch, not a single ore for eight items' worth of coal.
-        for(int pass=0;pass<2;pass++)for(int i=0;i<inventory.getContainerSize();i++){
+        for(int pass=0;pass<3;pass++)for(int i=0;i<inventory.getContainerSize();i++){
             var stack=inventory.getItem(i);if(stack.isEmpty()||!usefulSmeltingInput(body,inventory,stack))continue;
             boolean makingCharcoal=charcoalNeeded(body,inventory)&&timber(stack);
-            if((pass==0)!=makingCharcoal)continue;
+            int priority=rawFood(stack)&&hunger<17?0:makingCharcoal?1:2;
+            if(pass!=priority)continue;
             var input=new SingleRecipeInput(stack.copyWithCount(1));
             var match=level.getRecipeManager().getRecipeFor(RecipeType.SMELTING,input,level);
             if(match.isEmpty()||!f.canPlaceItem(0,stack))continue;
@@ -562,9 +586,8 @@ final class PresenceSurvival {
                 }
                 if(fuelSlot<0)continue;
             }
-            int available=stack.getCount()-(fuelSlot==i?1:0);
             var fs=fuelSlot>=0?inventory.getItem(fuelSlot):f.getItem(1);
-            int batch=Math.min(available,coal(fs)?8:makingCharcoal?3:4);
+            int batch=PresenceSurvivalRules.smeltBatch(stack.getCount(),fuelSlot==i,coal(fs),makingCharcoal);
             if(batch<=0)continue;
             var productInput=stack.split(batch);
             if(fuelSlot>=0)f.setItem(1,inventory.getItem(fuelSlot).split(1));
@@ -767,7 +790,7 @@ final class PresenceSurvival {
             combatTarget=m;return fight(body,level,inventory,player,false,false)==0;
         }
         if(tick<nextAction)return false;
-        if(hunger<14||body.getHealth()<body.getMaxHealth()-4){
+        if(hunger<17||body.getHealth()<body.getMaxHealth()-4){
             int result=eat(body,level,inventory,training);if(result==0)return true;
         }
         nextAction=tick+100;

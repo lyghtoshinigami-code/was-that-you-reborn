@@ -459,7 +459,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
             var stack=inventory.getItem(i);
             if(stack.isEmpty()||(!training&&memory.skill(stack,action)==0)||(mining&&!knownHarvestTool(level,state,stack))||(training&&needsCorrect&&!stack.isCorrectToolForDrops(state)))continue;
             float speed=stack.getDestroySpeed(state);
-            if(speed>best){best=speed;slot=i;}
+            var current=slot<0?getMainHandItem():inventory.getItem(slot);
+            if(speed>best||speed==best&&speed>1&&stack.getMaxDamage()-stack.getDamageValue()>current.getMaxDamage()-current.getDamageValue()){best=speed;slot=i;}
         }
         if(slot<0)return;
         var old=getMainHandItem();
@@ -1175,6 +1176,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             abandonedMineSites.put(mineEntrance.immutable(),age+2400);
         }
         if(goal==PresencePlayerBrain.Goal.MINE){queueMineReturn();resetMinePlan();caveTarget=null;}
+        if(goal==PresencePlayerBrain.Goal.SMELT&&!success)survival.resetWorkAttempt();
         playerBrain.finish(age,success);autonomousMining=false;resourceTarget=null;foodTarget=null;leisureTarget=null;
         cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
     }
@@ -1206,6 +1208,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(!returningHome&&(!due||age<homeRetry))return false;
         if(!returningHome){
             returningHome=true;homeProgress=position();homeProgressAge=age;nextHomeRoute=age;
+            if(autonomousMining&&!mineReturnTrail.isEmpty()){lastResult="return_home_after_mine";endPlayerGoal(level,false);returningHome=false;return true;}
             playerBrain.interrupt();autonomousMining=false;resourceTarget=null;foodTarget=null;cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
             OtherPresenceConfig.log("HOME returning to "+home);
         }
@@ -1365,7 +1368,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 else if(houseProject.needsPlanks(this,level)&&hasHouseTimber(level)&&playerBrain.available(PresencePlayerBrain.Goal.CRAFT,age))goal=PresencePlayerBrain.Goal.CRAFT;
                 else if(playerBrain.available(PresencePlayerBrain.Goal.WOOD,age))goal=PresencePlayerBrain.Goal.WOOD;
             }
-            if(solo&&permitted&&drop==null&&(!hungry||carriedCount(x->x.is(net.minecraft.world.item.Items.WHEAT))>=3)){
+            if(solo&&permitted&&drop==null&&(!hungry||survival.hasCookableFood(this,inventory)||carriedCount(x->x.is(net.minecraft.world.item.Items.WHEAT))>=3)){
                 var essential=survival.survivalGoal(this,level,inventory,pick,table,nearbyTable,stone,logs,planks,sticks);
                 if(essential!=PresencePlayerBrain.Goal.NONE&&playerBrain.available(essential,age))goal=essential;
             }
@@ -1381,7 +1384,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(noticedOpportunity==PresencePlayerBrain.Goal.MINE&&pick&&(goal==PresencePlayerBrain.Goal.EXPLORE||goal==PresencePlayerBrain.Goal.REST||goal==PresencePlayerBrain.Goal.OBSERVE_MOB)){goal=noticedOpportunity;nextCaveSearch=age;}
             }
             noticedOpportunity=PresencePlayerBrain.Goal.NONE;
-            if(hungry&&permitted&&crop==null&&huntMob!=null&&playerBrain.available(PresencePlayerBrain.Goal.HUNT,age)&&drop==null)goal=PresencePlayerBrain.Goal.HUNT;
+            if(hungry&&permitted&&crop==null&&huntMob!=null&&playerBrain.available(PresencePlayerBrain.Goal.HUNT,age)&&drop==null&&!survival.hasCookableFood(this,inventory)&&carriedCount(x->x.is(net.minecraft.world.item.Items.WHEAT))<3)goal=PresencePlayerBrain.Goal.HUNT;
             leisureTarget=goal==PresencePlayerBrain.Goal.HUNT?huntMob:goal==PresencePlayerBrain.Goal.OBSERVE_MOB?nearbyMob:null;
             leisureUntil=age+60+freeChoiceRandom.nextInt(100);
             if(goal==PresencePlayerBrain.Goal.FOOD){foodTarget=crop;resourceProgress=position();resourceProgressAge=age;}
