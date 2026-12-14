@@ -28,6 +28,8 @@ public final class PresenceMemory extends SavedData {
     private static final int SKILL_LIMIT=1024;
     private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(42,net.minecraft.world.item.ItemStack.EMPTY);
     private static final net.minecraft.world.entity.EquipmentSlot[] ARMOR={net.minecraft.world.entity.EquipmentSlot.FEET,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.HEAD};
+    private final PresenceSpatialMemory spatial=new PresenceSpatialMemory();
+    PresenceSpatialMemory spatial(){return spatial;}
     private BlockPos home,houseSite,storage,workFurnace,workTable;
     private String workFurnaceDimension="",workTableDimension="";
     BlockPos workFurnace(ServerLevel l){return workFurnaceDimension.equals(l.dimension().location().toString())?workFurnace:null;}
@@ -127,12 +129,14 @@ public final class PresenceMemory extends SavedData {
         if(n.contains("storage_pos",Tag.TAG_LONG)){m.storage=BlockPos.of(n.getLong("storage_pos"));m.storageDimension=n.getString("storage_dimension");}
         if(n.contains("work_furnace",Tag.TAG_LONG)){m.workFurnace=BlockPos.of(n.getLong("work_furnace"));m.workFurnaceDimension=n.getString("work_furnace_dim");}
         if(n.contains("work_table",Tag.TAG_LONG)){m.workTable=BlockPos.of(n.getLong("work_table"));m.workTableDimension=n.getString("work_table_dim");}
+        m.spatial.load(n.getCompound("strategic_memory"));
         m.houseWood=n.getString("house_wood");
         if(n.contains("house_site",Tag.TAG_LONG)){m.houseSite=BlockPos.of(n.getLong("house_site"));m.houseDimension=n.getString("house_dimension");m.houseComplete=n.getBoolean("house_complete");}
         if(n.contains("last_home_night",Tag.TAG_LONG))m.lastHomeNight=n.getLong("last_home_night");
         return m;
     }
     @Override public CompoundTag save(CompoundTag n,HolderLookup.Provider provider){
+        n.put("strategic_memory",spatial.save());
         if(autoOwner!=null)n.putUUID("auto_owner",autoOwner);
         var list=new ListTag();
         for(var e:evidence.values()){

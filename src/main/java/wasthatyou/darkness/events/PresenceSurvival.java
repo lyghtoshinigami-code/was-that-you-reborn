@@ -418,6 +418,18 @@ final class PresenceSurvival {
         if(stack.is(Items.WOODEN_AXE)||stack.is(Items.GOLDEN_AXE))return 1;
         return 0;
     }
+    PresenceStrategy.Stock strategicStock(OtherPresenceEntity b,SimpleContainer inv){
+        int armor=0;
+        for(var slot:new EquipmentSlot[]{EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.HEAD,EquipmentSlot.FEET}){
+            int defense=slot==EquipmentSlot.CHEST?6:slot==EquipmentSlot.LEGS?5:2;
+            if(armorScore(b.getItemBySlot(slot))<defense*100&&find(inv,x->x.getItem() instanceof net.minecraft.world.item.ArmorItem a&&a.getEquipmentSlot()==slot&&armorScore(x)>=defense*100)<0)
+                armor+=slot==EquipmentSlot.CHEST?8:slot==EquipmentSlot.LEGS?7:slot==EquipmentSlot.HEAD?5:4;
+        }
+        return new PresenceStrategy.Stock(bestTier(b,inv,PresenceSurvival::pickTier),bestTier(b,inv,PresenceSurvival::swordTier),bestTier(b,inv,PresenceSurvival::axeTier),armor,
+            total(b,inv,x->x.is(Items.IRON_INGOT)),total(b,inv,x->x.is(Items.RAW_IRON)),
+            total(b,inv,x->x.is(Items.COBBLESTONE)||x.is(Items.COBBLED_DEEPSLATE)),total(b,inv,x->x.is(ItemTags.LOGS)),
+            total(b,inv,x->x.is(ItemTags.PLANKS)),total(b,inv,x->x.is(Items.STICK)),total(b,inv,x->x.is(Items.TORCH)));
+    }
     private boolean armorNeeded(OtherPresenceEntity b,SimpleContainer inv){
         int iron=total(b,inv,x->x.is(Items.IRON_INGOT));
         if(bestTier(b,inv,PresenceSurvival::pickTier)<3)return false;
