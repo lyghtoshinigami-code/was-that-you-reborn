@@ -759,6 +759,20 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }
         getNavigation().stop();
         if(alternateMineExit(l)){mineExitWaypoint=null;return true;}
+        // If the recorded entrance is no longer reachable, seek a visible, reachable surface exit.
+        if(mineExitFailures>=2){
+            var origin=blockPosition();int tried=0;
+            for(int r=2;r<=12;r+=2)for(var direction:Direction.Plane.HORIZONTAL)for(int dy:new int[]{0,2,4,6,8}){
+                var q=origin.relative(direction,r).above(dy);
+                if(!l.hasChunkAt(q)||!l.canSeeSky(q)||!OtherPresenceEvents.validGround(l,q)||!caveSight(l,q))continue;
+                if(++tried>8)break;
+                var path=getNavigation().createPath(q,0);
+                if(path!=null&&path.canReach()&&getNavigation().moveTo(path,.8)){
+                    mineReturnTrail.clear();mineReturnTrail.add(q.immutable());mineExitWaypoint=null;mineReturnProgressAge=age;mineReturnCooldown=0;
+                    OtherPresenceConfig.log("MINE visible alternate surface exit="+q);return true;
+                }
+            }
+        }
         getNavigation().stop();lastRouteFailure=age;mineReturnCooldown=age+100;mineReturnProgressAge=age;
         recovery.requestProbe(this,age);
         return false;
@@ -802,7 +816,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(!siteChecked){
             siteChecked=true;
             for(var site:memory.spatial().candidates(l,blockPosition(),seekingIron).stream().limit(6).toList()){
-                if(seekingIron&&!site.cave()&&site.iron()==0&&site.depth()>=24)continue;
+                if(oreTrip()&&!PresenceMiningRecovery.reuse(site.iron(),site.failures(),site.cave(),site.depth()))continue;
                 if(!OtherPresenceEvents.validGround(l,site.entry())){memory.spatial().failed(l,site.entry());memory.setDirty();continue;}
                 var route=getNavigation().createPath(site.entry(),0);
                 if(distanceToSqr(Vec3.atBottomCenterOf(site.entry()))>1.1&&(route==null||!route.canReach())){memory.spatial().failed(l,site.entry());memory.setDirty();continue;}
@@ -826,13 +840,15 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(position().distanceToSqr(resumeProgress)>.16){resumeSince=age;resumeProgress=position();}
         if(age-resumeSince<=100&&!OtherPresenceEvents.validGround(l,next)&&engineerToward(l,next))return true;
         if(age-resumeSince>100||!OtherPresenceEvents.validGround(l,next)||(!lit(l,next)&&torchSupply()<2)){
-            if(activeSite==null){memory.spatial().failed(l,resumeSite.entry());memory.setDirty();}resumeSite=null;lastResult="remembered_mine_blocked";endPlayerGoal(l,false);return true;
+            memory.spatial().failed(l,resumeSite.entry());memory.setDirty();activeSite=null;resumeSite=null;
+            lastResult="remembered_mine_blocked";endPlayerGoal(l,false);return true;
         }
         if(age>=resumeRetry&&getNavigation().isDone()){
             resumeRetry=age+15;var route=getNavigation().createPath(next,0);
             if(route==null||!route.canReach()||!getNavigation().moveTo(route,.8)){
                 if(engineerToward(l,next))return true;
-                if(activeSite==null){memory.spatial().failed(l,resumeSite.entry());memory.setDirty();}resumeSite=null;lastResult="remembered_mine_unreachable";endPlayerGoal(l,false);
+                memory.spatial().failed(l,resumeSite.entry());memory.setDirty();activeSite=null;resumeSite=null;
+                lastResult="remembered_mine_unreachable";endPlayerGoal(l,false);
             }
         }
         return true;
@@ -910,11 +926,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
             noticedCave=entrance.pos();noticedCaveUntil=age+600;
         }
         var sites=PresenceMemory.get(level).spatial().candidates(level,blockPosition(),true).stream()
-            .filter(site->site.cave()||site.iron()>0||site.depth()<24).limit(6).toList();
+            .filter(site->PresenceMiningRecovery.reuse(site.iron(),site.failures(),site.cave(),site.depth())).limit(6).toList();
         int productive=(int)sites.stream().filter(site->site.iron()>0).count();
         var routes=PresenceExpedition.entrances(noticedCave!=null,!sites.isEmpty(),productive>0,stairCandidate(level)!=null);
-        var order=alternatives(level,routes,sites.size(),productive,blockPosition().asLong());
-        if(!expedition.surveyed(age))return true;
+        var order=productive==0?routes:alternatives(level,routes,sites.size(),productive,blockPosition().asLong());
+        if(routes.isEmpty()&&!expedition.surveyed(age))return true;
+        if(!routes.isEmpty()&&noticedCave==null&&productive==0&&!expedition.surveyed(age))return true;
         for(var route:order){
             boolean started=switch(route){
                 case CAVE -> approachCave(level);
@@ -932,6 +949,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private boolean preferReturn(ServerLevel level){
         if(!oreTrip()||activeSite==null||mineEntrance!=null)return false;
         boolean partial=mineStock()>mineStartStock;
+        // A healthy empty expedition should use its remaining light and frontier budget.
+        if(!partial&&torchSupply()>=4&&survival.hunger()>8&&getHealth()>=getMaxHealth()*.55f)return false;
         if(!PresenceExpedition.reviewFrontier(caveLegs,partial,torchSupply(),mineReturnTrail.size()))return false;
         var order=alternatives(level,java.util.List.of(Route.FRONTIER,Route.RETURN),1,partial?1:0,activeSite.asLong());
         return order.getFirst()==Route.RETURN;
@@ -1082,7 +1101,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             OtherPresenceConfig.log("PLAN wood selected="+q+" candidates="+candidates.size());
             return true;
         }
-        lastResult=candidates.isEmpty()?"no_visible_wood":"no_reachable_wood";
+        lastResult=brainMining()?(candidates.isEmpty()?"no_visible_mine_resource":"no_reachable_mine_resource"):(candidates.isEmpty()?"no_visible_wood":"no_reachable_wood");
         OtherPresenceConfig.log("PLAN rejected wood reason="+lastResult+" candidates="+candidates.size());
         return false;
     }
@@ -1504,7 +1523,11 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(goal==PresencePlayerBrain.Goal.MINE){
             boolean depleted=lastResult.equals("cave_resources_exhausted")||lastResult.equals("mine_no_viable_resource")||lastResult.equals("mine_stair_blocked");
             if((!success||depleted)&&activeSite!=null){var mem=PresenceMemory.get(level);mem.spatial().failed(level,activeSite);mem.setDirty();}
-            if(oreTrip()&&(!success||depleted)&&mineStock()<mineTargetStock)mineSearchUntil=age+160;
+            if(oreTrip()&&(!success||depleted)&&mineStock()<mineTargetStock){
+                mineSearchUntil=age+160;
+                if(activeSite!=null)abandonedMineSites.put(activeSite.immutable(),age+2400);
+                else abandonedMineSites.put(blockPosition().immutable(),age+600);
+            }
         }
         if(goal==PresencePlayerBrain.Goal.MINE){queueMineReturn();resetMinePlan();caveTarget=null;}
         if(goal==PresencePlayerBrain.Goal.SMELT&&!success)survival.resetWorkAttempt();
@@ -1768,8 +1791,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(cave!=null){noticedCave=cave.pos();noticedCaveUntil=age+600;mineSearchUntil=age;}
         }
         if(ore)mineSearchUntil=age;
-        boolean surfaceOre=ore&&priorityOre!=null&&level.canSeeSky(blockPosition())&&
-            getEyePosition().distanceToSqr(Vec3.atCenterOf(priorityOre))<=16;
+        boolean surfaceOre=ore&&priorityOre!=null&&level.canSeeSky(blockPosition())&&level.canSeeSky(priorityOre.above());
         var plan=survival.progression(this,level,inventory,stock,objective,
             !ore&&(!level.dimension().equals(Level.OVERWORLD)||noticedCave==null&&age<mineSearchUntil),surfaceOre);
         boolean project=permitted&&pick&&houseProject.wantsWork(this,level,age);
@@ -1878,7 +1900,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(solo&&goal==PresencePlayerBrain.Goal.WOOD)workBatch=ironTask==PresenceIronPlan.Task.WOOD?Math.min(workBatch,2):workBatch;
             if(goal==PresencePlayerBrain.Goal.WOOD)woodProbeAt=age;
             if(goal==PresencePlayerBrain.Goal.EXPLORE){curiosity.nextDecision=age;lastResult="explore_planning";}
-            OtherPresenceConfig.log("PLAYER PLAN "+goal+" logs="+logs+" planks="+planks+" sticks="+sticks+" stone="+stone+" pick="+pick);
+            OtherPresenceConfig.log("PLAYER PLAN "+goal+" logs="+logs+" planks="+planks+" sticks="+sticks+" stone="+stone+" pick="+pick+" policy=iron-recovery-v3 step="+choice.step()+" chain="+(choice.plan()==null?"guided":choice.plan().steps())+" rawIron="+stock.rawIron()+" iron="+stock.iron()+" torches="+torchSupply());
         }
         switch(playerBrain.goal()){
             case COLLECT -> {
@@ -1913,7 +1935,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 lookAtPoint(Vec3.atCenterOf(foodTarget));
             }
             case MINE -> {
-                if(oreTrip()&&!mineReturnTrail.isEmpty()&&torchSupply()<2&&survival.craftLight(this,level,inventory)){
+                if(oreTrip()&&!mineReturnTrail.isEmpty()&&torchSupply()<4&&survival.craftLight(this,level,inventory)){
                     planPhase="replenish_expedition_light";return;
                 }
                 var reason=PresenceExpedition.stop(mineStock(),mineTargetStock,!mineReturnTrail.isEmpty(),

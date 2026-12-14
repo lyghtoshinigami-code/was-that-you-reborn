@@ -90,7 +90,7 @@ final class PresenceAutonomy {
     PresenceIronPlan.Plan propose(View v,PresenceIronPlan.Plan baseline,PresenceExperience history,String dimension,long now,boolean equipmentBlocked,boolean farmFull){
         // Complete the critical tool chain before repeatedly switching to side projects.
         // A blocked equipment task may yield to shelter/farm work, but not erase that milestone.
-        boolean focus=baseline.next()!=OTHER&&v.stock.pick()<3&&!equipmentBlocked;
+        boolean focus=baseline.next()!=OTHER&&v.stock.pick()<3;
         var next=decide(v,!focus&&history.projectReady(dimension,Project.SHELTER,now),!focus&&!farmFull&&history.projectReady(dimension,Project.FARM,now),
             history.projectReady(dimension,Project.DIAMOND,now),history.projectReady(dimension,Project.FOOD,now));
         if(next==null&&history.projectReady(dimension,Project.SURVEY,now)&&v.permitted&&v.safe&&!v.hungry&&!v.visibleIron&&PresenceStrategy.objective(v.stock)==Objective.MAINTAIN&&v.stock.pick()>=4&&v.stock.sword()>=4&&v.stock.axe()>=4)

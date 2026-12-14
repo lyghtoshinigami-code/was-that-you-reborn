@@ -41,7 +41,7 @@ final class PresenceCognition {
             if(v.foodMob&&!v.foodPrep&&v.hungry)dps.offer(Goal.HUNT,90+(17-v.hunger)*5,"food");
             if(v.store)dps.offer(Goal.STORE,36,"surplus");
             boolean shelterWindow=s.pick()>=2&&!v.ore&&!v.ironDrop&&!v.hurt&&!v.dark&&(!v.hungry||!v.crop&&!v.foodMob&&!v.foodPrep)&&now-lastShelter>=600;
-            if(v.build&&(next==OTHER||next==SHELTER))dps.offer(Goal.BUILD,shelterWindow?113:39,"house");
+            if(v.build&&(next==SHELTER||next==OTHER&&s.pick()>=3))dps.offer(Goal.BUILD,shelterWindow?113:39,"house");
             if(v.houseBoards&&next==OTHER)dps.offer(Goal.CRAFT,shelterWindow&&s.logs()>=6?92:35,"house_boards");
             if(v.canSmelt&&(next==OTHER||next==REFINE||next==TEND||next==CHARCOAL||v.foodPrep))dps.offer(Goal.SMELT,72,"furnace");
             if(v.placeFurnace&&(next==OTHER||next==SET_KILN||v.foodPrep))dps.offer(Goal.FURNACE,65,"place_furnace");

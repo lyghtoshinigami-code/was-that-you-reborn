@@ -20,8 +20,8 @@ final class PresenceExpedition {
         var routes=new ArrayList<Route>();
         if(trail&&productive)routes.add(TRAIL);
         if(cave)routes.add(CAVE);
-        if(trail&&!productive)routes.add(TRAIL);
         if(stair)routes.add(STAIR);
+        if(trail&&!productive)routes.add(TRAIL);
         return List.copyOf(routes);
     }
 

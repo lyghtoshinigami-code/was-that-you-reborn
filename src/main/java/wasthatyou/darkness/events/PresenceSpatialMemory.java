@@ -58,16 +58,16 @@ final class PresenceSpatialMemory {
     void failed(ServerLevel l,BlockPos entry){
         if(entry==null)return;var old=sites.get(key(dimension(l),entry));if(old==null)return;
         int failures=Math.min(5,old.failures()+1);
-        put(new Site(old.dimension(),old.entry(),old.end(),old.heading(),old.depth(),old.trail(),old.stone(),old.iron(),old.seen(),l.getGameTime()+1200L*failures,failures,old.cave()));
+        put(new Site(old.dimension(),old.entry(),old.end(),old.heading(),old.depth(),old.trail(),old.stone(),old.iron(),old.seen(),l.getGameTime()+PresenceMiningRecovery.retryTicks(failures,old.iron()),failures,old.cave()));
     }
     List<Site> candidates(ServerLevel l,BlockPos origin,boolean iron){
         var out=new ArrayList<Site>();
-        for(var s:sites.values())if(s.dimension().equals(dimension(l))&&s.retry()<=l.getGameTime()&&origin.distSqr(s.entry())<=64*64&&l.hasChunkAt(s.entry()))out.add(s);
+        for(var s:sites.values())if(s.dimension().equals(dimension(l))&&s.retry()<=l.getGameTime()&&origin.distSqr(s.entry())<=64*64&&l.hasChunkAt(s.entry())&&(!iron||PresenceMiningRecovery.reuse(s.iron(),s.failures(),s.cave(),s.depth())))out.add(s);
         out.sort(Comparator.comparingDouble(s->origin.distSqr(s.entry())*.08-s.depth()*2-(iron?s.iron()*6+PresenceStrategy.ironAltitudeScore(s.end().getY())+(s.cave()?30:0):s.stone()*2)- (s.cave()?4:0)+s.failures()*10));
         return out;
     }
     boolean nearKnown(ServerLevel l,BlockPos p){
-        for(var s:sites.values())if(s.dimension().equals(dimension(l))&&s.retry()<=l.getGameTime()&&p.distSqr(s.entry())<64)return true;
+        for(var s:sites.values())if(s.dimension().equals(dimension(l))&&s.retry()<=l.getGameTime()&&s.failures()==0&&s.iron()>0&&p.distSqr(s.entry())<64)return true;
         return false;
     }
     boolean protects(ServerLevel l,BlockPos p){
