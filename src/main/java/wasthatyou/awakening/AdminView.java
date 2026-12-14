@@ -12,7 +12,9 @@ import wasthatyou.mind.tools.Capability;
 public enum AdminView {
     ON("on"), OFF("off"), STATUS("status"), KNOWLEDGE("knowledge"), TOOLS("tools"),
     REASONING("reasoning"), HISTORY("history"), PERFORMANCE("performance"),
-    MEMORY("memory"), PERSISTENCE("persistence"), EVOLUTION("evolution");
+    MEMORY("memory"), PERSISTENCE("persistence"), EVOLUTION("evolution"),
+    MOTIVATIONS("motivations"), INTENTIONS("intentions"), PLANNING("planning"),
+    EPISODES("episodes"), LEARNING("learning"), REFLECTION("reflection");
 
     public final String literal;
     AdminView(String literal) { this.literal = literal; }
@@ -23,6 +25,12 @@ public enum AdminView {
         String status = "THE MIND · " + runtime.state() + " · geração " + runtime.generation()
             + " · somente observação" + (runtime.fault() == ObserverRuntime.Fault.NONE ? ""
                 : " · suspensão por " + runtime.fault() + " · última leitura antes da suspensão");
+        switch (this) {
+            case MOTIVATIONS, INTENTIONS, PLANNING, EPISODES, LEARNING, REFLECTION -> {
+                return CognitiveReport.render(this, runtime, status);
+            }
+            default -> { }
+        }
         if (this == TOOLS) {
             var catalog = runtime.unavailable();
             String planned = catalog.stream().filter(key -> !key.equals(Capability.INVESTIGATE_SAMPLE.key))
@@ -36,7 +44,7 @@ public enum AdminView {
         if (this == PERSISTENCE) {
             var store = runtime.storageStatus();
             if (store == null) return List.of(status, "Apenas RAM · sem armazenamento conectado");
-            return List.of(status, "Armazenamento " + store.state() + " · formato 1.0 · política " + RegionalMemory.POLICY
+            return List.of(status, "Armazenamento " + store.state() + " · escritor 1.1 · política " + RegionalMemory.POLICY
                 + " · bytes verificados " + store.bytes() + "/1048576",
                 "Revisão confirmada " + (store.committed() == null ? "nenhuma" : store.committed().tick())
                 + " · gravações verificadas " + store.saves() + " · origem "
@@ -55,7 +63,7 @@ public enum AdminView {
                 + " · ocupação " + counts.occupied() + "/" + RegionalMemory.CAPACITY
                 + " · tick lógico " + counts.ticks();
             if (this == MEMORY) return List.of(status, working, historical,
-                "Episódica e semântica · contratos reservados, sem armazenamento");
+                "Episódica · " + runtime.episodes().size() + " encerrados · semântica reservada");
             if (counts == null) return List.of(status, working, historical);
             var totals = counts.totals();
             return List.of(status, working, historical,
@@ -115,7 +123,7 @@ public enum AdminView {
                     + " · pico " + metrics.peak() + " · variação na última janela completa " + runtime.lastGrowth()
                     + " · saturação " + metrics.saturation() + " · marcadores " + metrics.staleMarkers());
             }
-            case TOOLS, MEMORY, PERSISTENCE, EVOLUTION -> throw new AssertionError();
+            case TOOLS, MEMORY, PERSISTENCE, EVOLUTION, MOTIVATIONS, INTENTIONS, PLANNING, EPISODES, LEARNING, REFLECTION -> throw new AssertionError();
         };
     }
 

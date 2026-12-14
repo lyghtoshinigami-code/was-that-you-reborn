@@ -39,10 +39,17 @@ class ObserverBoundaryTest {
         while (methods.find()) calls.add(methods.group(1));
         assertEquals(Set.of("server/MinecraftServer.getWorldPath", "server/MinecraftServer.levelKeys",
             "server/MinecraftServer.isSameThread", "server/level/ServerLevel.getServer",
+            "server/level/ServerLevel.dimensionType", "server/level/ServerLevel.getDayTime",
+            "server/level/ServerLevel.getSkyDarken", "world/level/dimension/DimensionType.hasSkyLight",
+            "world/level/dimension/DimensionType.hasFixedTime",
             "server/level/ServerLevel.dimension", "resources/ResourceKey.location", "resources/ResourceLocation.toString",
             "commands/CommandSourceStack.getServer", "commands/CommandSourceStack.hasPermission",
             "commands/CommandSourceStack.sendSuccess", "network/chat/Component.literal"), calls);
-        String flow = bridge + code(classes().resolve("mind/foundation/SoundObserver.class"));
+        var mind = classes().resolve("mind");
+        String flow = bridge + code(mind.resolve("foundation/SoundObserver.class"),
+            mind.resolve("reasoning/NaturalContext.class"), mind.resolve("reasoning/ShadowPlanner.class"),
+            mind.resolve("reasoning/Reflection.class"), mind.resolve("knowledge/EpisodicMemory.class"),
+            mind.resolve("tools/Manifestation.class"));
         for (String forbidden : Set.of("java/util/Random", "java/util/random/", "java/nio/file/Files",
                 "java/io/", "java/net/", "java/lang/Thread.sleep", "java/util/concurrent/Future",
                 "wasthatyou/voice/", "wasthatyou/darkness/", "mind/ports/", "mind/foundation/Simulation",

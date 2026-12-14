@@ -13,6 +13,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import wasthatyou.awakening.ObserverRuntime;
 import wasthatyou.persistence.MindSavedData;
+import wasthatyou.mind.perception.Ambience;
 import wasthatyou.mind.perception.ObservationInbox;
 
 /** Fabric owns the lifecycle. Only the accepted common-sound path may call acceptedSound. */
@@ -36,11 +37,19 @@ public final class MindInitializer implements ModInitializer {
             var root = server.getWorldPath(LevelResource.ROOT);
             Set<String> dimensions = server.levelKeys().stream().limit(ObservationInbox.MAX_ORIGINS + 1L)
                 .map(key -> key.location().toString()).collect(Collectors.toUnmodifiableSet());
-            if (server instanceof MindHost host)
-                install(host, new ObserverRuntime(dimensions, MindSavedData.mount(server, root)));
+            if (server instanceof MindHost host) {
+                boolean optIn = Boolean.getBoolean("wty.mind.shadow");
+                startOpening(host, new ObserverRuntime(dimensions, MindSavedData.mount(server, root)), optIn);
+            }
         } catch (RuntimeException failure) {
             stop(server);
         }
+    }
+
+    /** Explicit server operator opt-in. Read once per opening, so off and suspension always win. */
+    static void startOpening(MindHost host, ObserverRuntime runtime, boolean optIn) {
+        install(host, runtime);
+        if (optIn) runtime.enable();
     }
 
     static void install(MindHost host, ObserverRuntime runtime) {
@@ -61,7 +70,15 @@ public final class MindInitializer implements ModInitializer {
         var runtime = get(server);
         if (runtime == null || !runtime.active()) return;
         try {
-            runtime.acceptedSound(level.dimension().location().toString(), position.x, position.y, position.z, start);
+            // Only sky metadata, never a light source, block query, entity scan or player progression.
+            var ambient = Ambience.UNKNOWN;
+            if (runtime.buffered() < ObservationInbox.PER_TICK && level.dimensionType().hasSkyLight()
+                    && !level.dimensionType().hasFixedTime()) {
+                long time = Math.floorMod(level.getDayTime(), 24_000L);
+                ambient = new Ambience(time < 12_000 ? Ambience.Cycle.DAY : Ambience.Cycle.NIGHT,
+                    level.getSkyDarken() < 4 ? Ambience.Sky.BRIGHT : Ambience.Sky.DIM);
+            }
+            runtime.acceptedSound(level.dimension().location().toString(), position.x, position.y, position.z, start, ambient);
         } catch (RuntimeException failure) {
             runtime.adapterFailure();
         }

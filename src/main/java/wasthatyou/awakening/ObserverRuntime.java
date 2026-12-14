@@ -3,6 +3,7 @@ package wasthatyou.awakening;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongSupplier;
@@ -12,9 +13,13 @@ import wasthatyou.mind.foundation.SoundObserver;
 import wasthatyou.mind.foundation.SoundObserver.Review;
 import wasthatyou.mind.foundation.SoundObserver.Sample;
 import wasthatyou.mind.foundation.SoundObserver.Summary;
+import wasthatyou.mind.knowledge.Episode;
 import wasthatyou.mind.knowledge.RegionalMemory;
+import wasthatyou.mind.perception.Ambience;
+import wasthatyou.mind.reasoning.ShadowPlanner;
 import wasthatyou.mind.tools.Capability;
 import wasthatyou.mind.tools.Identifier;
+import wasthatyou.mind.tools.Manifestation;
 import wasthatyou.persistence.MemoryStorage;
 
 /** One save owns a historical projection and successive transient observation windows. */
@@ -39,6 +44,7 @@ public final class ObserverRuntime implements AutoCloseable {
     private State state = State.OFF;
     private Fault fault = Fault.NONE;
     private long generation, adapterNanos, dropped;
+    private boolean captureLoss;
     private int windowTick, capturePeak, occupiedAtBoundary, lastGrowth;
     private Summary frozen;
     private List<Review> history = List.of();
@@ -61,6 +67,25 @@ public final class ObserverRuntime implements AutoCloseable {
         this.dimensions = Set.copyOf(dimensions);
         timer = System::nanoTime;
     }
+
+    Optional<ShadowPlanner.Evaluation> evaluation() {
+        return active() ? observer.evaluation() : Optional.empty();
+    }
+    Optional<ShadowPlanner.Evaluation> currentExperiment() {
+        return active() ? observer.currentExperiment() : Optional.empty();
+    }
+    Optional<ShadowPlanner.Evaluation> lastExperiment() {
+        return active() ? observer.lastExperiment() : Optional.empty();
+    }
+    List<Manifestation.Availability> requirements(Manifestation form) {
+        return active() ? observer.requirements(form) : List.of();
+    }
+    List<Episode> episodes() {
+        if (archive != null) return archive.episodes().snapshot();
+        var status = storageStatus();
+        return status == null || status.committed() == null ? List.of() : status.committed().episodes();
+    }
+    boolean testing() { return active() && archive.episodes().pending().isPresent(); }
 
     public Peak peak() { return peak; }
     MemoryStorage.Status storageStatus() { return storage == null ? null : storage.status(); }
@@ -138,13 +163,18 @@ public final class ObserverRuntime implements AutoCloseable {
 
     /** Called only after ordinary game sound passed the local Pursuer's full acceptance checks. */
     public void acceptedSound(String dimension, double x, double y, double z, long started) {
+        acceptedSound(dimension, x, y, z, started, Ambience.UNKNOWN);
+    }
+
+    public void acceptedSound(String dimension, double x, double y, double z, long started, Ambience ambient) {
         if (Thread.currentThread() != owner || !active()) return;
         try {
             if (input.size() >= SoundObserver.CAPTURE_LIMIT || !dimensions.contains(dimension)) {
+                captureLoss = true;
                 if (dropped < Long.MAX_VALUE) dropped++;
             } else {
                 var cell = Cell.fromBlock(block(x), block(y), block(z));
-                input.add(new Sample(dimension, cell));
+                input.add(new Sample(dimension, cell, ambient));
                 capturePeak = Math.max(capturePeak, input.size());
             }
             adapterNanos = Math.addExact(adapterNanos, elapsed(started));
@@ -183,7 +213,8 @@ public final class ObserverRuntime implements AutoCloseable {
             long overhead = before - started;
             if (overhead < 0) throw new IllegalStateException("Invalid tick start");
             phase = Fault.CORE;
-            observer.tick(input);
+            observer.tick(input, captureLoss);
+            captureLoss = false;
             if (storage != null) {
                 phase = Fault.STORAGE;
                 storage.dirty(archive);
@@ -244,6 +275,7 @@ public final class ObserverRuntime implements AutoCloseable {
         peak = new Peak(0, 0, 0, 0, false);
         windowTick = capturePeak = occupiedAtBoundary = lastGrowth = 0;
         dropped = 0;
+        captureLoss = false;
         fault = Fault.NONE;
         frozen = null;
         history = List.of();

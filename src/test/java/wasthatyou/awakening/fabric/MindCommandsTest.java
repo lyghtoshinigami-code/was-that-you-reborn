@@ -62,7 +62,8 @@ class MindCommandsTest {
         var root = dispatcher.getRoot().getChild("wtymind");
         var names = root.getChildren().stream().map(node -> node.getName()).collect(java.util.stream.Collectors.toSet());
         assertEquals(Set.of("on", "off", "status", "tools", "knowledge", "reasoning", "history", "performance",
-            "memory", "persistence", "evolution"), names);
+            "memory", "persistence", "evolution", "motivations", "intentions", "planning", "episodes",
+            "learning", "reflection"), names);
         for (var node : root.getChildren()) {
             assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("wtymind " + node.getName(), guest));
             assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("wtymind " + node.getName() + " player", admin));
@@ -116,5 +117,61 @@ class MindCommandsTest {
         assertEquals(0, dispatcher.execute("wtymind on", admin));
         assertEquals(ObserverRuntime.State.CLOSED, closed.state());
         assertTrue(admin.replies().stream().allMatch(s -> s.contains("indisponível")));
+    }
+
+    @Test void cognitiveViewsExplainTheOriginalTrialSeparatelyFromTheLastEvaluationWithoutDisclosure() throws Exception {
+        MindInitializer.install(host, opening(25));
+        execute("on");
+        assertTrue(execute("planning").contains("Sem avaliação"));
+        host.runtime.acceptedSound("test:sentinel", 234567, 15, 42, System.nanoTime());
+        host.runtime.endTick(System.nanoTime());
+        assertTrue(execute("motivations").contains("CURIOSITY"));
+        assertTrue(execute("intentions").contains("EXPLORE"));
+        String plan = execute("planning");
+        for (String label : List.of("SAME_REGION", "indisponível", "ABSENT", "ordens enviadas 0",
+                "ações do legado sem telemetria", Capability.INVESTIGATE_SAMPLE.key.toString()))
+            assertTrue(plan.contains(label), plan);
+        for (int i = 0; i < 39; i++) host.runtime.endTick(System.nanoTime());
+        host.runtime.acceptedSound("test:sentinel", 123456, 15, 42, System.nanoTime());
+        host.runtime.endTick(System.nanoTime());
+        var before = host.runtime.summary();
+        assertTrue(execute("episodes").contains("DIFFERENT_REGION"));
+        assertTrue(execute("learning").contains("refutadas 1"));
+        var report = execute("reflection");
+        for (String label : List.of("NO_NEW_WITNESS", "Intenção de origem EXPLORE", "NOVEL_REGION",
+                "Descarte na origem", "WEAKEN_PREDICTION")) assertTrue(report.contains(label), report);
+        for (var command : List.of("motivations", "intentions", "planning", "episodes", "learning", "reflection")) {
+            var text = execute(command);
+            assertEquals(text, execute(command));
+            for (var secret : List.of("sentinel", "234567", "123456", new UUID(7, 25).toString()))
+                assertFalse(text.contains(secret));
+        }
+        assertEquals(before, host.runtime.summary());
+        execute("off");
+        assertFalse(execute("reflection").contains("evidência local"));
+        assertTrue(execute("reflection").contains("REFUTED"));
+    }
+
+    @Test void explicitStartupOptInNeedsNoCommandAndCannotOverrideOffOrSuspension() throws Exception {
+        MindInitializer.startOpening(host, opening(21), false);
+        assertEquals(ObserverRuntime.State.OFF, host.runtime.state());
+        MindInitializer.startOpening(host, opening(22), true);
+        assertTrue(host.runtime.active());
+        for (int i = 0; i <= 10; i++) {
+            if (i % 10 == 0) host.runtime.acceptedSound("test:sentinel", 7, 65, 8, System.nanoTime());
+            host.runtime.endTick(System.nanoTime());
+        }
+        assertEquals(2, host.runtime.summary().reviews());
+        String plan = execute("planning");
+        assertTrue(plan.contains("CONTINUE_TRIAL"));
+        assertTrue(plan.contains("Teste em curso · EXPLORE"));
+        execute("off");
+        host.runtime.endTick(System.nanoTime());
+        assertEquals(ObserverRuntime.State.OFF, host.runtime.state());
+        MindInitializer.startOpening(host, opening(23), true);
+        host.runtime.adapterFailure();
+        host.runtime.endTick(System.nanoTime());
+        assertEquals(ObserverRuntime.State.SUSPENDED, host.runtime.state());
+        MindInitializer.install(host, null);
     }
 }
