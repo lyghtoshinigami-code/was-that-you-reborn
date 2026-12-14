@@ -62,7 +62,8 @@ final class PresenceCognition {
                         if(v.ore)dps.stimulate(Trigger.ORE,Goal.MINE,32,100);
                         if(v.cave)dps.stimulate(Trigger.CAVE,Goal.MINE,14,200);
                     }
-                }else dps.offer(Goal.EXPLORE,74,next==LOG&&!v.tree?"seek_timber":"retry_elsewhere");
+                }else if(PresenceStability.surveyForBlockedDependency(next.name(),false))dps.offer(Goal.EXPLORE,74,next==LOG&&!v.tree?"seek_timber":"retry_elsewhere");
+                else dps.offer(Goal.REST,78,"wait_local_dependency");
             }
         }
         if(next!=ORE&&next!=DIAMOND||!v.ore)dps.clear(Trigger.ORE);

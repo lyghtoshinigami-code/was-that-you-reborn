@@ -62,8 +62,9 @@ final class PresenceSurvival {
     boolean hasKnownFurnace(OtherPresenceEntity b,ServerLevel l){return knownFurnace(b,l)!=null;}
     private BlockPos knownFurnace(OtherPresenceEntity b,ServerLevel l){
         var own=ownFurnace(l);
-        if(own!=null&&l.hasChunkAt(own)&&b.distanceToSqr(Vec3.atCenterOf(own))<=64*64&&!(own.equals(rejectedFurnace)&&age<rejectedFurnaceUntil))return own;
-        // Do not adopt someone else's occupied furnace.
+        if(own!=null&&l.hasChunkAt(own)&&(!b.soloActive()||PresenceMemory.get(l).ownsFurnace(l,own))&&b.distanceToSqr(Vec3.atCenterOf(own))<=64*64&&!(own.equals(rejectedFurnace)&&age<rejectedFurnaceUntil))return own;
+        // Free survival never adopts another player's furnace as its portable property.
+        if(b.soloActive())return null;
         return nearby(b,l,p->!(p.equals(rejectedFurnace)&&age<rejectedFurnaceUntil)&&l.getBlockEntity(p) instanceof FurnaceBlockEntity f&&f.getItem(0).isEmpty()&&f.getItem(2).isEmpty());
     }
     private boolean approachStation(OtherPresenceEntity b,ServerLevel l,BlockPos station,double speed){
@@ -83,6 +84,7 @@ final class PresenceSurvival {
     private Creeper retreatingCreeper;
     private float retreatHealth;
     private String last="idle";
+    final PresencePortableStations portable=new PresencePortableStations();
     private BlockPos rememberedTable;
     private String tableDimension="";
     private int lastTableScan=-1000,lastTableCraft=-1000;
@@ -99,7 +101,7 @@ final class PresenceSurvival {
         if(exertion>=2400){exertion-=2400;hunger=Math.max(0,hunger-1);}
     }
     int hunger(){return hunger;}
-    String status(){return "hunger="+hunger+",last="+last+",furnace="+furnace+",combat="+combat.status(age)+",attackReady="+Math.max(0,nextHit-age);}
+    String status(){return "stations="+portable.status()+",hunger="+hunger+",last="+last+",furnace="+furnace+",combat="+combat.status(age)+",attackReady="+Math.max(0,nextHit-age);}
     private static boolean permitted(ServerLevel level){return level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);}
     private static int find(SimpleContainer inventory,Predicate<ItemStack> test){
         for(int i=0;i<inventory.getContainerSize();i++)if(!inventory.getItem(i).isEmpty()&&test.test(inventory.getItem(i)))return i;
@@ -344,7 +346,7 @@ final class PresenceSurvival {
         return total(body,inventory,x->x.is(Items.FURNACE))>0&&wantsFurnace(body,inventory)&&knownFurnace(body,level)==null;
     }
     boolean placeFurnace(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
-        if(!permitted(level))return false;
+        if(!permitted(level)||body.soloActive()&&knownFurnace(body,level)!=null)return false;
         putHeldAway(body,inventory);int slot=find(inventory,x->x.is(Items.FURNACE));if(slot<0)return false;
         for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
             var pos=body.blockPosition().relative(dir,2);
@@ -352,7 +354,7 @@ final class PresenceSurvival {
             if(!body.aimPlacement(level,pos)){if(body.aimPending())return false;continue;}
             equip(body,inventory,slot);animate(body,pos);
             if(!level.setBlockAndUpdate(pos,body.orientedPlacement(level,Blocks.FURNACE.defaultBlockState(),pos)))return false;
-            PresenceMemory.get(level).rememberFurnace(level,pos);
+            PresenceMemory.get(level).placedWorkFurnace(level,pos);
             body.getMainHandItem().shrink(1);inventory.setChanged();last="furnace_placed";return true;
         }
         return false;
@@ -364,8 +366,9 @@ final class PresenceSurvival {
         rememberTable(level,p);return true;
     }
     boolean knowsCraftingTable(OtherPresenceEntity body,ServerLevel level){
+        var memory=PresenceMemory.get(level);var saved=memory.workTable(level);
+        if(saved!=null&&level.hasChunkAt(saved)&&!level.getBlockState(saved).is(Blocks.CRAFTING_TABLE)){memory.rememberWorkTable(level,null);saved=null;}
         if(hasCraftingTable(body,level))return true;
-        var saved=PresenceMemory.get(level).workTable(level);
         if(saved!=null&&level.hasChunkAt(saved)&&level.getBlockState(saved).is(Blocks.CRAFTING_TABLE)&&body.distanceToSqr(Vec3.atCenterOf(saved))<64*64&&!(saved.equals(blockedTable)&&age<blockedTableUntil)){rememberTable(level,saved);return true;}
         if(rememberedTable!=null&&!(rememberedTable.equals(blockedTable)&&age<blockedTableUntil)&&tableDimension.equals(level.dimension().location().toString())&&body.distanceToSqr(Vec3.atCenterOf(rememberedTable))<32*32&&level.hasChunkAt(rememberedTable)&&level.getBlockState(rememberedTable).is(Blocks.CRAFTING_TABLE))return true;
         if(age-lastTableScan<60)return false;
@@ -402,7 +405,7 @@ final class PresenceSurvival {
             if(!body.aimPlacement(level,pos)){if(body.aimPending())return false;continue;}
             equip(body,inventory,slot);animate(body,pos);
             if(!level.setBlockAndUpdate(pos,Blocks.CRAFTING_TABLE.defaultBlockState()))return false;
-            PresenceMemory.get(level).rememberWorkTable(level,pos);
+            PresenceMemory.get(level).placedWorkTable(level,pos);
             body.getMainHandItem().shrink(1);inventory.setChanged();rememberTable(level,pos);last="station_placed";return true;
         }
         return false;
@@ -518,9 +521,9 @@ final class PresenceSurvival {
             case DIAMOND_PICK -> recipe(b,l,inv,3,3,java.util.Arrays.asList(x->x.is(Items.DIAMOND),x->x.is(Items.DIAMOND),x->x.is(Items.DIAMOND),null,s,null,null,s,null),x->x.is(Items.DIAMOND_PICKAXE),true);
             case DIAMOND_SWORD -> recipe(b,l,inv,1,3,List.of(x->x.is(Items.DIAMOND),x->x.is(Items.DIAMOND),s),x->x.is(Items.DIAMOND_SWORD),true);
             case DIAMOND_AXE -> recipe(b,l,inv,2,3,java.util.Arrays.asList(x->x.is(Items.DIAMOND),x->x.is(Items.DIAMOND),x->x.is(Items.DIAMOND),s,null,s),x->x.is(Items.DIAMOND_AXE),true);
-            case TABLE -> !knowsCraftingTable(b,l)&&recipe(b,l,inv,2,2,List.of(p,p,p,p),x->x.is(Items.CRAFTING_TABLE),true);
+            case TABLE -> PresenceStability.canReplace(total(b,inv,x->x.is(Items.CRAFTING_TABLE)),knowsCraftingTable(b,l),portable.pendingTable())&&recipe(b,l,inv,2,2,List.of(p,p,p,p),x->x.is(Items.CRAFTING_TABLE),true);
             case TORCH -> recipe(b,l,inv,1,2,List.of(PresenceSurvival::coal,s),x->x.is(Items.TORCH),true);
-            case KILN -> knownFurnace(b,l)==null&&recipe(b,l,inv,3,3,
+            case KILN -> PresenceStability.canReplace(total(b,inv,x->x.is(Items.FURNACE)),knownFurnace(b,l)!=null,portable.pendingFurnace())&&recipe(b,l,inv,3,3,
                 java.util.Arrays.asList(c,c,c,c,null,c,c,c,c),x->x.is(Items.FURNACE),true);
             case WOOD_PICK,STONE_PICK,IRON_PICK -> {
                 var material=step==PresenceKnowledge.WOOD_PICK?p:step==PresenceKnowledge.STONE_PICK?c:i;
@@ -549,13 +552,13 @@ final class PresenceSurvival {
         if(count(inventory,stick)<2&&recipe(body,level,inventory,1,2,List.of(plank,plank),stick,instructed))return true;
         Predicate<ItemStack> coal=x->x.is(Items.COAL)||x.is(Items.CHARCOAL);
         if(needsLight(body,inventory)&&recipe(body,level,inventory,1,2,List.of(coal,stick),x->x.is(Items.TORCH),instructed))return true;
-        if(needsTableForCraft(body,level,inventory)&&count(inventory,x->x.is(Items.CRAFTING_TABLE))==0&&!knowsCraftingTable(body,level)&&age-lastTableCraft>=240&&recipe(body,level,inventory,2,2,List.of(plank,plank,plank,plank),x->x.is(Items.CRAFTING_TABLE),instructed)){lastTableCraft=age;return true;}
+        if(needsTableForCraft(body,level,inventory)&&PresenceStability.canReplace(total(body,inventory,x->x.is(Items.CRAFTING_TABLE)),knowsCraftingTable(body,level),portable.pendingTable())&&age-lastTableCraft>=240&&recipe(body,level,inventory,2,2,List.of(plank,plank,plank,plank),x->x.is(Items.CRAFTING_TABLE),instructed)){lastTableCraft=age;return true;}
         var table=nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE));
         if(table==null)return false;
         if(!body.aimBlock(level,table))return false;
         body.lookAtPoint(Vec3.atCenterOf(table));
         if(total(body,inventory,x->x.is(Items.WHEAT))>=3&&recipe(body,level,inventory,3,1,List.of(x->x.is(Items.WHEAT),x->x.is(Items.WHEAT),x->x.is(Items.WHEAT)),x->x.is(Items.BREAD),instructed))return true;
-        if(wantsFurnace(body,inventory)&&total(body,inventory,x->x.is(Items.FURNACE))==0&&knownFurnace(body,level)==null&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,stone,null,stone,stone,stone,stone),x->x.is(Items.FURNACE),instructed))return true;
+        if(wantsFurnace(body,inventory)&&PresenceStability.canReplace(total(body,inventory,x->x.is(Items.FURNACE)),knownFurnace(body,level)!=null,portable.pendingFurnace())&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,stone,null,stone,stone,stone,stone),x->x.is(Items.FURNACE),instructed))return true;
         if(storageNeeded(body,level,inventory)&&total(body,inventory,x->x.is(Items.CHEST))==0&&nearby(body,level,p->ownedChest(level,p))==null&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(plank,plank,plank,plank,null,plank,plank,plank,plank),x->x.is(Items.CHEST),instructed))return true;
         int pick=bestTier(body,inventory,PresenceSurvival::pickTier),sword=bestTier(body,inventory,PresenceSurvival::swordTier);
         Predicate<ItemStack> iron=x->x.is(Items.IRON_INGOT);
@@ -625,7 +628,7 @@ final class PresenceSurvival {
         }
         body.getNavigation().stop();
         if(!body.aimBlock(level,pos))return body.aimPending()?0:-1;
-        boolean owned=pos.equals(ownFurnace(level));
+        boolean owned=pos.equals(ownFurnace(level))&&(!body.soloActive()||PresenceMemory.get(level).ownsFurnace(level,pos));
         if(!f.getItem(2).isEmpty()){
             if(!owned)return -1;
             var result=f.getItem(2);
@@ -683,7 +686,7 @@ final class PresenceSurvival {
             var productInput=stack.split(batch);
             if(fuelSlot>=0)f.setItem(1,inventory.getItem(fuelSlot).split(1));
             f.setItem(0,productInput);f.setChanged();
-            PresenceMemory.get(level).rememberFurnace(level,pos);
+            if(!body.soloActive())PresenceMemory.get(level).rememberFurnace(level,pos);
             inventory.setChanged();furnace=pos;furnaceJobSince=age;animate(body,pos);last=makingCharcoal?"making_charcoal":"smelting_batch";return 0;
         }
         furnace=null;furnaceJobSince=-1;return -1;

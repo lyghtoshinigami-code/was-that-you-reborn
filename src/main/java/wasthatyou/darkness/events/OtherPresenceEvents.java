@@ -26,6 +26,7 @@ public final class OtherPresenceEvents {
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,blockEntity)->{
             if(!(world instanceof ServerLevel level)||!(player instanceof ServerPlayer subject))return;
             PresenceMemory.get(level).removedWood(level,pos);
+            PresenceMemory.get(level).invalidateStation(level,pos);
             for(var mob:level.getEntitiesOfClass(OtherPresenceEntity.class,new net.minecraft.world.phys.AABB(pos).inflate(40)))
                 mob.observeBlockBreak(level,subject,pos,state);
         });

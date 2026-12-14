@@ -411,7 +411,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             learnedSneak=memory.locomotionSamples(subject,"local","crouch");
         }
         boolean working=woodTarget!=null&&getEyePosition().distanceToSqr(Vec3.atCenterOf(woodTarget))<20||resourceTarget!=null&&distanceToSqr(resourceTarget)<9||planPhase.equals("harvest_food");
-        boolean longTrip=moving&&path.getNodeCount()-path.getNextNodeIndex()>5;
+        boolean longTrip=moving&&(path.getNodeCount()-path.getNextNodeIndex()>5||distanceToSqr(Vec3.atBottomCenterOf(path.getTarget()))>36);
         boolean ledge=false;
         if(moving&&ahead.horizontalDistanceSqr()>.01&&Math.abs(ahead.y)<.6){
             var dir=ahead.multiply(1,0,1).normalize();
@@ -435,7 +435,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         setShiftKeyDown(gait==PresenceLocomotion.Gait.CROUCH);
         // In solo practice, ordinary navigation handles steps. Occasional sprint
         // hops are spaced far apart, on actual flat unobstructed travel only.
-        if(training&&!traversal.active()&&isSprinting()&&gait==PresenceLocomotion.Gait.RUN&&longTrip&&safeRun&&!working&&onGround()&&age-lastHop>100&&age%20==0&&freeChoiceRandom.nextInt(5)==0&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.9,0))){
+        if(training&&!traversal.active()&&PresenceStability.sprintHop(isSprinting(),longTrip,safeRun&&!ledge,working,onGround(),survival.hunger(),age-lastHop,PresenceMovementInput.project(ahead.x,ahead.z,getYRot()).forward())&&level.noCollision(this,getBoundingBox().move(0,.9,0))){
             lastHop=age;getJumpControl().jump();
         }
         if(!training&&gait==PresenceLocomotion.Gait.RUN_JUMP&&safeRun&&onGround()&&age-lastHop>=12&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.75,0))){
@@ -452,7 +452,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 desired=next.add(0,1.4,0);
             }
         }
-        if(training&&age>gazeUntil&&instruction==PresenceTraining.Intent.FREE){
+        if(training&&age>gazeUntil&&instruction==PresenceTraining.Intent.FREE&&!(desired!=null&&(gait==PresenceLocomotion.Gait.RUN||gait==PresenceLocomotion.Gait.RUN_JUMP))){
             if(age>=nextScan){
                 nextScan=age+14+freeChoiceRandom.nextInt(35);
                 scanUntil=age+8+freeChoiceRandom.nextInt(13);
@@ -1510,18 +1510,13 @@ public final class OtherPresenceEntity extends PathfinderMob {
         boolean night=dayTime>=13000&&dayTime<23000;
         if(atHome){
             lastHomeVisit=age;returningHome=false;
-            if(night){
-                memory.recordHomeNight(day);
-                if(training&&!visionDark&&(survival.needsLight(this,inventory)||survival.needsSmelting(this,level,inventory)||survival.shouldPlaceFurnace(this,level,inventory)||survival.wantsUpgrade(this,inventory))&&(playerBrain.goal()==PresencePlayerBrain.Goal.CRAFT||playerBrain.goal()==PresencePlayerBrain.Goal.SMELT||playerBrain.goal()==PresencePlayerBrain.Goal.FURNACE||playerBrain.goal()==PresencePlayerBrain.Goal.STATION||playerBrain.goal()==PresencePlayerBrain.Goal.NONE))return false;
-                if(playerBrain.goal()!=PresencePlayerBrain.Goal.NONE){playerBrain.interrupt();autonomousMining=false;resourceTarget=null;foodTarget=null;cancelWood(level);exploreTarget=null;}
-                getNavigation().stop();planPhase="home_rest";return true;
-            }
-            if(day-last>=2){getNavigation().stop();planPhase="await_home_night";return true;}
+            // Arrival is evidence of a visit, not a reason to suspend every task until sunrise.
+            if(night||day-last>=2)memory.recordHomeNight(day);
             return false;
         }
         // Start on the second day's morning to leave time for a long return.
         boolean due=day-last>=2||(day-last>=1&&dayTime>=11000&&distanceToSqr(destination)>160*160);
-        if(!returningHome&&(!due||age<homeRetry))return false;
+        if(!returningHome&&(!due||age<homeRetry||playerBrain.goal()!=PresencePlayerBrain.Goal.NONE))return false;
         if(!returningHome){
             returningHome=true;homeProgress=position();homeProgressAge=age;nextHomeRoute=age;
             if(autonomousMining&&!mineReturnTrail.isEmpty()){lastResult="return_home_after_mine";endPlayerGoal(level,false);returningHome=false;return true;}
@@ -1571,7 +1566,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         String action=automatic?"survival":recovering?"recovery":mineReturning?"mine_exit":returningHome?"home":regrouping?"regroup":
             goal!=PresencePlayerBrain.Goal.NONE?goal.name():visionDark?"darkness":dropOrigin!=null?"pickup":destination!=null?"travel":"idle";
         double remaining=destination==null?Double.POSITIVE_INFINITY:Math.sqrt(distanceToSqr(Vec3.atBottomCenterOf(destination)));
-        int work=recovering?recovery.workProgress():Math.max(breakTicks,brushTicks);
+        int work=recovering?recovery.workProgress():Math.max(survival.portable.progress(),Math.max(breakTicks,brushTicks));
         int limit=goal==PresencePlayerBrain.Goal.SMELT&&survival.smeltingWork()&&getNavigation().isDone()?2250:action.equals("idle")?180:120;
         if(!progressWatch.stalled(age,action,String.valueOf(destination),getX(),getY(),getZ(),remaining,work,limit,waiting))return;
         var here=blockPosition();
@@ -1798,7 +1793,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         return 0;
     }
     private void playerTick(ServerLevel level,ServerPlayer p){
-        if(homeRoutine(level))return;
+        if(!survival.portable.busy()&&homeRoutine(level))return;
         if(playerBrain.expired(age)){lastResult="goal_timeout";endPlayerGoal(level,playerBrain.goal()==PresencePlayerBrain.Goal.MINE?mineStock()>mineStartStock:playerBrain.goal()==PresencePlayerBrain.Goal.WOOD&&workDone>0);if(mineReturning)return;}
         PriorityChoice selected=null;
         // Review only tasks that can be safely interrupted. Physical work and
@@ -1822,6 +1817,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(playerBrain.goal()==PresencePlayerBrain.Goal.NONE){
             if(!playerBrain.ready(age)){planPhase="reflect";return;}
             var choice=selected==null?priorityChoice(level,PresencePlayerBrain.Goal.NONE):selected;
+            if(solo&&survival.portable.beforeDeparture(this,level,age,choice.goal().name())){planPhase="recover_portable_station";return;}
             var stock=choice.stock();
             int logs=stock.logs(),planks=stock.planks(),sticks=stock.sticks(),stone=stock.stone();
             boolean pick=choice.pick();
@@ -2119,6 +2115,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         traversal.cancel(this);engineering.cancel(this,l);recovery.cancel(this,l);stopInputs();
     }
     private void pauseWork(ServerLevel l){
+        survival.portable.pause(this,l);
         playerBrain.suspend(age);
         if(woodTarget!=null)l.destroyBlockProgress(getId(),woodTarget,-1);
         if(brushTarget!=null)l.destroyBlockProgress(getId(),brushTarget,-1);
@@ -2145,7 +2142,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         boolean response=angerResponding||temperament.anger().target(age)!=null;
         boolean recoveryReady=!guided&&!danger&&!response&&!traversal.active()&&!engineering.active()
             &&recovery.wantsControl(this,l,age);
-        boolean gesture=temperament.wantsGesture(age)&&!ironExpedition()&&switch(playerBrain.goal()){
+        boolean gesture=!survival.portable.busy()&&temperament.wantsGesture(age)&&!ironExpedition()&&switch(playerBrain.goal()){
             case NONE,EXPLORE,REST,OBSERVE_MOB -> true;
             default -> false;
         };

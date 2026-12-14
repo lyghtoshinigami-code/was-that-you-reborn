@@ -88,7 +88,7 @@ final class PresenceAutonomy {
     }
     void finish(int age,boolean success){
         switch(active){
-            case SHELTER,FARM -> supportAt=age+(success?120:400);
+            case SHELTER,FARM -> supportAt=age+(success?300:600);
             case DIAMOND -> diamondAt=age+(success?60:400);
             case FOOD -> foodAt=age+(success?60:200);
             case SURVEY -> surveyAt=age+(success?600:400);

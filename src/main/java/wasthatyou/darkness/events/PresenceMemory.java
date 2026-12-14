@@ -31,7 +31,7 @@ public final class PresenceMemory extends SavedData {
     private final PresenceWoodOrigin woodOrigin=new PresenceWoodOrigin();
     PresenceWoodOrigin woodOrigin(){return woodOrigin;}
     public static void playerPlacedWood(ServerLevel l,BlockPos p){
-        var memory=get(l);if(memory.woodOrigin.record(l,p,PresenceWoodOrigin.Origin.PLAYER))memory.setDirty();
+        var memory=get(l);memory.invalidateStation(l,p);if(memory.woodOrigin.record(l,p,PresenceWoodOrigin.Origin.PLAYER))memory.setDirty();
     }
     void placedWood(ServerLevel l,BlockPos p,boolean house){
         if(woodOrigin.record(l,p,house?PresenceWoodOrigin.Origin.HOUSE:PresenceWoodOrigin.Origin.SELF))setDirty();
@@ -47,10 +47,19 @@ public final class PresenceMemory extends SavedData {
     PresenceSpatialMemory spatial(){return spatial;}
     private BlockPos home,houseSite,storage,workFurnace,workTable;
     private String workFurnaceDimension="",workTableDimension="";
+    private boolean placedFurnace,placedTable;
     BlockPos workFurnace(ServerLevel l){return workFurnaceDimension.equals(l.dimension().location().toString())?workFurnace:null;}
     BlockPos workTable(ServerLevel l){return workTableDimension.equals(l.dimension().location().toString())?workTable:null;}
-    void rememberFurnace(ServerLevel l,BlockPos p){workFurnace=p==null?null:p.immutable();workFurnaceDimension=l.dimension().location().toString();setDirty();}
-    void rememberWorkTable(ServerLevel l,BlockPos p){workTable=p==null?null:p.immutable();workTableDimension=l.dimension().location().toString();setDirty();}
+    void rememberFurnace(ServerLevel l,BlockPos p){if(!java.util.Objects.equals(workFurnace(l),p)||p==null)placedFurnace=false;workFurnace=p==null?null:p.immutable();workFurnaceDimension=l.dimension().location().toString();setDirty();}
+    void rememberWorkTable(ServerLevel l,BlockPos p){if(!java.util.Objects.equals(workTable(l),p)||p==null)placedTable=false;workTable=p==null?null:p.immutable();workTableDimension=l.dimension().location().toString();setDirty();}
+    void placedWorkFurnace(ServerLevel l,BlockPos p){rememberFurnace(l,p);placedFurnace=true;setDirty();}
+    void placedWorkTable(ServerLevel l,BlockPos p){rememberWorkTable(l,p);placedTable=true;setDirty();}
+    boolean ownsFurnace(ServerLevel l,BlockPos p){return p!=null&&placedFurnace&&p.equals(workFurnace(l));}
+    boolean ownsTable(ServerLevel l,BlockPos p){return p!=null&&placedTable&&p.equals(workTable(l));}
+    void invalidateStation(ServerLevel l,BlockPos p){
+        if(p.equals(workFurnace(l)))rememberFurnace(l,null);
+        if(p.equals(workTable(l)))rememberWorkTable(l,null);
+    }
     private String storageDimension="";
     BlockPos storage(ServerLevel level){return storageDimension.equals(level.dimension().location().toString())?storage:null;}
     void rememberStorage(ServerLevel level,BlockPos pos){storage=pos.immutable();storageDimension=level.dimension().location().toString();setDirty();}
@@ -145,6 +154,8 @@ public final class PresenceMemory extends SavedData {
         if(n.contains("storage_pos",Tag.TAG_LONG)){m.storage=BlockPos.of(n.getLong("storage_pos"));m.storageDimension=n.getString("storage_dimension");}
         if(n.contains("work_furnace",Tag.TAG_LONG)){m.workFurnace=BlockPos.of(n.getLong("work_furnace"));m.workFurnaceDimension=n.getString("work_furnace_dim");}
         if(n.contains("work_table",Tag.TAG_LONG)){m.workTable=BlockPos.of(n.getLong("work_table"));m.workTableDimension=n.getString("work_table_dim");}
+        m.placedFurnace=m.workFurnace!=null&&n.getBoolean("placed_work_furnace");
+        m.placedTable=m.workTable!=null&&n.getBoolean("placed_work_table");
         m.experience.load(n.getCompound("solo_experience"));
         m.spatial.load(n.getCompound("strategic_memory"));
         m.woodOrigin.load(n.getCompound("wood_origin"));
@@ -171,6 +182,7 @@ public final class PresenceMemory extends SavedData {
         if(storage!=null){n.putLong("storage_pos",storage.asLong());n.putString("storage_dimension",storageDimension);}
         if(workFurnace!=null){n.putLong("work_furnace",workFurnace.asLong());n.putString("work_furnace_dim",workFurnaceDimension);}
         if(workTable!=null){n.putLong("work_table",workTable.asLong());n.putString("work_table_dim",workTableDimension);}
+        n.putBoolean("placed_work_furnace",placedFurnace);n.putBoolean("placed_work_table",placedTable);
         if(!houseWood.isEmpty())n.putString("house_wood",houseWood);
         if(houseSite!=null){n.putLong("house_site",houseSite.asLong());n.putString("house_dimension",houseDimension);n.putBoolean("house_complete",houseComplete);}
         if(home!=null){n.putLong("home",home.asLong());n.putString("home_dimension",homeDimension);n.putLong("last_home_night",lastHomeNight);}
