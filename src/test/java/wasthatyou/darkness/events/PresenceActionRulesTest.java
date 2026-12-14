@@ -27,6 +27,16 @@ class PresenceActionRulesTest {
         assertFalse(PresenceActionRules.mayBuild(false,false,false,true));
         assertTrue(PresenceActionRules.mayBuild(false,false,false,false));
     }
+    @Test void miningHasAnActualResourceObjective(){
+        assertFalse(PresenceActionRules.mineCandidate(true,false,false,true));
+        assertTrue(PresenceActionRules.mineCandidate(true,true,false,true));
+        assertFalse(PresenceActionRules.mineCandidate(true,true,false,false));
+        assertTrue(PresenceActionRules.mineCandidate(false,false,true,true));
+        assertFalse(PresenceActionRules.mineCandidate(false,true,false,true));
+        assertEquals(12,PresenceActionRules.mineTarget(true,2));
+        assertEquals(24,PresenceActionRules.mineTarget(false,20));
+        assertEquals(8,PresenceActionRules.MAX_STAIR_STEPS);
+    }
     @Test void retriesAreBounded(){
         assertEquals(30,PresenceActionRules.retryDelay(true,5));
         assertEquals(80,PresenceActionRules.retryDelay(false,1));

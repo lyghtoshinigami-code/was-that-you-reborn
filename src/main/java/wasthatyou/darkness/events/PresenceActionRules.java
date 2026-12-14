@@ -18,6 +18,11 @@ final class PresenceActionRules {
     static boolean mayBuild(boolean hungry,boolean collecting,boolean urgentUpgrade,boolean fuelWork){
         return !hungry&&!collecting&&!urgentUpgrade&&!fuelWork;
     }
+    static final int MAX_STAIR_STEPS=8;
+    static boolean mineCandidate(boolean seekingStone,boolean stone,boolean ore,boolean sideOrAbove){
+        return sideOrAbove&&(seekingStone?stone:ore);
+    }
+    static int mineTarget(boolean seekingStone,int stock){return seekingStone?12:stock+4;}
     static int retryDelay(boolean success,int consecutiveFailures){
         return success?30:80*Math.max(1,Math.min(5,consecutiveFailures));
     }

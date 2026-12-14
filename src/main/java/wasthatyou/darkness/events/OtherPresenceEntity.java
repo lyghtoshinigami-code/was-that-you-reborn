@@ -72,6 +72,11 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private boolean sprintHabit;
     private Vec3 scanGaze;
     private int workBatch,workDone;
+    private boolean seekingStone;
+    private int mineStartStock,mineTargetStock,stairDepth,stairStarted,stairRouteAt;
+    private BlockPos mineEntrance,stairFoot,stairDig;
+    private net.minecraft.core.Direction stairHeading;
+    private final java.util.Map<BlockPos,Integer> abandonedMineSites=new java.util.HashMap<>();
     private BlockPos workOrigin;
     private int lastProgressLog;
     private Vec3 gaitSamplePosition;
@@ -106,7 +111,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     public boolean playerLikeTarget(){return soloActive()&&ManifestationController.owns(this);}
     String diagnostics(){
         return String.format(java.util.Locale.ROOT,"training=%s action=%s instruction=%s curiosity=%.2f caution=%.2f confidence=%.2f boredom=%.2f persistence=%.2f wood=%s route=%s head=%s inventory=%s phase=%s result=%s failedTargets=%d gait=%s context=%s habits=%d/%d/%d/%d",
-            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" survival="+survival.status()+" brain="+playerBrain.status(age)+" solo="+solo+" home="+(level() instanceof ServerLevel l?PresenceMemory.get(l).home(l):null)+" affect="+temperament.status()+" dark="+visionDark+" house="+houseProject.status()+" recovery="+recovery.status()+" returning="+returningHome+" lastHomeNight="+(level() instanceof ServerLevel sl?PresenceMemory.get(sl).lastHomeNight():-1);
+            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" survival="+survival.status()+" brain="+playerBrain.status(age)+" solo="+solo+" home="+(level() instanceof ServerLevel l?PresenceMemory.get(l).home(l):null)+" affect="+temperament.status()+" dark="+visionDark+" house="+houseProject.status()+" mine="+(autonomousMining?(seekingStone?"stone":"ore")+":"+mineStock()+"/"+mineTargetStock+" stairs="+stairDepth+" next="+stairFoot:"none")+" recovery="+recovery.status()+" returning="+returningHome+" lastHomeNight="+(level() instanceof ServerLevel sl?PresenceMemory.get(sl).lastHomeNight():-1);
     }
     boolean startLesson(ServerPlayer p){
         if(!trainingFor(p)||!ManifestationController.owns(this))return false;
@@ -508,6 +513,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(training){
             if(!canBreakResource(level,pos))return false;
             if(!brainMining())return naturalWood(level,pos);
+            // Physical ability is broad; autonomous mining needs a resource
+            // objective or an explicitly planned access step.
+            if(autonomousMining)return pos.equals(stairDig)||wantedMineBlock(level,pos);
             return true;
         }
         if(!brainMining())return naturalWood(level,pos);
@@ -535,6 +543,89 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(getMainHandItem().isCorrectToolForDrops(state))return true;
         for(int i=0;i<inventory.getContainerSize();i++)if(inventory.getItem(i).isCorrectToolForDrops(state))return true;
         return false;
+    }
+    private boolean stoneMaterial(net.minecraft.world.level.block.state.BlockState state){
+        return state.is(net.minecraft.world.level.block.Blocks.STONE)||state.is(net.minecraft.world.level.block.Blocks.DEEPSLATE)||
+            state.is(net.minecraft.world.level.block.Blocks.COBBLESTONE)||state.is(net.minecraft.world.level.block.Blocks.COBBLED_DEEPSLATE);
+    }
+    private int mineStock(){
+        if(seekingStone)return carriedCount(x->x.is(net.minecraft.world.item.Items.COBBLESTONE)||x.is(net.minecraft.world.item.Items.COBBLED_DEEPSLATE)||x.is(net.minecraft.world.item.Items.STONE)||x.is(net.minecraft.world.item.Items.DEEPSLATE));
+        return carriedCount(x->x.is(net.minecraft.world.item.Items.COAL)||x.is(net.minecraft.world.item.Items.RAW_IRON)||x.is(net.minecraft.world.item.Items.RAW_COPPER)||x.is(net.minecraft.world.item.Items.RAW_GOLD)||x.is(net.minecraft.world.item.Items.DIAMOND)||x.is(net.minecraft.world.item.Items.EMERALD)||x.is(net.minecraft.world.item.Items.REDSTONE)||x.is(net.minecraft.world.item.Items.LAPIS_LAZULI));
+    }
+    private boolean wantedMineBlock(ServerLevel level,BlockPos pos){
+        var state=level.getBlockState(pos);
+        // Do not punch random holes in the walking surface for ordinary stone.
+        return PresenceActionRules.mineCandidate(seekingStone,stoneMaterial(state),orePriority(state)>0,pos.getY()>=blockPosition().getY());
+    }
+    private void resetMinePlan(){
+        mineEntrance=null;stairFoot=null;stairDig=null;stairHeading=null;stairDepth=0;stairStarted=0;stairRouteAt=0;
+    }
+    private boolean stairAir(ServerLevel level,BlockPos pos){
+        return level.hasChunkAt(pos)&&level.getFluidState(pos).isEmpty()&&level.getBlockState(pos).getCollisionShape(level,pos).isEmpty();
+    }
+    private boolean feasibleStair(ServerLevel level,BlockPos foot){
+        if(!level.hasChunkAt(foot.below())||!level.getBlockState(foot.below()).isSolidRender(level,foot.below())||!level.getFluidState(foot.below()).isEmpty())return false;
+        for(int y=0;y<3;y++){
+            var q=foot.above(y);
+            if(!level.hasChunkAt(q)||!level.getFluidState(q).isEmpty()||(!stairAir(level,q)&&!canBreakResource(level,q)))return false;
+        }
+        return true;
+    }
+    private boolean beginStair(ServerLevel level){
+        if(!seekingStone||stairDepth>=PresenceActionRules.MAX_STAIR_STEPS||!onGround())return false;
+        var origin=blockPosition();
+        abandonedMineSites.entrySet().removeIf(x->x.getValue()<=age);
+        if(mineEntrance==null){
+            for(var q:abandonedMineSites.keySet())if(q.distSqr(origin)<64)return false;
+        }
+        var directions=stairHeading==null?new net.minecraft.core.Direction[]{net.minecraft.core.Direction.NORTH,net.minecraft.core.Direction.SOUTH,net.minecraft.core.Direction.EAST,net.minecraft.core.Direction.WEST}:new net.minecraft.core.Direction[]{stairHeading};
+        for(var d:directions){
+            var foot=origin.relative(d).below();
+            if(!feasibleStair(level,foot))continue;
+            // At least the first obstructing block must be actually visible.
+            boolean seen=false;
+            for(int y=2;y>=0;y--){var q=foot.above(y);if(!stairAir(level,q)){seen=visibleBlock(level,q);break;}}
+            if(!seen&& !OtherPresenceEvents.validGround(level,foot))continue;
+            if(mineEntrance==null)mineEntrance=origin.immutable();
+            stairHeading=d;stairFoot=foot.immutable();stairStarted=age;stairRouteAt=age;
+            OtherPresenceConfig.log("MINE staircase entrance="+mineEntrance+" step="+stairFoot+" depth="+stairDepth);
+            return true;
+        }
+        return false;
+    }
+    // A descending step clears headroom first, then the next tread.
+    // Its supporting floor is never broken. Walk onto it before extending.
+    private int tickStair(ServerLevel level){
+        if(stairFoot==null)return -1;
+        if(age-stairStarted>360||!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING))return -1;
+        if(!feasibleStair(level,stairFoot))return -1;
+        if(stairDig!=null&&woodTarget!=null){
+            if(!workWood(level))return -1;
+            if(woodTarget==null){stairDig=null;woodProbeAt=age;planPhase="mine_stair"; }
+            return 0;
+        }
+        stairDig=null;
+        for(int y=2;y>=0;y--){
+            var q=stairFoot.above(y);
+            if(stairAir(level,q))continue;
+            if(!visibleBlock(level,q)||!canBreakResource(level,q)||getEyePosition().distanceToSqr(Vec3.atCenterOf(q))>16)return -1;
+            stairDig=q.immutable();woodTarget=stairDig;woodPath=null;breakTicks=0;breakingState=null;
+            progressOrigin=position();progressAge=age;planDeadline=age+360;nextRoute=age;
+            return 0;
+        }
+        if(!lit(level,stairFoot)||!OtherPresenceEvents.validGround(level,stairFoot))return -1;
+        var destination=Vec3.atBottomCenterOf(stairFoot);
+        planPhase="mine_stair_step";
+        if(Math.abs(getY()-destination.y)<.45&&distanceToSqr(destination)<.8){
+            rememberDrop(stairFoot);stairDepth++;stairFoot=null;stairDig=null;woodProbeAt=age;getNavigation().stop();
+            return 1;
+        }
+        if(age>=stairRouteAt&&getNavigation().isDone()){
+            stairRouteAt=age+12;
+            var path=getNavigation().createPath(stairFoot,0);
+            if(path==null||!path.canReach()||!getNavigation().moveTo(path,.8))return -1;
+        }
+        return 0;
     }
     private int resourcePriority(net.minecraft.world.level.block.state.BlockState state){
         int ore=orePriority(state);
@@ -687,7 +778,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             boolean success=level.destroyBlock(broken,false,this);
             if(success){
                 if(harvest)net.minecraft.world.level.block.Block.dropResources(state,level,broken,blockEntity,this,tool);
-                if(training&&harvest)rememberDrop(broken);
+                if(training&&harvest&&stairDig==null)rememberDrop(broken);
                 PresenceMemory.get(level).learnSkill(tool,PresenceMemory.miningAction(state));
                 PresenceMemory.get(level).learnSkill(tool,blockSkill(state));
                 if(mining&&orePriority(state)>0)PresenceMemory.get(level).learnActivity(level,subject,broken,"ore_mined_"+net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath());
@@ -836,6 +927,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
             PresenceMemory.get(level).learnActivity(level,subject,BlockPos.ZERO,"player_goal_"+goal.name().toLowerCase(java.util.Locale.ROOT)+(success?"_success":"_failed"));
             OtherPresenceConfig.log("PLAYER GOAL "+goal+" success="+success+" result="+lastResult);
         }
+        if(goal==PresencePlayerBrain.Goal.MINE&&mineEntrance!=null&&!success){
+            abandonedMineSites.put(mineEntrance.immutable(),age+2400);
+        }
+        if(goal==PresencePlayerBrain.Goal.MINE)resetMinePlan();
         playerBrain.finish(age,success);autonomousMining=false;resourceTarget=null;foodTarget=null;leisureTarget=null;
         cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
     }
@@ -894,7 +989,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
     private final PresenceTerrainRecovery recovery=new PresenceTerrainRecovery();
     net.minecraft.world.SimpleContainer recoveryInventory(){return inventory;}
-    boolean recoveryMayProbe(){return PresenceActionRules.recoveryMayProbe(!getNavigation().isDone()||age-lastRouteFailure<160,age-lastBreakContact<10||isUsingItem()||planPhase.equals("build_home")||planPhase.equals("smelt"),planPhase.equals("home_rest")||planPhase.equals("free_rest")||planPhase.equals("await_home_night"));}
+    boolean recoveryMayProbe(){return PresenceActionRules.recoveryMayProbe(!getNavigation().isDone()||age-lastRouteFailure<160,age-lastBreakContact<10||stairFoot!=null&&autonomousMining||isUsingItem()||planPhase.equals("build_home")||planPhase.equals("smelt"),planPhase.equals("home_rest")||planPhase.equals("free_rest")||planPhase.equals("await_home_night"));}
     boolean mayRecoverBreak(ServerLevel l,BlockPos p){return canBreakResource(l,p);}
     void interruptForRecovery(ServerLevel level){
         if(playerBrain.goal()!=PresencePlayerBrain.Goal.NONE){lastResult="trapped";endPlayerGoal(level,false);}
@@ -938,7 +1033,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(homeRoutine(level))return;
         if(visionDark&&!getNavigation().isDone()&&planPhase.equals("return_to_light"))return;
         if(visionDark){if(playerBrain.goal()!=PresencePlayerBrain.Goal.NONE)endPlayerGoal(level,false);getNavigation().stop();planPhase="too_dark";return;}
-        if(playerBrain.expired(age)){lastResult="goal_timeout";endPlayerGoal(level,workDone>0&&(playerBrain.goal()==PresencePlayerBrain.Goal.WOOD||playerBrain.goal()==PresencePlayerBrain.Goal.MINE));}
+        if(playerBrain.expired(age)){lastResult="goal_timeout";endPlayerGoal(level,playerBrain.goal()==PresencePlayerBrain.Goal.MINE?mineStock()>mineStartStock:playerBrain.goal()==PresencePlayerBrain.Goal.WOOD&&workDone>0);}
         if(playerBrain.goal()==PresencePlayerBrain.Goal.NONE){
             if(!playerBrain.ready(age)){planPhase="reflect";return;}
             int logs=carriedCount(s->s.is(net.minecraft.tags.ItemTags.LOGS));
@@ -969,7 +1064,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(goal==PresencePlayerBrain.Goal.FOOD){foodTarget=crop;resourceProgress=position();resourceProgressAge=age;}
             playerBrain.start(goal,age);cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
             if(goal==PresencePlayerBrain.Goal.COLLECT){resourceTarget=drop;resourceProgress=position();resourceProgressAge=age;}
-            if(goal==PresencePlayerBrain.Goal.MINE)autonomousMining=true;
+            resetMinePlan();
+            if(goal==PresencePlayerBrain.Goal.MINE){autonomousMining=true;seekingStone=stone<12;mineStartStock=mineStock();mineTargetStock=PresenceActionRules.mineTarget(seekingStone,mineStartStock);}
             workDone=0;workOrigin=blockPosition();
             workBatch=goal==PresencePlayerBrain.Goal.WOOD?(logs<3?3:2):goal==PresencePlayerBrain.Goal.MINE?(stone<8?4:2):1;
             if(goal==PresencePlayerBrain.Goal.EXPLORE)curiosity.nextDecision=age;
@@ -1001,8 +1097,22 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 }
                 lookAtPoint(Vec3.atCenterOf(foodTarget));
             }
-            case WOOD,MINE -> {
-                // Finish a short resource-gathering session, then reconsider the next need.
+            case MINE -> {
+                if(mineStock()>=mineTargetStock&&stairFoot==null){lastResult="mine_resource_target_met";endPlayerGoal(level,true);return;}
+                if(stairFoot!=null){
+                    int result=tickStair(level);
+                    if(result<0){lastResult="mine_stair_blocked";endPlayerGoal(level,mineStock()>mineStartStock);}
+                    return;
+                }
+                if(woodTarget==null&&age<woodProbeAt)return;
+                if(!workWood(level)){
+                    if(beginStair(level))return;
+                    lastResult="mine_no_viable_resource";endPlayerGoal(level,mineStock()>mineStartStock);return;
+                }
+                if(woodTarget==null){woodProbeAt=age+8;planPhase="continue_mining";}
+            }
+            case WOOD -> {
+                // Finish a short wood-gathering session, then reconsider the next need.
                 if(woodTarget==null&&age<woodProbeAt)return;
                 if(!workWood(level)){endPlayerGoal(level,workDone>0);return;}
                 if(woodTarget==null){
