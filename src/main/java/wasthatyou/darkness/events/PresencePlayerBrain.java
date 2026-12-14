@@ -18,7 +18,7 @@ final class PresencePlayerBrain {
         if(permitted&&drop&&available(Goal.COLLECT,tick))return Goal.COLLECT;
         if(permitted&&smelt&&available(Goal.SMELT,tick))return Goal.SMELT;
         if(permitted&&furnace&&available(Goal.FURNACE,tick))return Goal.FURNACE;
-        boolean canCraft=logs>0&&planks<12||planks>=2&&sticks<8||planks>=4&&!table&&!nearbyTable||nearbyTable&&(upgrade||sticks>=2&&(stone>=3||planks>=3));
+        boolean canCraft=logs>0&&planks<12||planks>=2&&sticks<2||planks>=4&&!table&&!nearbyTable&&(!pick||upgrade)||nearbyTable&&(upgrade||!pick&&sticks>=2&&(stone>=3||planks>=3));
         if((!pick||upgrade)&&canCraft&&available(Goal.CRAFT,tick))return Goal.CRAFT;
         if(permitted&&(!pick||upgrade)&&table&&!nearbyTable&&available(Goal.STATION,tick))return Goal.STATION;
         if(permitted&&pick&&available(Goal.MINE,tick))return Goal.MINE;
@@ -58,14 +58,14 @@ final class PresencePlayerBrain {
             if(food)weights.put(Goal.FOOD,hungry?12.0:3.0);
             if(smelt)weights.put(Goal.SMELT,6.0);
             if(furnace)weights.put(Goal.FURNACE,4.0);
-            if(table&&!nearbyTable)weights.put(Goal.STATION,pick?1.4:5.0);
+            if(table&&!nearbyTable&&(!pick||upgrade))weights.put(Goal.STATION,pick?2.8:5.0);
             if(pick)weights.put(Goal.MINE,stone<12?5.0:2.5);
             weights.put(Goal.WOOD,logs<5&&planks<16?5.5:1.1);
             if(build)weights.put(Goal.BUILD,2.1);
             if(store)weights.put(Goal.STORE,2.5);
             if(hunt)weights.put(Goal.HUNT,hungry?3.2:1.2);
         }
-        boolean canCraft=logs>0&&planks<12||planks>=2&&sticks<8||planks>=4&&!table&&!nearbyTable||nearbyTable&&(upgrade||sticks>=2&&(stone>=3||planks>=3));
+        boolean canCraft=logs>0&&planks<12||planks>=2&&sticks<2||planks>=4&&!table&&!nearbyTable&&(!pick||upgrade)||nearbyTable&&(upgrade||!pick&&sticks>=2&&(stone>=3||planks>=3));
         if(canCraft)weights.put(Goal.CRAFT,upgrade||!pick?6.0:2.0);
         double total=0;
         for(var entry:weights.entrySet()){
