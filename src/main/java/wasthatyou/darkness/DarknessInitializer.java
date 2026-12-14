@@ -8,9 +8,9 @@ public final class DarknessInitializer implements ModInitializer {
         AdvancementIcons.initialize();
         DarknessRuntime.initialize();
         net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) ->
-            dispatcher.register(net.minecraft.commands.Commands.literal("wty").then(
-                net.minecraft.commands.Commands.literal("discovery").requires(source -> source.hasPermission(2))
-                .then(net.minecraft.commands.Commands.literal("allow").executes(ctx -> {
+            { var discovery =
+                net.minecraft.commands.Commands.literal("discovery")
+                .then(net.minecraft.commands.Commands.literal("allow").requires(source -> source.hasPermission(2)).executes(ctx -> {
                     wasthatyou.darkness.events.PursuerAdaptation.authorize(ctx.getSource().getLevel());
                     ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.literal("Discovery authorized; awaiting natural conditions."), false);
                     return 1;
@@ -21,11 +21,14 @@ public final class DarknessInitializer implements ModInitializer {
                     ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.literal("Discovery: "+status), false);
                     return 1;
                 }))
-                .then(net.minecraft.commands.Commands.literal("reset").executes(ctx -> {
+                .then(net.minecraft.commands.Commands.literal("reset").requires(source -> source.hasPermission(2)).executes(ctx -> {
                     wasthatyou.darkness.events.PursuerAdaptation.reset(ctx.getSource().getLevel());
                     ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.literal("Discovery reset; torch protection restored."), true);
                     return 1;
-                })) )));
+                }));
+                dispatcher.register(net.minecraft.commands.Commands.literal("wty").then(discovery));
+                dispatcher.register(net.minecraft.commands.Commands.literal("wtydiscovery").redirect(dispatcher.getRoot().getChild("wty").getChild("discovery")));
+            });
         System.out.println("[WTY REBORN] THE DARKNESS initialized");
     }
 }
