@@ -60,8 +60,9 @@ final class PursuerAudio {
         ensureWorld(mc);
         if(mc.player==null||!DarknessClient.terrorSoundsEnabled()||!mob.repelling()||!mob.localRepelSound()||mob.distanceToSqr(mc.player)>32*32)return;
         if(!PursuerPresentation.recoilAudioDue(mob.repulsionAge(),rendering)||!recoilPlayed.add(mob.getUUID()))return;
-        // Preserve the authored recoil bank and renderer/tick deduplication.
-        var id=has(mc,"wty_darkness_audio","v4.marker")?ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","darkness.repel"):
+        // Preserve renderer/tick deduplication and the authored recoil bank as fallback.
+        var id=has(mc,"wty_pursuer_audio","overhaul.marker")?ResourceLocation.fromNamespaceAndPath("wty_pursuer_audio","pursuer.repel"):
+            has(mc,"wty_darkness_audio","v4.marker")?ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","darkness.repel"):
             ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.repel");
         emit(mc,mob,id,0.96f,1.0f);
     }
