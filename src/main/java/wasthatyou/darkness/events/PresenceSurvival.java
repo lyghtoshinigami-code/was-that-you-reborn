@@ -243,12 +243,21 @@ final class PresenceSurvival {
         for(int i=0;i<inventory.getContainerSize();i++)best=Math.max(best,tier.applyAsInt(inventory.getItem(i)));
         return best;
     }
+    private static int axeTier(ItemStack stack){
+        if(stack.is(Items.NETHERITE_AXE))return 5;
+        if(stack.is(Items.DIAMOND_AXE))return 4;
+        if(stack.is(Items.IRON_AXE))return 3;
+        if(stack.is(Items.STONE_AXE))return 2;
+        if(stack.is(Items.WOODEN_AXE)||stack.is(Items.GOLDEN_AXE))return 1;
+        return 0;
+    }
     boolean wantsUpgrade(OtherPresenceEntity body,SimpleContainer inventory){
         int sword=bestTier(body,inventory,PresenceSurvival::swordTier),pick=bestTier(body,inventory,PresenceSurvival::pickTier);
         int wood=count(inventory,x->x.is(ItemTags.PLANKS)),stone=count(inventory,x->x.is(Items.COBBLESTONE)||x.is(Items.COBBLED_DEEPSLATE));
         int iron=count(inventory,x->x.is(Items.IRON_INGOT)),diamond=count(inventory,x->x.is(Items.DIAMOND));
         if(pick<4&&diamond>=3||sword<4&&diamond>=2)return true;
-        return sword==0&&wood>=2||pick==0&&wood>=3||sword<2&&stone>=2||pick<2&&stone>=3||sword<3&&iron>=2||pick<3&&iron>=3;
+        int axe=bestTier(body,inventory,PresenceSurvival::axeTier);
+        return sword==0&&wood>=2||pick==0&&wood>=3||sword<2&&stone>=2||pick<2&&stone>=3||sword<3&&iron>=2||pick<3&&iron>=3||axe<1&&wood>=3||axe<2&&stone>=3;
     }
     boolean craft(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,boolean instructed){
         // Put the held stack back if space exists so recipes can use all carried ingredients.
@@ -274,6 +283,8 @@ final class PresenceSurvival {
         if(sword<3&&recipe(body,level,inventory,1,3,List.of(iron,iron,stick),x->x.is(Items.IRON_SWORD),instructed))return true;
         if(sword<2&&recipe(body,level,inventory,1,3,List.of(stone,stone,stick),x->x.is(Items.STONE_SWORD),instructed))return true;
         if(sword<1&&recipe(body,level,inventory,1,3,List.of(plank,plank,stick),x->x.is(Items.WOODEN_SWORD),instructed))return true;
+        if(bestTier(body,inventory,PresenceSurvival::axeTier)<2&&recipe(body,level,inventory,2,3,java.util.Arrays.asList(stone,stone,stone,stick,null,stick),x->x.is(Items.STONE_AXE),instructed))return true;
+        if(bestTier(body,inventory,PresenceSurvival::axeTier)<1&&recipe(body,level,inventory,2,3,java.util.Arrays.asList(plank,plank,plank,stick,null,stick),x->x.is(Items.WOODEN_AXE),instructed))return true;
         Predicate<ItemStack> coal=x->x.is(Items.COAL)||x.is(Items.CHARCOAL);
         if(count(inventory,x->x.is(Items.TORCH))<8&&recipe(body,level,inventory,1,2,List.of(coal,stick),x->x.is(Items.TORCH),instructed))return true;
         return count(inventory,s->s.is(Items.FURNACE))==0&&nearby(body,level,p->level.getBlockEntity(p) instanceof FurnaceBlockEntity)==null&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,stone,null,stone,stone,stone,stone),s->s.is(Items.FURNACE),instructed);

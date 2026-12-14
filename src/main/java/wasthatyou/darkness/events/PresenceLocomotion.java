@@ -14,6 +14,14 @@ final class PresenceLocomotion {
         }
         return Gait.WALK;
     }
+    /** Generic player habits: sprint on clear journeys, walk at work, crouch at ledges.
+     * Learned habits influence travel, not the safety of the terrain. */
+    static Gait player(boolean moving,boolean urgent,boolean working,boolean ledge,boolean clear,boolean longTrip,boolean sprintHabit,boolean pause){
+        if(!moving)return Gait.IDLE;
+        if(ledge)return Gait.CROUCH;
+        if(working||!clear)return Gait.WALK;
+        return (urgent||longTrip||sprintHabit)&&!pause?Gait.RUN:Gait.WALK;
+    }
     static double speed(Gait gait){return switch(gait){
         case IDLE,WALK -> .25;
         case RUN,RUN_JUMP -> .32;

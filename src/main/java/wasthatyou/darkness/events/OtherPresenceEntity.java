@@ -50,6 +50,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private Vec3 previousPlayerSample;
     private boolean previousPlayerGround=true;
     private int lastHop=-100,nextGaitSample;
+    private int nextHabitChoice,walkUntil,nextScan,scanUntil;
+    private boolean sprintHabit;
+    private Vec3 scanGaze;
+    private int workBatch,workDone;
+    private BlockPos workOrigin;
+    private int lastProgressLog;
     private double locomotionSpeed=.25;
     private String gaitContext="travel";
     private int learnedWalk,learnedRun,learnedHop,learnedSneak;
@@ -197,12 +203,30 @@ public final class OtherPresenceEntity extends PathfinderMob {
             learnedHop=memory.locomotionSamples(subject,gaitContext,"run_jump");
             learnedSneak=memory.locomotionSamples(subject,"local","crouch");
         }
-        var next=training?(moving?(urgent&&safeRun?PresenceLocomotion.Gait.RUN:PresenceLocomotion.Gait.WALK):PresenceLocomotion.Gait.IDLE):PresenceLocomotion.choose(moving,urgent,cautious,safeRun,learnedWalk,learnedRun,learnedHop,learnedSneak);
+        boolean working=woodTarget!=null&&getEyePosition().distanceToSqr(Vec3.atCenterOf(woodTarget))<20||resourceTarget!=null&&distanceToSqr(resourceTarget)<9||planPhase.equals("harvest_food");
+        boolean longTrip=moving&&path.getNodeCount()-path.getNextNodeIndex()>5;
+        boolean ledge=false;
+        if(moving&&ahead.horizontalDistanceSqr()>.01&&Math.abs(ahead.y)<.6){
+            var dir=ahead.multiply(1,0,1).normalize();
+            var step=BlockPos.containing(position().add(dir.scale(.85)));
+            if(level.hasChunkAt(step)&&level.getBlockState(step.below()).getCollisionShape(level,step.below()).isEmpty()&&level.getBlockState(step.below(2)).getCollisionShape(level,step.below(2)).isEmpty())ledge=true;
+        }
+        if(age>=nextHabitChoice){
+            nextHabitChoice=age+40+freeChoiceRandom.nextInt(100);
+            sprintHabit=survival.hunger()>6&&freeChoiceRandom.nextDouble()<(learnedRun+learnedHop>learnedWalk?.8:.6);
+            if(freeChoiceRandom.nextInt(5)==0)walkUntil=age+20+freeChoiceRandom.nextInt(30);
+        }
+        var next=training?PresenceLocomotion.player(moving,urgent||returningHome||planPhase.equals("survival"),working,ledge,safeRun&&survival.hunger()>6,longTrip,sprintHabit,age<walkUntil):PresenceLocomotion.choose(moving,urgent,cautious,safeRun,learnedWalk,learnedRun,learnedHop,learnedSneak);
         if(next!=gait){gait=next;OtherPresenceConfig.log("LOCOMOTION gait="+gait+" context="+gaitContext+" learned="+learnedWalk+"/"+learnedRun+"/"+learnedHop+"/"+learnedSneak);}
         locomotionSpeed+=(PresenceLocomotion.speed(gait)-locomotionSpeed)*.18;
         var attribute=getAttribute(Attributes.MOVEMENT_SPEED);if(attribute!=null)attribute.setBaseValue(locomotionSpeed);
         setSprinting(gait==PresenceLocomotion.Gait.RUN||gait==PresenceLocomotion.Gait.RUN_JUMP);
         setShiftKeyDown(gait==PresenceLocomotion.Gait.CROUCH);
+        // In solo practice, ordinary navigation handles steps. Occasional sprint
+        // hops are spaced far apart, on actual flat unobstructed travel only.
+        if(training&&gait==PresenceLocomotion.Gait.RUN&&longTrip&&safeRun&&!working&&onGround()&&age-lastHop>100&&age%20==0&&freeChoiceRandom.nextInt(5)==0&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.9,0))){
+            lastHop=age;getJumpControl().jump();
+        }
         if(!training&&gait==PresenceLocomotion.Gait.RUN_JUMP&&safeRun&&onGround()&&age-lastHop>=12&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.75,0))){
             lastHop=age;getJumpControl().jump();
         }
@@ -211,11 +235,29 @@ public final class OtherPresenceEntity extends PathfinderMob {
         Vec3 desired=age<=gazeUntil?gaze:null;
         if(desired==null&&!getNavigation().isDone()){
             var path=getNavigation().getPath();
-            if(path!=null&&path.getNextNodeIndex()<path.getNodeCount())desired=path.getEntityPosAtNode(this,path.getNextNodeIndex()).add(0,1.4,0);
+            if(path!=null&&path.getNextNodeIndex()<path.getNodeCount()){
+                int i=path.getNextNodeIndex();
+                var next=path.getEntityPosAtNode(this,Math.min(i+2,path.getNodeCount()-1));
+                desired=next.add(0,1.4,0);
+            }
+        }
+        if(training&&age>gazeUntil&&instruction==PresenceTraining.Intent.FREE){
+            if(age>=nextScan){
+                nextScan=age+28+freeChoiceRandom.nextInt(65);
+                scanUntil=age+8+freeChoiceRandom.nextInt(16);
+                Vec3 forward=desired==null?getLookAngle().multiply(1,0,1):desired.subtract(getEyePosition()).multiply(1,0,1);
+                if(forward.horizontalDistanceSqr()<.01)forward=new Vec3(0,0,1);
+                forward=forward.normalize();
+                double angle=(freeChoiceRandom.nextDouble()-.5)*(desired==null?2.8:1.15);
+                double x=forward.x*Math.cos(angle)-forward.z*Math.sin(angle),z=forward.x*Math.sin(angle)+forward.z*Math.cos(angle);
+                scanGaze=getEyePosition().add(x*5,(freeChoiceRandom.nextDouble()-.55)*2,z*5);
+            }
+            if(age<scanUntil&&scanGaze!=null)desired=scanGaze;
+            else if(desired==null)desired=getEyePosition().add(getLookAngle().multiply(1,0,1).normalize().scale(4));
         }
         if(desired==null){smoothedGaze=null;return;}
-        smoothedGaze=smoothedGaze==null?desired:smoothedGaze.lerp(desired,.20);
-        getLookControl().setLookAt(smoothedGaze.x,smoothedGaze.y,smoothedGaze.z,8,7);
+        smoothedGaze=smoothedGaze==null?desired:smoothedGaze.lerp(desired,training?.36:.20);
+        getLookControl().setLookAt(smoothedGaze.x,smoothedGaze.y,smoothedGaze.z,training?16:8,training?12:7);
     }
     // Move real inventory items into equipment slots; never manufacture a visual copy.
     private boolean observedTorch;
@@ -420,11 +462,17 @@ public final class OtherPresenceEntity extends PathfinderMob {
         for(BlockPos q:candidates){
             if(++checked>(training?16:6))break;
             Path path=null;
-            if(distanceToSqr(Vec3.atCenterOf(q))>6.25||!visibleBlock(level,q)){
+            if((training?getEyePosition().distanceToSqr(Vec3.atCenterOf(q))>16:distanceToSqr(Vec3.atCenterOf(q))>6.25)||!visibleBlock(level,q)){
                 for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
                     for(int dy:new int[]{0,-1,1}){
                         BlockPos stand=q.relative(dir).above(dy);
                         if(!OtherPresenceEvents.validGround(level,stand))continue;
+                        if(training){
+                            var eye=Vec3.atBottomCenterOf(stand).add(0,getEyeHeight(),0);
+                            if(eye.distanceToSqr(Vec3.atCenterOf(q))>16)continue;
+                            var hit=level.clip(new net.minecraft.world.level.ClipContext(eye,Vec3.atCenterOf(q),net.minecraft.world.level.ClipContext.Block.OUTLINE,net.minecraft.world.level.ClipContext.Fluid.NONE,this));
+                            if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.MISS&&!hit.getBlockPos().equals(q))continue;
+                        }
                         Path candidate=getNavigation().createPath(stand,0);
                         if(candidate!=null&&candidate.canReach()){path=candidate;break;}
                     }
@@ -454,7 +502,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING))return failWood(level,"mobgriefing_disabled");
         if(age>=planDeadline)return failWood(level,"plan_timeout");
         Vec3 at=Vec3.atCenterOf(woodTarget);
-        if(distanceToSqr(at)>6.25||!visibleBlock(level,woodTarget)){
+        if((training?getEyePosition().distanceToSqr(at)>16:distanceToSqr(at)>6.25)||!visibleBlock(level,woodTarget)){
             planPhase="approach";
             if(position().distanceToSqr(progressOrigin)>.16){progressOrigin=position();progressAge=age;}
             if(age-progressAge>65)return failWood(level,"navigation_stalled");
@@ -513,17 +561,19 @@ public final class OtherPresenceEntity extends PathfinderMob {
             OtherPresenceConfig.log("RESULT "+lastResult);return;
         }
         if(age<curiosity.nextDecision-30||age%20!=0)return;
-        Vec3 best=null;double score=-Double.MAX_VALUE;
-        for(int i=0;i<5;i++){
+        Vec3 best=null;Path bestRoute=null;double score=-Double.MAX_VALUE;
+        for(int i=0;i<(training?10:5);i++){
             Vec3 q=DefaultRandomPos.getPos(this,10,3);if(q==null||q.distanceToSqr(position())<4)continue;
             double value=position().distanceToSqr(q)*.05;
             for(BlockPos past:recentExplore)value-=Math.max(0,36-q.distanceToSqr(Vec3.atBottomCenterOf(past)))*.15;
             if(observedWood!=null&&age-observedWoodAge<1200)value-=q.distanceToSqr(Vec3.atCenterOf(observedWood))*.015;
             if(training&&carriedCount(x->x.is(net.minecraft.tags.ItemTags.PICKAXES))==0){var around=BlockPos.containing(q);for(int dx=-4;dx<=4;dx+=2)for(int dz=-4;dz<=4;dz+=2){var sample=around.offset(dx,0,dz);if(level.hasChunkAt(sample)&&(level.getBlockState(sample).is(net.minecraft.tags.BlockTags.LOGS)||level.getBlockState(sample.above()).is(net.minecraft.tags.BlockTags.LOGS)))value+=12;}}
-            if(value>score){best=q;score=value;}
+            if(value>score){
+                var candidate=getNavigation().createPath(BlockPos.containing(q),0);
+                if(candidate!=null&&candidate.canReach()){best=q;bestRoute=candidate;score=value;}
+            }
         }
-        var route=best==null?null:getNavigation().createPath(BlockPos.containing(best),0);
-        if(route!=null&&route.canReach()&&getNavigation().moveTo(route,.85)){
+        if(bestRoute!=null&&getNavigation().moveTo(bestRoute,.85)){
             exploreTarget=best;progressOrigin=position();progressAge=age;planDeadline=age+240;planPhase="explore";
             OtherPresenceConfig.log("PLAN explore target="+best);
         }else {curiosity.nextDecision=age+50;lastResult="explore_no_route";}
@@ -633,7 +683,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
     private void playerTick(ServerLevel level,ServerPlayer p){
         if(homeRoutine(level))return;
-        if(playerBrain.expired(age)){lastResult="goal_timeout";endPlayerGoal(level,false);}
+        if(playerBrain.expired(age)){lastResult="goal_timeout";endPlayerGoal(level,workDone>0);}
         if(playerBrain.goal()==PresencePlayerBrain.Goal.NONE){
             if(!playerBrain.ready(age)){planPhase="reflect";return;}
             int logs=carriedCount(s->s.is(net.minecraft.tags.ItemTags.LOGS));
@@ -659,6 +709,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
             playerBrain.start(goal,age);cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
             if(goal==PresencePlayerBrain.Goal.COLLECT){resourceTarget=drop;resourceProgress=position();resourceProgressAge=age;}
             if(goal==PresencePlayerBrain.Goal.MINE)autonomousMining=true;
+            workDone=0;workOrigin=blockPosition();
+            workBatch=goal==PresencePlayerBrain.Goal.WOOD?(logs<3?3:2):goal==PresencePlayerBrain.Goal.MINE?(stone<8?4:2):1;
             if(goal==PresencePlayerBrain.Goal.EXPLORE)curiosity.nextDecision=age;
             OtherPresenceConfig.log("PLAYER PLAN "+goal+" logs="+logs+" planks="+planks+" sticks="+sticks+" stone="+stone+" pick="+pick);
         }
@@ -692,8 +744,16 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 lookAtPoint(Vec3.atCenterOf(foodTarget));
             }
             case WOOD,MINE -> {
-                if(!workWood(level)){endPlayerGoal(level,false);return;}
-                if(woodTarget==null){pickupNearby(level);endPlayerGoal(level,lastResult.equals("wood_completed")||lastResult.equals("mining_completed"));}
+                // Finish a short resource-gathering session, then reconsider the next need.
+                if(woodTarget==null&&age<woodProbeAt)return;
+                if(!workWood(level)){endPlayerGoal(level,workDone>0);return;}
+                if(woodTarget==null){
+                    pickupNearby(level);
+                    boolean ok=lastResult.equals("wood_completed")||lastResult.equals("mining_completed");
+                    if(ok)workDone++;
+                    if(!ok||workDone>=workBatch||workOrigin==null||workOrigin.distSqr(blockPosition())>256){endPlayerGoal(level,workDone>0);return;}
+                    woodProbeAt=age+8;planPhase="continue_gathering";
+                }
             }
             case CRAFT -> {
                 planPhase="craft";boolean ok=survival.craft(this,level,inventory,true);
