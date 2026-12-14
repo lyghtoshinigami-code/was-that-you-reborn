@@ -182,5 +182,377 @@
         "name": "wty_darkness_audio:darkness/adaptive/growl_03"
       }
     ]
+  },
+  "pursuer.fallback.breath": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.ambient",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.polar_bear.ambient",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.horse.breathe",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.warden.sniff",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.pant": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.ambient",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.horse.breathe",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.polar_bear.warning",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.hoglin.angry",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.curiosity": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.tendril_clicks",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.fox.sniff",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.bone_block.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.panda.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.investigate": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.sniff",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.fox.sniff",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.horse.breathe",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.polar_bear.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.stand": {
+    "sounds": [
+      {
+        "name": "minecraft:block.bone_block.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.bone_block.break",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.chain.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.wooden_door.close",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.attack": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.attack",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.hoglin.attack",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.iron_golem.attack",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.polar_bear.warning",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.roar": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.roar",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.hoglin.angry",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.polar_bear.warning",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.warden.roar",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.discovery": {
+    "sounds": [
+      {
+        "name": "minecraft:block.amethyst_block.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.fox.sniff",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.warden.tendril_clicks",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.bone_block.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.scrape": {
+    "sounds": [
+      {
+        "name": "minecraft:block.gravel.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.stone.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.rooted_dirt.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.sand.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.chain": {
+    "sounds": [
+      {
+        "name": "minecraft:block.chain.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.chain.break",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.chain.place",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.iron_bars.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.step": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.step",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.iron_golem.step",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.hoglin.step",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.warden.step",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.retreat": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.horse.breathe",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.polar_bear.ambient",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.ravager.ambient",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.fox.sniff",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.fallback.repel": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.roar",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.hoglin.angry",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.polar_bear.warning",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.warden.roar",
+        "type": "event"
+      }
+    ]
+  },
+  "pursuer.v4.breath": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_01"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_02"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_03"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_04"
+      }
+    ]
+  },
+  "pursuer.v4.pant": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_01"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_02"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_03"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_04"
+      }
+    ]
+  },
+  "pursuer.v4.investigate": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_01"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_02"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_03"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_04"
+      }
+    ]
+  },
+  "pursuer.v4.retreat": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_01"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_02"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_03"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/breath_04"
+      }
+    ]
+  },
+  "pursuer.v4.roar": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/growl_01"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/growl_02"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/growl_03"
+      }
+    ]
+  },
+  "pursuer.v4.attack": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/growl_01"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/growl_02"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/growl_03"
+      }
+    ]
+  },
+  "pursuer.v4.step": {
+    "sounds": [
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/step_01"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/step_02"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/step_03"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/step_04"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/step_05"
+      },
+      {
+        "name": "wty_darkness_audio:darkness/adaptive/step_06"
+      }
+    ]
   }
 }
