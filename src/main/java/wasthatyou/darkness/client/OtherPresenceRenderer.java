@@ -33,6 +33,7 @@ final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,Humano
         private int animatedId=-1;
         private float lastAge,travelPhase,travelAmount;
         @Override public void setupAnim(OtherPresenceEntity mob,float limbSwing,float limbSwingAmount,float age,float yaw,float pitch){
+            crouching=mob.isShiftKeyDown();
             super.setupAnim(mob,limbSwing,limbSwingAmount,age,yaw,pitch);
             // Client movement interpolation is authoritative for gait; do not
             // depend solely on MobRenderer's potentially weak limbSwingAmount.

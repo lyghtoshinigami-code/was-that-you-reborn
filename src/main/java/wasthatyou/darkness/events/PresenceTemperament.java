@@ -14,7 +14,7 @@ final class PresenceTemperament {
     private double curiosity=.55,confidence=.45,frustration=.1,fear=.1,contentment=.4;
     private float lastHealth=20;
     private int nextSample,nextGesture,gestureUntil,gestureStart,repeatCount,lastContact;
-    private boolean previousCrouch,previousSwing;
+    private boolean previousCrouch,previousSwing,gestureBegan;
     private java.util.UUID repeatedMob;
     private String gesture="none";
     private Vec3 gestureTarget;
@@ -61,14 +61,16 @@ final class PresenceTemperament {
         boolean wave=facing&&swing&&!previousSwing&&player.getMainHandItem().isEmpty()&&body.distanceToSqr(player)>9;
         previousCrouch=crouch;previousSwing=swing;
         if((greet||wave)&&age>=nextGesture&&fear<.75){
-            gesture=greet?"crouch_reply":"wave_reply";gestureStart=age;gestureUntil=age+20;nextGesture=age+100;
+            gesture=greet?"crouch_reply":"wave_reply";gestureStart=age;gestureUntil=age+60;nextGesture=age+100;gestureBegan=false;
             gestureTarget=player.getEyePosition();
             PresenceMemory.get(level).learnActivity(level,player.getUUID(),body.blockPosition(),"gesture_"+gesture);
         }
     }
     boolean gesture(OtherPresenceEntity body,int age,boolean available){
-        if(!available||age>=gestureUntil){if(!available)gestureUntil=age;gesture="none";return false;}
+        if(age>=gestureUntil){gesture="none";return false;}
+        if(!available)return false;
         if(gestureTarget==null)return false;
+        if(!gestureBegan){gestureBegan=true;gestureStart=age;gestureUntil=age+20;}
         int elapsed=age-gestureStart;
         body.getNavigation().stop();
         if(gesture.equals("crouch_reply")){
@@ -80,7 +82,7 @@ final class PresenceTemperament {
         }
         return true;
     }
-    boolean crouching(int age){return gesture.equals("crouch_reply")&&age<gestureUntil&&(age-gestureStart)%10<5;}
-    boolean gesturing(int age){return !gesture.equals("none")&&age<gestureUntil;}
+    boolean crouching(int age){return gestureBegan&&gesture.equals("crouch_reply")&&age<gestureUntil&&(age-gestureStart)%10<5;}
+    boolean gesturing(int age){return gestureBegan&&!gesture.equals("none")&&age<gestureUntil;}
     String status(){return String.format(java.util.Locale.ROOT,"curiosity=%.2f confidence=%.2f frustration=%.2f fear=%.2f contentment=%.2f gesture=%s",curiosity,confidence,frustration,fear,contentment,gesture);}
 }

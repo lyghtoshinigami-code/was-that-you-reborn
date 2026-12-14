@@ -773,7 +773,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private boolean manageDarkness(ServerLevel level){
         visionDark=!lit(level,BlockPos.containing(getEyePosition()));
         if(!visionDark){lastLitPosition=blockPosition().immutable();return false;}
-        if(age<nextLightAction)return false;
+        if(age<nextLightAction)return planPhase.equals("return_to_light")&&!getNavigation().isDone();
         nextLightAction=age+40;
         if(level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)){
             var hand=getOffhandItem();
@@ -1022,7 +1022,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(recovering){planPhase="escape_terrain";}
             else if(automatic){playerBrain.interrupt();autonomousMining=false;resourceTarget=null;foodTarget=null;leisureTarget=null;returningHome=false;cancelWood(level);exploreTarget=null;planPhase="survival";}
             else if(training&&instruction==PresenceTraining.Intent.FREE&&manageDarkness(level)){}
-            else if(training&&temperament.gesture(this,age,instruction==PresenceTraining.Intent.FREE&&!visionDark&&playerBrain.goal()==PresencePlayerBrain.Goal.NONE)){planPhase="gesture";}
+            else if(training&&temperament.gesture(this,age,instruction==PresenceTraining.Intent.FREE&&!visionDark&&(playerBrain.goal()==PresencePlayerBrain.Goal.NONE||playerBrain.goal()==PresencePlayerBrain.Goal.EXPLORE||playerBrain.goal()==PresencePlayerBrain.Goal.REST||playerBrain.goal()==PresencePlayerBrain.Goal.OBSERVE_MOB))){
+                playerBrain.interrupt();exploreTarget=null;leisureTarget=null;planPhase="gesture";
+            }
             else if(training){if(p==null||!guidedTick(level,p)){
                 if(!solo&&p!=null&&distanceToSqr(p)>48*48&&!regrouping){regrouping=true;playerBrain.interrupt();autonomousMining=false;resourceTarget=null;cancelWood(level);exploreTarget=null;getNavigation().stop();}
                 if(regrouping&&(solo||p==null||distanceToSqr(p)<12*12)){regrouping=false;getNavigation().stop();curiosity.action=PresenceCuriosity.Action.WATCH;curiosity.nextDecision=age+40;}
