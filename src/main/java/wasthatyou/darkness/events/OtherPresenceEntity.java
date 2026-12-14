@@ -1190,6 +1190,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }
         if(training&&survival.craftLight(this,level,inventory)){planPhase="craft_light_from_inventory";return true;}
         // Return only to a location that was actually seen in light.
+        if(autonomousMining&&!mineReturnTrail.isEmpty()){lastResult="mine_light_lost";endPlayerGoal(level,false);}
         if(mineReturning&&!mineReturnTrail.isEmpty())return returnFromMine(level);
         if(lastLitPosition!=null&&level.hasChunkAt(lastLitPosition)){
             var path=getNavigation().createPath(lastLitPosition,0);
@@ -1201,7 +1202,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         return false;
     }
     private void playerTick(ServerLevel level,ServerPlayer p){
-        if(mineReturning){if(returnFromMine(level))return;if(mineReturning&&age<mineReturnCooldown){getNavigation().stop();planPhase="mine_exit_blocked";return;}}
+        if(mineReturning){if(returnFromMine(level))return;if(mineReturning){getNavigation().stop();planPhase="mine_exit_blocked";return;}}
         if(homeRoutine(level))return;
         if(visionDark&&!getNavigation().isDone()&&planPhase.equals("return_to_light"))return;
         if(visionDark){if(playerBrain.goal()!=PresencePlayerBrain.Goal.NONE)endPlayerGoal(level,false);getNavigation().stop();planPhase="too_dark";return;}
@@ -1461,7 +1462,6 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(recovering){planPhase="escape_terrain";}
             else if(automatic){if(autonomousMining){queueMineReturn();resetMinePlan();}playerBrain.interrupt();autonomousMining=false;resourceTarget=null;foodTarget=null;leisureTarget=null;returningHome=false;cancelWood(level);exploreTarget=null;planPhase="survival";}
             else if(training&&instruction==PresenceTraining.Intent.FREE&&manageDarkness(level)){}
-            else if(training&&instruction==PresenceTraining.Intent.FREE&&mineReturning&&returnFromMine(level)){}
             else if(training&&instruction==PresenceTraining.Intent.FREE&&!visionDark&&collectBrokenDrops(level)){}
             else if(training&&temperament.gesture(this,age,instruction==PresenceTraining.Intent.FREE&&!visionDark&&(playerBrain.goal()==PresencePlayerBrain.Goal.NONE||playerBrain.goal()==PresencePlayerBrain.Goal.EXPLORE||playerBrain.goal()==PresencePlayerBrain.Goal.REST||playerBrain.goal()==PresencePlayerBrain.Goal.OBSERVE_MOB))){
                 playerBrain.interrupt();exploreTarget=null;leisureTarget=null;planPhase="gesture";

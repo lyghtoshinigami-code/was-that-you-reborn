@@ -65,7 +65,7 @@ final class PresenceTerrainRecovery {
             for(var d:Direction.Plane.HORIZONTAL){
                 var floor=origin.relative(d);var foot=floor.above();var head=foot.above();
                 if(!l.hasChunkAt(floor)||!l.getBlockState(floor).isSolidRender(l,floor))continue;
-                if(!(air(l,foot)||diggable(b,l,foot))||!(air(l,head)||diggable(b,l,head)))continue;
+                if(!(air(l,foot)||diggable(b,l,foot))||!(air(l,head)||diggable(b,l,head))||!(air(l,head.above())||diggable(b,l,head.above())))continue;
                 int score=(air(l,foot)?2:0)+(air(l,head)?2:0)+(air(l,head.above())?1:0);
                 if(score>best){best=score;stair=d;}
             }

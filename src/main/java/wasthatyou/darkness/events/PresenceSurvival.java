@@ -607,10 +607,10 @@ final class PresenceSurvival {
         return best;
     }
     LivingEntity findLeisureMob(OtherPresenceEntity body,ServerLevel level,boolean combat){
-        if(combat&&body.getHealth()<body.getMaxHealth()*.55f)return null;
+        if(combat&&body.getHealth()<body.getMaxHealth()*.75f)return null;
         LivingEntity best=null;double distance=144;
         for(var target:level.getEntitiesOfClass(LivingEntity.class,body.getBoundingBox().inflate(12))){
-            if(!leisureCandidate(body,target,combat))continue;
+            if(!leisureCandidate(body,target,combat)||combat&&target instanceof Enemy)continue;
             double d=body.distanceToSqr(target);if(d<distance){best=target;distance=d;}
         }
         return best;
