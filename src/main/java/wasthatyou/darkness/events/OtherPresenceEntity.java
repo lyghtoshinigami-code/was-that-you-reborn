@@ -27,6 +27,38 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private boolean exiting;
     private Path passingPath;
     private boolean training;
+    private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> PLAYER_TURN =
+        net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
+    @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder){
+        super.defineSynchedData(builder);builder.define(PLAYER_TURN,false);
+    }
+    private boolean playerTurn(){return getEntityData().get(PLAYER_TURN);}
+    @Override protected net.minecraft.world.entity.ai.control.BodyRotationControl createBodyControl(){
+        return new net.minecraft.world.entity.ai.control.BodyRotationControl(this){
+            @Override public void clientTick(){
+                if(!playerTurn()){super.clientTick();return;}
+                setYBodyRot(getYRot());setYHeadRot(getYRot());
+            }
+        };
+    }
+    private void alignPlayerYaw(){
+        setYBodyRot(getYRot());setYHeadRot(getYRot());
+    }
+    private void rotatePlayer(Vec3 desired){
+        var delta=desired.subtract(getEyePosition());
+        if(delta.lengthSqr()<.0001)return;
+        boolean moving=!getNavigation().isDone();
+        float yaw=(float)(Math.atan2(delta.z,delta.x)*180/Math.PI)-90f;
+        float pitch=(float)(-Math.atan2(delta.y,delta.horizontalDistance())*180/Math.PI);
+        float current=getYRot();
+        float diff=net.minecraft.util.Mth.wrapDegrees(yaw-current);
+        // A traveling body follows its movement heading; modest look adjustments
+        // are applied to the whole torso, not a separately turning head.
+        if(moving)diff=net.minecraft.util.Mth.clamp(diff,-24f,24f);
+        setYRot(current+net.minecraft.util.Mth.clamp(diff,-30f,30f));
+        setXRot(net.minecraft.util.Mth.clamp(getXRot()+net.minecraft.util.Mth.clamp(pitch-getXRot(),-22f,22f),-90f,90f));
+        alignPlayerYaw();
+    }
     private PresenceTraining.Intent instruction=PresenceTraining.Intent.FREE,previousInstruction=PresenceTraining.Intent.FREE;
     private int instructionUntil,requestSerial,requestTick=-1000;
     private final net.minecraft.world.SimpleContainer inventory=new net.minecraft.world.SimpleContainer(36){
@@ -106,7 +138,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private String lastResult="none",planPhase="idle";
     private final java.util.Map<BlockPos,Integer> failedWood=new java.util.HashMap<>();
     private final java.util.ArrayDeque<BlockPos> recentExplore=new java.util.ArrayDeque<>();
-    void enableTraining(){training=true; lifetime=Integer.MAX_VALUE;}
+    void enableTraining(){training=true;getEntityData().set(PLAYER_TURN,true);alignPlayerYaw();lifetime=Integer.MAX_VALUE;}
     void enableAutonomousTraining(){enableTraining();solo=true;}
     void stopTrainingNow(){flushCarried();requestExit();discard();}
     boolean trainingFor(ServerPlayer p){return training&&!exiting&&p.getUUID().equals(subject)&&isAlive();}
@@ -392,20 +424,15 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(age<scanUntil&&scanGaze!=null)desired=scanGaze;
             else if(desired==null){Vec3 direction=scanGaze==null?getLookAngle():scanGaze.subtract(getEyePosition());desired=getEyePosition().add(direction.normalize().scale(4));}
         }
-        if(desired==null){smoothedGaze=null;return;}
-        smoothedGaze=smoothedGaze==null?desired:smoothedGaze.lerp(desired,training?.48:.20);
-        getLookControl().setLookAt(smoothedGaze.x,smoothedGaze.y,smoothedGaze.z,training?25:8,training?20:7);
-        if(training&&getNavigation().isDone()){
-            Vec3 delta=desired.subtract(getEyePosition());
-            if(delta.horizontalDistanceSqr()>.01){
-                float yaw=(float)(Math.atan2(delta.z,delta.x)*180/Math.PI)-90f;
-                float diff=net.minecraft.util.Mth.wrapDegrees(yaw-getYRot());
-                if(Math.abs(diff)>32||age<=gazeUntil){
-                    float turn=getYRot()+net.minecraft.util.Mth.clamp(diff,-15f,15f);
-                    setYRot(turn);setYBodyRot(turn);
-                }
-            }
+        if(training){
+            if(desired!=null)rotatePlayer(desired);
+            else alignPlayerYaw();
+            smoothedGaze=null;
+            return;
         }
+        if(desired==null){smoothedGaze=null;return;}
+        smoothedGaze=smoothedGaze==null?desired:smoothedGaze.lerp(desired,.20);
+        getLookControl().setLookAt(smoothedGaze.x,smoothedGaze.y,smoothedGaze.z,8,7);
     }
     // Move real inventory items into equipment slots; never manufacture a visual copy.
     private boolean observedTorch;
@@ -1317,7 +1344,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
 
     private Vec3 lastObserved;
     private int lastObservedAge=-100;
-    public OtherPresenceEntity(EntityType<? extends OtherPresenceEntity> type,Level level){super(type,level);setPersistenceRequired();if(getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav){nav.setCanOpenDoors(true);nav.setCanFloat(true);}}
+    public OtherPresenceEntity(EntityType<? extends OtherPresenceEntity> type,Level level){super(type,level);setPersistenceRequired();
+        lookControl=new net.minecraft.world.entity.ai.control.LookControl(this){
+            @Override public void tick(){if(!playerTurn())super.tick();}
+        };if(getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav){nav.setCanOpenDoors(true);nav.setCanFloat(true);}}
     public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,20).add(Attributes.MOVEMENT_SPEED,0.25).add(Attributes.FOLLOW_RANGE,40).add(Attributes.ATTACK_DAMAGE,2);}
     @Override protected void registerGoals(){
         goalSelector.addGoal(0,new net.minecraft.world.entity.ai.goal.FloatGoal(this));
@@ -1360,7 +1390,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }return false;
     }
     @Override public void tick(){
-        super.tick();if(!(level() instanceof ServerLevel level))return;
+        super.tick();
+        if(playerTurn()){
+            alignPlayerYaw();
+            if(level().isClientSide){yBodyRotO=yRotO;yHeadRotO=yRotO;}
+        }
+        if(!(level() instanceof ServerLevel level))return;
         if(!ManifestationController.owns(this)){discard();return;}
         ServerPlayer p=subject==null?null:level.getServer().getPlayerList().getPlayer(subject);
         spectatorExperiment=training&&p!=null&&p.isSpectator()&&p.level()==level;
