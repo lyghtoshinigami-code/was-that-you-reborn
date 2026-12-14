@@ -40,5 +40,5 @@ public final class ManifestationController {
     static boolean ownsComparison(ListeningEntity mob){return comparisons.contains(mob)&&mob.isAlive();}
     public static boolean owns(Entity e){return body==e&&e.isAlive();}
     public static void requestHumanoidExit(){if(body instanceof OtherPresenceEntity other&&other.isAlive())other.requestExit();}
-    public static void stop(){if(body!=null)body.discard();body=null;for(var mob:new java.util.ArrayList<>(comparisons))mob.discard();comparisons.clear();}
+    public static void stop(){if(body instanceof OtherPresenceEntity other&&other.isAlive())other.flushCarried();if(body!=null)body.discard();body=null;for(var mob:new java.util.ArrayList<>(comparisons))mob.discard();comparisons.clear();}
 }

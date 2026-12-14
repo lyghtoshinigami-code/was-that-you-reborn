@@ -26,7 +26,25 @@ public final class PresenceMemory extends SavedData {
     private final LinkedHashMap<String,Evidence> evidence=new LinkedHashMap<>();
     private final LinkedHashMap<String,Integer> skills=new LinkedHashMap<>();
     private static final int SKILL_LIMIT=1024;
+    private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(38,net.minecraft.world.item.ItemStack.EMPTY);
     private PresenceMemory(){}
+    void restoreInventory(net.minecraft.world.SimpleContainer inventory,OtherPresenceEntity body){
+        for(int i=0;i<36;i++)inventory.setItem(i,carried.get(i).copy());
+        body.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,carried.get(36).copy());
+        body.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND,carried.get(37).copy());
+    }
+    void storeInventory(net.minecraft.world.SimpleContainer inventory,OtherPresenceEntity body){
+        boolean changed=false;
+        for(int i=0;i<38;i++){
+            var stack=i<36?inventory.getItem(i):i==36?body.getMainHandItem():body.getOffhandItem();
+            if(!net.minecraft.world.item.ItemStack.matches(carried.get(i),stack)){carried.set(i,stack.copy());changed=true;}
+        }
+        if(changed)setDirty();
+    }
+    void clearInventory(){
+        for(int i=0;i<carried.size();i++)carried.set(i,net.minecraft.world.item.ItemStack.EMPTY);
+        setDirty();
+    }
     private static String skillKey(net.minecraft.world.item.ItemStack stack,String action){
         return BuiltInRegistries.ITEM.getKey(stack.getItem())+"|"+action;
     }
@@ -64,6 +82,7 @@ public final class PresenceMemory extends SavedData {
             var t=learned.getCompound(i);String key=t.getString("key");int count=t.getInt("count");
             if(!key.isBlank()&&count>0)m.skills.put(key,Math.min(100,count));
         }
+        net.minecraft.world.ContainerHelper.loadAllItems(n.getCompound("carried"),m.carried,provider);
         return m;
     }
     @Override public CompoundTag save(CompoundTag n,HolderLookup.Provider provider){
@@ -75,7 +94,9 @@ public final class PresenceMemory extends SavedData {
         var learned=new ListTag();for(var e:skills.entrySet()){
             var t=new CompoundTag();t.putString("key",e.getKey());t.putInt("count",e.getValue());learned.add(t);
         }
-        n.put("skills",learned);return n;
+        n.put("skills",learned);
+        var items=new CompoundTag();net.minecraft.world.ContainerHelper.saveAllItems(items,carried,provider);n.put("carried",items);
+        return n;
     }
     private void record(ServerLevel level,String kind,UUID player,BlockPos pos,String detail,int interval){
         long now=level.getGameTime();String dim=level.dimension().location().toString();

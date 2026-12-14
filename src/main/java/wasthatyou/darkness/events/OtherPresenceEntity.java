@@ -23,6 +23,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private PresenceTraining.Intent instruction=PresenceTraining.Intent.FREE,previousInstruction=PresenceTraining.Intent.FREE;
     private int instructionUntil,requestSerial,requestTick=-1000;
     private final net.minecraft.world.SimpleContainer inventory=new net.minecraft.world.SimpleContainer(36);
+    private boolean inventoryRestored;
     private Vec3 gaze;
     private int gazeUntil;
     private Vec3 smoothedGaze;
@@ -435,6 +436,16 @@ public final class OtherPresenceEntity extends PathfinderMob {
     public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,20).add(Attributes.MOVEMENT_SPEED,0.25).add(Attributes.FOLLOW_RANGE,40);}
     @Override protected void registerGoals(){goalSelector.addGoal(0,new net.minecraft.world.entity.ai.goal.FloatGoal(this));}
     @Override public boolean shouldBeSaved(){return false;}
+    void flushCarried(){
+        if(inventoryRestored&&level() instanceof ServerLevel l)PresenceMemory.get(l).storeInventory(inventory,this);
+    }
+    @Override public void die(net.minecraft.world.damagesource.DamageSource source){
+        if(inventoryRestored&&level() instanceof ServerLevel l){
+            // Death is different from a manifestation ending; do not resurrect dropped equipment.
+            PresenceMemory.get(l).clearInventory();inventoryRestored=false;
+        }
+        super.die(source);
+    }
     void configure(ServerPlayer p,PresenceRules.Mode m,int ticks,Path path){subject=p.getUUID();mode=m;lifetime=ticks;passingPath=path;}
     public void requestExit(){if(!exiting){exiting=true;setSprinting(false);setShiftKeyDown(false);getNavigation().stop();if(level() instanceof ServerLevel l)cancelWood(l);}}
     private boolean visibleTo(ServerPlayer p){return p.hasLineOfSight(this)&&p.getEyePosition().distanceToSqr(getEyePosition())<=64*64;}
@@ -458,6 +469,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(p==null||!p.isAlive()||p.level()!=level||p.isSpectator()||(!training&&p.distanceToSqr(this)>80*80)){discard();return;}
         age++;
         if(mode==PresenceRules.Mode.CURIOSITY&&!exiting){
+            if(!inventoryRestored){PresenceMemory.get(level).restoreInventory(inventory,this);inventoryRestored=true;}
             if(age%20==0&&hasLineOfSight(p))PresenceMemory.get(level).observe(this,p,true);
             if(age%10==0)pickupNearby(level);
             if(training){if(!guidedTick(level,p)){
@@ -468,6 +480,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             }}else curiosityTick(level,p);
             if(age%10==0)equipObservedTorch(level,p);
             observePlayerGait(level,p);updateLocomotion(level,p);updateAttention();
+            flushCarried();
             if(age%100==0)OtherPresenceConfig.log("STATE "+diagnostics());
             if(!training&&age>=lifetime){cancelWood(level);requestExit();}
             return;
