@@ -19,6 +19,7 @@ abstract class LightPlacementMixin {
     @Inject(method="placeBlock",at=@At("RETURN"))
     private void wty$afterPlacement(BlockPlaceContext context,BlockState state,CallbackInfoReturnable<Boolean> cir){
         if(cir.getReturnValue())wasthatyou.fragilelight.TorchMoisture.placed(context);
+        if(cir.getReturnValue()&&context.getPlayer() instanceof ServerPlayer p)wasthatyou.darkness.events.PresenceMemory.playerPlacedWood(p.serverLevel(),context.getClickedPos());
         if(context.getPlayer() instanceof ServerPlayer p)LightPlacement.finish(p,cir.getReturnValue());
     }
 }

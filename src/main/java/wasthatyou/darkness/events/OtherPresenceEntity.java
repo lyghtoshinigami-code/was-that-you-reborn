@@ -532,6 +532,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,stack);
                 lookAtPoint(Vec3.atCenterOf(q));swing(net.minecraft.world.InteractionHand.MAIN_HAND);
                 if(level.setBlockAndUpdate(q,place)){
+                    PresenceMemory.get(level).placedWood(level,q,false);
                     PresenceMemory.get(level).learnSkill(stack,"place");
                     stack.shrink(1);inventory.setChanged();
                     PresenceMemory.get(level).learnActivity(level,subject,q,"block_place_practiced");return true;
@@ -613,13 +614,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         return hit.getType()==net.minecraft.world.phys.HitResult.Type.MISS||hit.getBlockPos().equals(pos);
     }
     private boolean naturalWood(ServerLevel level,BlockPos pos){
-        if(!level.hasChunkAt(pos)||!level.getBlockState(pos).is(net.minecraft.tags.BlockTags.LOGS))return false;
-        // Only experiment on tree-like logs near foliage, not arbitrary wooden buildings.
-        for(int y=0;y<=5;y++)for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){
-            BlockPos q=pos.offset(dx,y,dz);
-            if(level.hasChunkAt(q)&&level.getBlockState(q).is(net.minecraft.tags.BlockTags.LEAVES))return true;
-        }
-        return false;
+        return PresenceMemory.get(level).woodOrigin().naturalLog(level,pos);
     }
     private static String blockSkill(net.minecraft.world.level.block.state.BlockState state){
         return "mined_"+net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
@@ -659,6 +654,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         var box=getBoundingBox();
         if(pos.getY()<blockPosition().getY()&&pos.getX()+1>box.minX&&pos.getX()<box.maxX&&pos.getZ()+1>box.minZ&&pos.getZ()<box.maxZ)return false;
         var memory=PresenceMemory.get(level);
+        if(training&&instruction==PresenceTraining.Intent.FREE&&(memory.woodOrigin().placed(level,pos)||state.is(net.minecraft.tags.BlockTags.PLANKS)))return false;
         var home=solo?memory.home(level):null;
         if(home!=null&&Math.abs(pos.getY()-home.getY())<=3&&Math.abs(pos.getX()-home.getX())<=2&&Math.abs(pos.getZ()-home.getZ())<=2)return false;
         if(houseProject.protects(level,pos)||protectsMineFloor(pos)||memory.spatial().protects(level,pos)||pos.equals(memory.workFurnace(level))||pos.equals(memory.workTable(level))||pos.equals(memory.storage(level)))return false;
@@ -907,7 +903,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(++brushTicks>=needed){
             level.destroyBlockProgress(getId(),pos,-1);
             var tool=getMainHandItem();var be=level.getBlockEntity(pos);
-            if(level.destroyBlock(pos,false,this)){net.minecraft.world.level.block.Block.dropResources(state,level,pos,be,this,tool);if(tool.getDestroySpeed(state)>1)tool.hurtAndBreak(1,this,net.minecraft.world.entity.EquipmentSlot.MAINHAND);brushCleared++;PresenceMemory.get(level).learnActivity(level,subject,pos,"cleared_obstruction");}
+            if(level.destroyBlock(pos,false,this)){PresenceMemory.get(level).removedWood(level,pos);net.minecraft.world.level.block.Block.dropResources(state,level,pos,be,this,tool);if(tool.getDestroySpeed(state)>1)tool.hurtAndBreak(1,this,net.minecraft.world.entity.EquipmentSlot.MAINHAND);brushCleared++;PresenceMemory.get(level).learnActivity(level,subject,pos,"cleared_obstruction");}
             brushTarget=null;brushTicks=0;
         }
         return true;
@@ -1005,6 +1001,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             boolean harvest=!state.requiresCorrectToolForDrops()||tool.isCorrectToolForDrops(state);
             boolean success=level.destroyBlock(broken,false,this);
             if(success){
+                PresenceMemory.get(level).removedWood(level,broken);
                 if(harvest)net.minecraft.world.level.block.Block.dropResources(state,level,broken,blockEntity,this,tool);
                 if(training&&harvest&&stairDig==null)rememberDrop(broken);
                 PresenceMemory.get(level).learnSkill(tool,PresenceMemory.miningAction(state));
@@ -1544,7 +1541,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(solo&&houseProject.wantsWork(this,level,age)){
                     planPhase="build_home";int result=houseProject.tick(this,level,age);
                     if(result!=0){lastResult=result>0?"house_progress":"house_waiting";endPlayerGoal(level,result>0);}
-                }else{planPhase="free_build";boolean ok=placePracticeBlock(level);if(!ok&&aimPending)return;lastResult=ok?"built":"build_unavailable";endPlayerGoal(level,ok);}
+                }else if(solo){lastResult="no_valid_house_project";endPlayerGoal(level,false);}
+                else{planPhase="free_build";boolean ok=placePracticeBlock(level);if(!ok&&aimPending)return;lastResult=ok?"built":"build_unavailable";endPlayerGoal(level,ok);}
             }
             case STORE -> {
                 planPhase="free_store";boolean ok=survival.deposit(this,level,inventory);if(!ok&&aimPending)return;lastResult=ok?"stored":"storage_unavailable";endPlayerGoal(level,ok);

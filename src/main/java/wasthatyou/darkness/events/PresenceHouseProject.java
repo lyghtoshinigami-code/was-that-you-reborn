@@ -41,7 +41,7 @@ final class PresenceHouseProject {
         if(!memory.houseWood().isEmpty())return memory.houseWood();
         var scores=new java.util.TreeMap<String,Integer>();
         // Preserve the dominant timber of a house already under construction.
-        for(var q:design(site))if(l.hasChunkAt(q)){
+        for(var q:design(site))if(l.hasChunkAt(q)&&memory.woodOrigin().house(l,q)){
             var state=l.getBlockState(q);String family=PresenceBuildingPalette.family(state);
             if(!family.isEmpty())scores.merge(family,12,Integer::sum);
         }
@@ -84,11 +84,29 @@ final class PresenceHouseProject {
         var site=PresenceMemory.get(l).houseSite(l);
         return site!=null&&Math.abs(p.getX()-site.getX())<=2&&Math.abs(p.getZ()-site.getZ())<=2&&p.getY()>=site.getY()-1&&p.getY()<=site.getY()+2;
     }
+    private boolean validProject(ServerLevel l,BlockPos site){
+        var memory=PresenceMemory.get(l);
+        for(var q:design(site)){
+            if(!l.hasChunkAt(q))continue;
+            var state=l.getBlockState(q);
+            if(!state.isAir()&&!memory.woodOrigin().house(l,q))return false;
+            if(memory.woodOrigin().house(l,q)&&!memory.houseWood().isEmpty()&&!PresenceBuildingPalette.matches(state.getBlock(),memory.houseWood(),pillar(site,q)))return false;
+        }
+        // The interior must remain empty; trees and existing buildings are not foundations.
+        for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)for(int y=0;y<=1;y++){
+            var q=site.offset(x,y,z);
+            if(l.hasChunkAt(q)&&(l.getBlockState(q).is(BlockTags.LOGS)||l.getBlockState(q).is(BlockTags.LEAVES)))return false;
+        }
+        return true;
+    }
     boolean wantsWork(OtherPresenceEntity b,ServerLevel l,int age){
         var memory=PresenceMemory.get(l);
         if(memory.houseComplete(l)){phase="complete";return false;}
-        if(memory.houseSite(l)!=null)return true;
-        if(age<nextSiteSearch||materialCount(b)<4)return false;
+        if(memory.houseSite(l)!=null){
+            if(validProject(l,memory.houseSite(l)))return true;
+            memory.abandonHouse(l);target=null;palette="";routeProgress=null;failedTargets.clear();nextSiteSearch=age+100;phase="site_obstructed";return false;
+        }
+        if(age<nextSiteSearch||materialCount(b)<16)return false;
         nextSiteSearch=age+200;
         var origin=b.blockPosition();
         BlockPos best=null;double bestScore=-Double.MAX_VALUE;int routed=0;
@@ -102,12 +120,7 @@ final class PresenceHouseProject {
                 if(l.getBlockState(floor).isSolidRender(l,floor)&&l.getBlockState(foot).isAir())score+=1;
                 if(!l.getFluidState(floor).isEmpty()||!l.getFluidState(foot).isEmpty())score-=4;
             }
-            int nearbyTrees=0;
-            for(int x=-6;x<=6;x+=2)for(int z=-6;z<=6;z+=2){
-                var q=p.offset(x,0,z);
-                if(l.hasChunkAt(q)&&(l.getBlockState(q).is(BlockTags.LOGS)||l.getBlockState(q.above()).is(BlockTags.LOGS)))nearbyTrees++;
-            }
-            score+=Math.min(nearbyTrees,6)*2;
+            // Prefer a clearing, not the trunk or canopy of a tree.
             if(l.canSeeSky(p))score+=8;
             score-=r*.4;
             if(score<=bestScore||routed>=8)continue;
@@ -122,8 +135,8 @@ final class PresenceHouseProject {
     private boolean siteClear(ServerLevel l,BlockPos p){
         for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
             var floor=p.offset(x,-1,z);
-            if(!l.hasChunkAt(floor)||!l.getBlockState(floor).isSolidRender(l,floor))return false;
-            for(int y=0;y<=2;y++){
+            if(!l.hasChunkAt(floor)||!l.getBlockState(floor).isSolidRender(l,floor)||PresenceWoodOrigin.wood(l.getBlockState(floor)))return false;
+            for(int y=0;y<=4;y++){
                 var q=p.offset(x,y,z);
                 if(!l.hasChunkAt(q)||!l.getBlockState(q).isAir())return false;
             }
@@ -156,11 +169,11 @@ final class PresenceHouseProject {
     }
     int tick(OtherPresenceEntity b,ServerLevel l,int age){
         var memory=PresenceMemory.get(l);var site=memory.houseSite(l);
-        if(site==null||memory.houseComplete(l))return -1;
+        if(site==null||memory.houseComplete(l)||!validProject(l,site))return -1;
         var design=design(site);
         failedTargets.entrySet().removeIf(x->x.getValue()<=age);
         placed=0;
-        for(var q:design){if(!l.hasChunkAt(q)){phase="return_to_site";break;}if(l.getBlockState(q).isSolidRender(l,q))placed++;}
+        for(var q:design){if(!l.hasChunkAt(q)){phase="return_to_site";break;}if(memory.woodOrigin().house(l,q)&&PresenceBuildingPalette.matches(l.getBlockState(q).getBlock(),memory.houseWood(),pillar(site,q)))placed++;}
         if(placed==design.size()){memory.finishHouse(l,site);phase="complete";target=null;return 1;}
         palette=selectPalette(b,l,site);
         if(palette.isEmpty()){phase="needs_timber";return -1;}
@@ -182,6 +195,7 @@ final class PresenceHouseProject {
             if(!chooseMaterial(b,pillar(site,q))){target=null;return -1;}
             var stack=b.getMainHandItem();BlockState state=((BlockItem)stack.getItem()).getBlock().defaultBlockState();
             if(!state.canSurvive(l,q)||!l.setBlockAndUpdate(q,state)){target=null;return -1;}
+            memory.placedWood(l,q,true);
             b.swing(InteractionHand.MAIN_HAND);stack.shrink(1);b.recoveryInventory().setChanged();target=null;stalled=0;routeProgress=null;phase="building";return 1;
         }
         if(age>=nextRoute&&b.getNavigation().isDone()){

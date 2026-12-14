@@ -98,6 +98,7 @@ final class PresenceTerrainRecovery {
         if(++breakTicks>=needed){
             clearBreak(b,l);
             if(!l.destroyBlock(target,false,b)){stair=null;return false;}
+            PresenceMemory.get(l).removedWood(l,target);
             if(harvest)Block.dropResources(state,l,target,null,b,tool);
             if(tool.getDestroySpeed(state)>1)tool.hurtAndBreak(1,b,EquipmentSlot.MAINHAND);
         }
@@ -124,6 +125,7 @@ final class PresenceTerrainRecovery {
             if(b.getY()>=pillar.getY()+1.0&&l.getBlockState(pillar).isAir()&&material(b.getMainHandItem())&&l.getEntities(b,new AABB(pillar)).isEmpty()){
                 var held=b.getMainHandItem();var state=((BlockItem)held.getItem()).getBlock().defaultBlockState();
                 if(l.setBlockAndUpdate(pillar,state)){
+                    PresenceMemory.get(l).placedWood(l,pillar,false);
                     b.swing(InteractionHand.MAIN_HAND);PresenceMemory.get(l).learnSkill(held,"pillar_escape");held.shrink(1);
                     b.recoveryInventory().setChanged();pillarFailures=0;OtherPresenceConfig.log("RECOVERY pillar placed "+pillar);
                 }

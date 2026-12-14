@@ -28,6 +28,19 @@ public final class PresenceMemory extends SavedData {
     private static final int SKILL_LIMIT=1024;
     private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(42,net.minecraft.world.item.ItemStack.EMPTY);
     private static final net.minecraft.world.entity.EquipmentSlot[] ARMOR={net.minecraft.world.entity.EquipmentSlot.FEET,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.HEAD};
+    private final PresenceWoodOrigin woodOrigin=new PresenceWoodOrigin();
+    PresenceWoodOrigin woodOrigin(){return woodOrigin;}
+    public static void playerPlacedWood(ServerLevel l,BlockPos p){
+        var memory=get(l);if(memory.woodOrigin.record(l,p,PresenceWoodOrigin.Origin.PLAYER))memory.setDirty();
+    }
+    void placedWood(ServerLevel l,BlockPos p,boolean house){
+        if(woodOrigin.record(l,p,house?PresenceWoodOrigin.Origin.HOUSE:PresenceWoodOrigin.Origin.SELF))setDirty();
+    }
+    void removedWood(ServerLevel l,BlockPos p){if(woodOrigin.forget(l,p))setDirty();}
+    void abandonHouse(ServerLevel l){
+        if(houseSite(l)==null||houseComplete(l))return;
+        houseSite=null;houseWood="";houseComplete=false;setDirty();
+    }
     private final PresenceSpatialMemory spatial=new PresenceSpatialMemory();
     PresenceSpatialMemory spatial(){return spatial;}
     private BlockPos home,houseSite,storage,workFurnace,workTable;
@@ -48,7 +61,7 @@ public final class PresenceMemory extends SavedData {
     private boolean houseComplete;
     BlockPos houseSite(ServerLevel level){return houseDimension.equals(level.dimension().location().toString())?houseSite:null;}
     boolean houseComplete(ServerLevel level){return houseSite(level)!=null&&houseComplete;}
-    void planHouse(ServerLevel level,BlockPos site){houseSite=site.immutable();houseDimension=level.dimension().location().toString();houseComplete=false;setDirty();}
+    void planHouse(ServerLevel level,BlockPos site){if(!site.equals(houseSite(level)))houseWood="";houseSite=site.immutable();houseDimension=level.dimension().location().toString();houseComplete=false;setDirty();}
     void finishHouse(ServerLevel level,BlockPos site){planHouse(level,site);houseComplete=true;rememberHome(level,site);setDirty();}
     private String homeDimension="";
     private long lastHomeNight=Long.MIN_VALUE;
@@ -130,6 +143,7 @@ public final class PresenceMemory extends SavedData {
         if(n.contains("work_furnace",Tag.TAG_LONG)){m.workFurnace=BlockPos.of(n.getLong("work_furnace"));m.workFurnaceDimension=n.getString("work_furnace_dim");}
         if(n.contains("work_table",Tag.TAG_LONG)){m.workTable=BlockPos.of(n.getLong("work_table"));m.workTableDimension=n.getString("work_table_dim");}
         m.spatial.load(n.getCompound("strategic_memory"));
+        m.woodOrigin.load(n.getCompound("wood_origin"));
         m.houseWood=n.getString("house_wood");
         if(n.contains("house_site",Tag.TAG_LONG)){m.houseSite=BlockPos.of(n.getLong("house_site"));m.houseDimension=n.getString("house_dimension");m.houseComplete=n.getBoolean("house_complete");}
         if(n.contains("last_home_night",Tag.TAG_LONG))m.lastHomeNight=n.getLong("last_home_night");
@@ -137,6 +151,7 @@ public final class PresenceMemory extends SavedData {
     }
     @Override public CompoundTag save(CompoundTag n,HolderLookup.Provider provider){
         n.put("strategic_memory",spatial.save());
+        n.put("wood_origin",woodOrigin.save());
         if(autoOwner!=null)n.putUUID("auto_owner",autoOwner);
         var list=new ListTag();
         for(var e:evidence.values()){
