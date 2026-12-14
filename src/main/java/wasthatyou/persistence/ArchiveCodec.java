@@ -12,6 +12,9 @@ import java.util.Arrays;
 import java.util.UUID;
 import wasthatyou.mind.domain.Cell;
 import wasthatyou.mind.domain.Context.Identity;
+import wasthatyou.mind.knowledge.Episode;
+import wasthatyou.mind.knowledge.EpisodicMemory;
+import wasthatyou.mind.perception.Ambience;
 import wasthatyou.mind.knowledge.RegionalMemory;
 import wasthatyou.mind.knowledge.RegionalMemory.Fact;
 import wasthatyou.mind.knowledge.RegionalMemory.Region;
@@ -24,7 +27,7 @@ import wasthatyou.mind.knowledge.RegionalMemory.Totals;
 final class ArchiveCodec {
     static final int MAX_BYTES = 1 << 20;
     static final String FIELD = "snapshot";
-    static final int MAJOR = 1, MINOR = 0;
+    static final int MAJOR = 1, MINOR = 1;
     private static final int DIGEST = 32;
 
     static final class UnsupportedFormat extends IOException {
@@ -76,9 +79,40 @@ final class ArchiveCodec {
                     case WITHDRAWN -> 3;
                 });
             }
+            out.writeInt(image.episodes().size());
+            for (var episode : image.episodes()) {
+                writeKey(out, episode.dimension());
+                out.writeInt(episode.region().x());
+                out.writeInt(episode.region().y());
+                out.writeInt(episode.region().z());
+                out.writeLong(episode.premise());
+                out.writeLong(episode.opened());
+                out.writeLong(episode.closed());
+                // Stable closed vocabulary, never ordinal values or user-supplied text.
+                writeKey(out, episode.ambience().cycle().name());
+                writeKey(out, episode.ambience().sky().name());
+                writeKey(out, episode.strategy().name());
+                writeKey(out, episode.expected().name());
+                writeKey(out, episode.observed().name());
+                writeKey(out, episode.confidence().name());
+            }
             out.write(hash(bytes.toByteArray(), bytes.size()));
         }
         return bytes.toByteArray();
+    }
+
+    private static void writeKey(DataOutputStream out, String value) throws IOException {
+        if (value.length() > 128) throw new IOException("Oversized key");
+        out.writeByte(value.length());
+        out.writeBytes(value);
+    }
+
+    private static String readKey(ByteBuffer data) throws IOException {
+        int length = Byte.toUnsignedInt(data.get());
+        if (length > 128 || length > data.remaining()) throw new IOException("Invalid key width");
+        var value = new String(data.array(), data.position(), length, StandardCharsets.US_ASCII);
+        data.position(data.position() + length);
+        return value;
     }
 
     private static byte[] prefix() throws IOException {
@@ -117,7 +151,8 @@ final class ArchiveCodec {
             if (!MessageDigest.isEqual(hash(body, size), Arrays.copyOfRange(body, size, body.length)))
                 throw new IOException("Integrity check failed");
             var data = ByteBuffer.wrap(body, 0, size);
-            if (data.getInt() != MAJOR || data.getInt() != MINOR || data.getInt() != RegionalMemory.POLICY)
+            int major = data.getInt(), minor = data.getInt();
+            if (major != MAJOR || minor < 0 || minor > MINOR || data.getInt() != RegionalMemory.POLICY)
                 throw new UnsupportedFormat();
             var id = new UUID(data.getLong(), data.getLong());
             if (id.equals(new UUID(0, 0))) throw new IOException("Empty identity");
@@ -144,8 +179,20 @@ final class ArchiveCodec {
                 };
                 facts.add(new Fact(region, first, last, state));
             }
+            int length = minor == 0 ? 0 : data.getInt();
+            if (length < 0 || length > EpisodicMemory.CAPACITY) throw new IOException("Episode limit");
+            var episodes = new ArrayList<Episode>(length);
+            for (int i = 0; i < length; i++) {
+                var dimension = readKey(data);
+                var region = new Cell(data.getInt(), data.getInt(), data.getInt());
+                long premise = data.getLong(), opened = data.getLong(), closed = data.getLong();
+                var ambient = new Ambience(Ambience.Cycle.valueOf(readKey(data)), Ambience.Sky.valueOf(readKey(data)));
+                episodes.add(new Episode(dimension, region, ambient, premise, opened, closed,
+                    Episode.Strategy.valueOf(readKey(data)), Episode.Forecast.valueOf(readKey(data)),
+                    Episode.Observation.valueOf(readKey(data)), Episode.Confidence.valueOf(readKey(data))));
+            }
             if (data.hasRemaining()) throw new IOException("Unexpected data");
-            return new Snapshot(identity, tick, totals, facts);
+            return new Snapshot(identity, tick, totals, facts, episodes);
         } catch (IllegalArgumentException | java.nio.BufferUnderflowException malformed) {
             throw new IOException("Invalid archive", malformed);
         }

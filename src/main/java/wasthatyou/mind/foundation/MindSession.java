@@ -8,6 +8,7 @@ import java.util.function.Function;
 import wasthatyou.mind.diagnostics.Diagnostics;
 import wasthatyou.mind.domain.Context;
 import wasthatyou.mind.domain.LogicalClock;
+import wasthatyou.mind.knowledge.Episode;
 import wasthatyou.mind.knowledge.Knowledge;
 import wasthatyou.mind.knowledge.KnowledgeMetrics;
 import wasthatyou.mind.knowledge.Memory;
@@ -70,6 +71,14 @@ public final class MindSession implements AutoCloseable {
     public void attachHistory(RegionalMemory history) {
         now();
         memory.attachHistory(history);
+    }
+
+    void markCaptureLoss() { memory.markCaptureLoss(); }
+    boolean incomplete() { return memory.incomplete(); }
+    public boolean startTrial(Evidence basis, Episode.Strategy strategy, Episode.Forecast prediction,
+                              Episode.Confidence confidence) {
+        now();
+        return memory.startTrial(basis, strategy, prediction, confidence);
     }
 
     public Simulation simulation() {

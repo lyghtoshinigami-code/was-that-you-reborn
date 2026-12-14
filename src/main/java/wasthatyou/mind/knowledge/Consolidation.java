@@ -29,13 +29,24 @@ final class Consolidation {
     void advance(long now) {
         memory.advance(lastTick < 0 ? 1 : now - lastTick);
         lastTick = now;
+        memory.episodes().advance(memory.tick(), now);
         while (!pending.isEmpty() && now - pending.firstEntry().getValue().report().validity().start()
                 >= RegionalMemory.MAX_GAP) pending.pollFirstEntry();
     }
 
     private long historical(long capture) { return memory.tick() - (lastTick - capture); }
 
+    EpisodicMemory episodes() { return memory.episodes(); }
+
+    boolean begin(Evidence basis, Episode.Strategy strategy, Episode.Forecast prediction, Episode.Confidence confidence) {
+        boolean corroborated = memory.history(memory.identity(), basis.context().dimension(), basis.report().cell(),
+            Observation.Claim.SOUND_AT).isPresent();
+        if (confidence != (corroborated ? Episode.Confidence.CORROBORATED : Episode.Confidence.DIRECT)) return false;
+        return episodes().begin(basis, strategy, prediction, confidence);
+    }
+
     void observe(Evidence sample) {
+        memory.episodes().accept(sample);
         var report = sample.report();
         var context = sample.context();
         long at = report.validity().start();
@@ -62,6 +73,7 @@ final class Consolidation {
     }
 
     void invalidate(Address address, boolean conflict) {
+        memory.episodes().invalidate(address);
         if (address.claim() != Observation.Claim.SOUND_AT || address.context().mode() != Context.Mode.ORDINARY
                 || address.rule() != Knowledge.Rule.OCCURRENCE) return;
         var key = new ContextCell(address.context(), new Region(address.context().dimension(), address.cell()));
@@ -72,7 +84,7 @@ final class Consolidation {
     }
 
     // Witness references live no longer than their working slots. Expiry is not a contradiction.
-    void retire(Address address) { witnesses.remove(address); }
+    void retire(Address address) { witnesses.remove(address); memory.episodes().retire(address); }
 
     void close() {
         pending.clear();

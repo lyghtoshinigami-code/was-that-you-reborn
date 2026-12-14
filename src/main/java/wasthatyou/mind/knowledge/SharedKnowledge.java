@@ -46,6 +46,8 @@ public final class SharedKnowledge {
     private final Map<Cause, Address> retiredCauses = new HashMap<>();
     private final EnumMap<Source, Long> bySource = new EnumMap<>(Source.class);
     private Consolidation consolidation;
+    private long priorRejections;
+    private boolean incomplete, captureLoss;
     private long revision;
     private long lastTick = -1;
     private long accepted, duplicates, contradictions, expired, invalidated, derived, rejected, saturation, tooOld;
@@ -65,6 +67,17 @@ public final class SharedKnowledge {
         consolidation = new Consolidation(archive, scope);
     }
 
+    public void markCaptureLoss() { clock.tick(); captureLoss = true; }
+    public boolean incomplete() { return incomplete; }
+
+    public boolean startTrial(Evidence basis, Episode.Strategy strategy, Episode.Forecast prediction,
+                              Episode.Confidence confidence) {
+        if (clock.tick() != lastTick || consolidation == null || incomplete || captureLoss || basis == null) return false;
+        var slot = slots.get(Address.of(basis.report()));
+        return slot != null && slot.visible() && slot.assertion().evidence().orElse(null) == basis
+            && consolidation.begin(basis, strategy, prediction, confidence);
+    }
+
     public long revision() { return revision; }
 
     /** One publication per tick. Stale commands fail before taking anything from the inbox. */
@@ -81,6 +94,8 @@ public final class SharedKnowledge {
         inspected = 0;
         proposals = changes.proposals().size();
         if (consolidation != null) consolidation.advance(tick);
+        long previousSaturation = saturation;
+        long previousConflicts = contradictions;
         expire(tick);
         for (var evidence : batch.evidence()) admit(evidence, tick);
         // Withdrawal wins even when the first observation arrives in this very batch.
@@ -94,6 +109,11 @@ public final class SharedKnowledge {
                     consolidation.observe(evidence);
             }
         }
+        incomplete = captureLoss || priorRejections != inbox.rejections() || inbox.pending() != 0
+            || previousSaturation != saturation || previousConflicts != contradictions;
+        captureLoss = false;
+        priorRejections = inbox.rejections();
+        if (consolidation != null) consolidation.episodes().finishBatch(incomplete);
         peak = Math.max(peak, slots.size());
         lastTick = tick;
         revision = next;
@@ -197,8 +217,9 @@ public final class SharedKnowledge {
                     saturation = add(saturation, 1);
                 }
             }
-            boolean incompatible = slot.visible() && (!previous.cell().equals(address.cell())
-                || slot.assertion().evidence().orElseThrow().report().finding() != report.finding());
+            var prior = slot.visible() ? slot.assertion().evidence().orElseThrow().report() : null;
+            boolean incompatible = prior != null && (!previous.cell().equals(address.cell())
+                || prior.finding() != report.finding() || prior.ambience().changedFrom(report.ambience()));
             if (incompatible) {
                 if (consolidation != null) consolidation.invalidate(previous, true);
                 slots.put(previous, new Slot(slot.purpose(), Math.max(slot.end(), end),
@@ -212,7 +233,8 @@ public final class SharedKnowledge {
             // A known causal alias must not hide a contradiction at its reported address.
             var exact = slots.get(address);
             if (!previous.equals(address) && exact != null && exact.visible()
-                    && exact.assertion().evidence().orElseThrow().report().finding() != report.finding()) {
+                    && (exact.assertion().evidence().orElseThrow().report().finding() != report.finding()
+                        || exact.assertion().evidence().orElseThrow().report().ambience().changedFrom(report.ambience()))) {
                 if (consolidation != null) consolidation.invalidate(address, true);
                 slots.put(address, new Slot(exact.purpose(), Math.max(exact.end(), end),
                     exact.assertion(), evidence, exact.causes()));

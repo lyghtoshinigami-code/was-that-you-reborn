@@ -25,16 +25,9 @@ public final class RegionalMemory implements ConsolidatedKnowledge {
     // Policy 1 has one provenance, PURSUER_SOUND in ORDINARY, and one claim, regional recurrence.
     public record Region(String dimension, Cell cell) {
         public Region {
-            Objects.requireNonNull(cell);
-            if (dimension.length() > 128 || !DIMENSION.matcher(dimension).matches()
-                    || Math.abs((long) cell.x()) > 3_750_000 || Math.abs((long) cell.z()) > 3_750_000
-                    || Math.abs((long) cell.y()) > 512)
-                throw new IllegalArgumentException("Invalid region");
+            cell.validateRegion(dimension);
         }
     }
-
-    private static final java.util.regex.Pattern DIMENSION =
-        java.util.regex.Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
     /** Minimal witness pair in save-local logical time. No reference to an emitter or active episode. */
     public record Fact(Region region, long first, long last, State state) {
@@ -61,8 +54,21 @@ public final class RegionalMemory implements ConsolidatedKnowledge {
         public long invalidated() { return disputed + withdrawn; }
     }
 
-    public record Snapshot(Identity identity, long tick, Totals totals, List<Fact> records) {
+    public record Snapshot(Identity identity, long tick, Totals totals, List<Fact> records, List<Episode> episodes) {
+        public Snapshot(Identity identity, long tick, Totals totals, List<Fact> records) {
+            this(identity, tick, totals, records, List.of());
+        }
+
         public Snapshot {
+            if (episodes.size() > EpisodicMemory.CAPACITY) throw new IllegalArgumentException("Episode limit");
+            episodes = List.copyOf(episodes);
+            long cursor = 0;
+            for (var episode : episodes) {
+                if (episode.premise() <= cursor || episode.closed() > tick
+                        || tick - episode.closed() >= EpisodicMemory.RETENTION)
+                    throw new IllegalArgumentException("Overlapping or stale episode");
+                cursor = episode.closed();
+            }
             Objects.requireNonNull(identity);
             Objects.requireNonNull(totals);
             if (tick < 0 || tick > Long.MAX_VALUE / 16 || records.size() > CAPACITY
@@ -89,6 +95,7 @@ public final class RegionalMemory implements ConsolidatedKnowledge {
     }
 
     private final Identity identity;
+    private final EpisodicMemory episodes;
     private final LinkedHashMap<Region, Fact> facts = new LinkedHashMap<>();
     private final TreeSet<Fact> chronological = new TreeSet<>(ORDER);
     private long tick, promoted, reinforced, disputed, withdrawn, expired, evicted;
@@ -96,11 +103,16 @@ public final class RegionalMemory implements ConsolidatedKnowledge {
     private boolean attached;
 
     public RegionalMemory(Identity identity) {
+        this(identity, List.of());
+    }
+
+    private RegionalMemory(Identity identity, List<Episode> restored) {
         this.identity = Objects.requireNonNull(identity);
+        episodes = new EpisodicMemory(restored);
     }
 
     public RegionalMemory(Snapshot snapshot) {
-        this(snapshot.identity());
+        this(snapshot.identity(), snapshot.episodes());
         tick = snapshot.tick();
         var totals = snapshot.totals();
         promoted = totals.promoted();
@@ -112,12 +124,13 @@ public final class RegionalMemory implements ConsolidatedKnowledge {
         for (var fact : snapshot.records()) put(fact);
     }
 
+    public EpisodicMemory episodes() { return episodes; }
     public Identity identity() { return identity; }
     public long tick() { return tick; }
     public int occupied() { return facts.size(); }
     public int active() { return active; }
     public Totals totals() { return new Totals(promoted, reinforced, disputed, withdrawn, expired, evicted); }
-    public Snapshot snapshot() { return new Snapshot(identity, tick, totals(), List.copyOf(chronological)); }
+    public Snapshot snapshot() { return new Snapshot(identity, tick, totals(), List.copyOf(chronological), episodes.snapshot()); }
 
     @Override public Optional<History> history(Identity save, String dimension, Cell region, Claim claim) {
         if (!identity.equals(save) || claim != Claim.SOUND_AT) return Optional.empty();
@@ -129,9 +142,10 @@ public final class RegionalMemory implements ConsolidatedKnowledge {
     void attach(Identity save) {
         if (attached || !identity.equals(save)) throw new IllegalStateException("Invalid historical writer");
         attached = true;
+        episodes.attach(tick);
     }
 
-    void detach() { attached = false; }
+    void detach() { attached = false; episodes.detach(); }
 
     void advance(long delta) {
         if (delta < 1 || delta > Long.MAX_VALUE / 16 - tick) throw new IllegalArgumentException("Invalid clock");

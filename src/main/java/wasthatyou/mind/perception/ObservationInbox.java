@@ -127,6 +127,7 @@ public final class ObservationInbox implements AutoCloseable {
     private static long increment(long count) { return count == Long.MAX_VALUE ? count : count + 1; }
     public Totals totals() { return new Totals(admittedCount, rejectedCount, reasons, bySource); }
 
+    public long rejections() { return rejectedCount; }
     public int pending() { return pending; }
 
     public record Batch(long tick, List<Evidence> evidence) {}
