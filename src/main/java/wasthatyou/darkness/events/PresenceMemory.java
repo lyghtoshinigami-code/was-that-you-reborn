@@ -29,6 +29,9 @@ public final class PresenceMemory extends SavedData {
     private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(42,net.minecraft.world.item.ItemStack.EMPTY);
     private static final net.minecraft.world.entity.EquipmentSlot[] ARMOR={net.minecraft.world.entity.EquipmentSlot.FEET,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.HEAD};
     private BlockPos home,houseSite;
+    private UUID autoOwner;
+    UUID autoOwner(){return autoOwner;}
+    void setAutoOwner(UUID owner){if(!java.util.Objects.equals(autoOwner,owner)){autoOwner=owner;setDirty();}}
     private String houseDimension="";
     private boolean houseComplete;
     BlockPos houseSite(ServerLevel level){return houseDimension.equals(level.dimension().location().toString())?houseSite:null;}
@@ -99,7 +102,7 @@ public final class PresenceMemory extends SavedData {
         return level.getServer().overworld().getDataStorage().computeIfAbsent(new Factory<>(PresenceMemory::new,PresenceMemory::load,null),"wty_shared_presence_memory");
     }
     private static PresenceMemory load(CompoundTag n,HolderLookup.Provider provider){
-        var m=new PresenceMemory();var list=n.getList("observations",Tag.TAG_COMPOUND);
+        var m=new PresenceMemory();if(n.hasUUID("auto_owner"))m.autoOwner=n.getUUID("auto_owner");var list=n.getList("observations",Tag.TAG_COMPOUND);
         for(int i=Math.max(0,list.size()-LIMIT);i<list.size();i++){
             var t=list.getCompound(i);var e=new Evidence(t.getString("key"),t.getString("kind"),t.getString("player"),t.getString("dimension"),t.getLong("pos"),t.getInt("count"),t.getLong("first"),t.getLong("last"));
             m.evidence.put(e.key(),e);
@@ -116,6 +119,7 @@ public final class PresenceMemory extends SavedData {
         return m;
     }
     @Override public CompoundTag save(CompoundTag n,HolderLookup.Provider provider){
+        if(autoOwner!=null)n.putUUID("auto_owner",autoOwner);
         var list=new ListTag();
         for(var e:evidence.values()){
             var t=new CompoundTag();t.putString("key",e.key());t.putString("kind",e.kind());t.putString("player",e.player());t.putString("dimension",e.dimension());

@@ -15,12 +15,12 @@ import net.minecraft.world.phys.Vec3;
 import wasthatyou.darkness.DarknessRuntime;
 
 public final class OtherPresenceEvents {
-    private static long next;
+    private static long next,nextAuto;
     private static int last=-1;
     private static boolean wasBusy;
     private OtherPresenceEvents(){}
     public static void initialize(){
-        ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;});
+        ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;nextAuto=0;});
         ServerTickEvents.END_SERVER_TICK.register(OtherPresenceEvents::tick);
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((entity,level)->PresenceHostileTargets.install(entity));
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,blockEntity)->{
@@ -32,13 +32,27 @@ public final class OtherPresenceEvents {
             var root=Commands.literal("wtypresence").requires(s->s.hasPermission(2));
             for(var mode:PresenceRules.Mode.values())root.then(Commands.literal(mode.name().toLowerCase(java.util.Locale.ROOT)).executes(c->{var p=c.getSource().getPlayerOrException();boolean ok=mode==PresenceRules.Mode.CURIOSITY?spawnCuriosityTest(p,false):spawn(p,mode,true);if(ok)c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: "+mode+" spawned"),false);else c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: spawn failed | form="+ManifestationController.form()+" | blackout="+BlackoutEvents.eventActive()+" | check free ground"));return ok?1:0;}));
             root.then(Commands.literal("memory").executes(c->{var p=c.getSource().getPlayerOrException();c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY evidence: "+PresenceMemory.get(p.serverLevel()).size()+" | skills: "+PresenceMemory.get(p.serverLevel()).skillCount()+" | form: "+ManifestationController.form()),false);return 1;}));
+            root.then(Commands.literal("auto")
+                .executes(c->enableAuto(c.getSource().getPlayerOrException(),c.getSource()))
+                .then(Commands.literal("on").executes(c->enableAuto(c.getSource().getPlayerOrException(),c.getSource())))
+                .then(Commands.literal("off").executes(c->{
+                    var p=c.getSource().getPlayerOrException();
+                    var memory=PresenceMemory.get(p.serverLevel());
+                    var owner=memory.autoOwner();
+                    if(owner!=null&&!owner.equals(p.getUUID())){
+                        c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: modo automático pertence a outro jogador."));return 0;
+                    }
+                    memory.setAutoOwner(null);
+                    var mob=trainingBody(p);if(mob!=null)mob.stopTrainingNow();
+                    c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: modo automático desativado."),false);return 1;
+                })));
             root.then(Commands.literal("companion").then(Commands.literal("on").executes(c->{
                 var p=c.getSource().getPlayerOrException();boolean ok=spawnCuriosityTest(p,true);
                 if(ok)c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY training enabled. /wtypresence teach <text>"),false);
                 else c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY training spawn failed"));
                 return ok?1:0;
             })).then(Commands.literal("off").executes(c->{
-                var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);if(mob==null)return 0;mob.requestExit();return 1;
+                var p=c.getSource().getPlayerOrException();var memory=PresenceMemory.get(p.serverLevel());if(p.getUUID().equals(memory.autoOwner()))memory.setAutoOwner(null);var mob=trainingBody(p);if(mob==null)return 0;mob.stopTrainingNow();return 1;
             })));
             root.then(Commands.literal("teach").then(Commands.argument("text",com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
@@ -57,6 +71,7 @@ public final class OtherPresenceEvents {
             })).then(Commands.literal("off").executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
                 if(mob==null||!mob.soloMode(p,false))return 0;
+                var memory=PresenceMemory.get(p.serverLevel());if(p.getUUID().equals(memory.autoOwner()))memory.setAutoOwner(null);
                 c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: autonomia independente desativada."),false);return 1;
             })));
             for(String alias:new String[]{"inventario","inventory"})root.then(Commands.literal(alias).executes(c->{
@@ -84,6 +99,37 @@ public final class OtherPresenceEvents {
                 })));
         });
     }
+    private static int enableAuto(ServerPlayer p,net.minecraft.commands.CommandSourceStack source){
+        var memory=PresenceMemory.get(p.serverLevel());
+        if(memory.autoOwner()!=null&&!memory.autoOwner().equals(p.getUUID())){
+            source.sendFailure(net.minecraft.network.chat.Component.literal("WTY: já existe outro dono do modo automático."));return 0;
+        }
+        memory.setAutoOwner(p.getUUID());
+        var mob=trainingBody(p);
+        boolean active=mob!=null&&(mob.soloActive()||mob.soloMode(p,true));
+        if(!active&&ManifestationController.free())active=spawnCuriosityTest(p,true,true);
+        nextAuto=p.serverLevel().getGameTime()+100;
+        boolean spawned=active;
+        source.sendSuccess(()->net.minecraft.network.chat.Component.literal(spawned?
+            "WTY: autonomia automática ativa e salva neste mundo.":
+            "WTY: autonomia automática salva; aguardando terreno livre e manifestação disponível."),false);
+        return 1;
+    }
+    private static boolean tickAuto(MinecraftServer server,ServerLevel level){
+        var owner=PresenceMemory.get(level).autoOwner();
+        if(owner==null)return false;
+        if(level.getGameTime()<nextAuto)return true;
+        nextAuto=level.getGameTime()+100;
+        var p=server.getPlayerList().getPlayer(owner);
+        if(p==null||!p.isAlive())return true;
+        var existing=trainingBody(p);
+        if(existing!=null){
+            if(!existing.soloActive()&&existing.level()==p.level())existing.soloMode(p,true);
+            return true;
+        }
+        if(ManifestationController.free()&&!BlackoutEvents.eventActive())spawnCuriosityTest(p,true,true);
+        return true;
+    }
     private static OtherPresenceEntity trainingBody(ServerPlayer p){
         return ManifestationController.trainingBody(p);
     }
@@ -92,6 +138,7 @@ public final class OtherPresenceEvents {
     private static void tick(MinecraftServer s){
         PresenceSoloChunks.tick();
         var l=s.overworld();
+        if(tickAuto(s,l)){wasBusy=true;return;}
         if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()){wasBusy=true;return;}
         if(wasBusy){wasBusy=false;schedule(l);return;}
         if(l.getGameTime()<next)return;
@@ -129,11 +176,13 @@ public final class OtherPresenceEvents {
             if(l.hasChunkAt(b)&&!l.getBlockState(b).getCollisionShape(l,b).isEmpty())return true;
         }return false;
     }
-    private static boolean spawnCuriosityTest(ServerPlayer p,boolean training){
+    private static boolean spawnCuriosityTest(ServerPlayer p,boolean training){return spawnCuriosityTest(p,training,false);}
+    private static boolean spawnCuriosityTest(ServerPlayer p,boolean training,boolean automatic){
         var l=p.serverLevel();
-        if(BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator())return false;
-        // Explicit operator test: replace existing manifestation, never stack bodies.
-        ManifestationController.stop();
+        if(BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator()&&!automatic)return false;
+        // Automatic spawn never replaces a living manifestation.
+        if(automatic){if(!ManifestationController.free())return false;}
+        else ManifestationController.stop();
         Vec3 forward=p.getLookAngle().multiply(1,0,1).normalize();
         if(forward.lengthSqr()<0.01)forward=new Vec3(0,0,1);
         for(int radius:new int[]{5,7,3,10,15})for(int i=0;i<16;i++){
@@ -148,9 +197,9 @@ public final class OtherPresenceEvents {
                 mob.moveTo(pos.x,pos.y,pos.z,(float)Math.toDegrees(Math.atan2(-(p.getX()-pos.x),p.getZ()-pos.z)),0);
                 if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
                 mob.configure(p,PresenceRules.Mode.CURIOSITY,2400,null);
-                if(training)mob.enableTraining();
+                if(automatic)mob.enableAutonomousTraining();else if(training)mob.enableTraining();
                 if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){
-                    schedule(l);OtherPresenceConfig.log("CURIOSITY TEST spawned at "+q);return true;
+                    schedule(l);OtherPresenceConfig.log((automatic?"AUTONOMOUS AUTO":"CURIOSITY TEST")+" spawned at "+q);return true;
                 }
                 mob.discard();
             }

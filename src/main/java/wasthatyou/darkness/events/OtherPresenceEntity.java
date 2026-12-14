@@ -91,6 +91,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private final java.util.Map<BlockPos,Integer> failedWood=new java.util.HashMap<>();
     private final java.util.ArrayDeque<BlockPos> recentExplore=new java.util.ArrayDeque<>();
     void enableTraining(){training=true; lifetime=Integer.MAX_VALUE;}
+    void enableAutonomousTraining(){enableTraining();solo=true;}
+    void stopTrainingNow(){flushCarried();requestExit();discard();}
     boolean trainingFor(ServerPlayer p){return training&&!exiting&&p.getUUID().equals(subject)&&isAlive();}
     boolean rememberHome(ServerPlayer p){
         if(!trainingFor(p)||p.level()!=level()||!OtherPresenceEvents.validGround(p.serverLevel(),p.blockPosition()))return false;
