@@ -48,7 +48,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         NONE("",0,0,0), BITE("attack_bite",25,12,0), POUNCE("attack_pounce",29,19,0),
         BREAKER("attack_shield_breaker",36,18,0), COMBO("attack_shield_combo",58,18,41),
         LEFT("run_swipe_left",18,13,0), RIGHT("run_swipe_right",18,13,0),
-        LUNGE("run_lunge",18,16,0), GAP("run_lunge",18,0,0),
+        LUNGE("run_lunge",18,16,0), GAP("escape_jump",37,0,0),
         HOOK("tower_hook",44,16,26), GRAB("tower_grab",72,26,0), BOOST("run_lunge",18,0,0);
         final RawAnimation clip;
         final int duration,impact,second;
@@ -1147,6 +1147,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         groundedRunTicks=0;
         nextBoostProbe=Math.max(nextBoostProbe,tickCount+flight+BURST_RECOVERY_TICKS);
         leapFrom=position();leapTo=landing;leapHeight=height;leapFlight=flight;leapAge=0;
+        if(style==AdvancedAttack.GAP){attackPose=Math.max(attackPose,flight+1);entityData.set(ATTACK_POSE,attackPose);}
         setNoGravity(true);setDeltaMovement(Vec3.ZERO);
     }
     private void endAuthoredLeap(){
@@ -1239,7 +1240,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private LeapShortcut probeShortcut(Vec3 destination,Vec3 direction){
         Vec3 from=position();double first=-1,last=-1;boolean bank=false;
         // Gap depth is deliberately never sampled: only the takeoff plane and far bank matter.
-        for(int sample=1;sample<=56;sample++){
+        int maxSamples=(int)Math.ceil(Math.min(24.0,Math.max(14.0,from.distanceTo(destination)+2.0))*4);
+        for(int sample=1;sample<=maxSamples;sample++){
             double d=sample*0.25;
             if(first<0&&d>3.75)return null;
             Vec3 at=from.add(direction.scale(d));
@@ -1248,15 +1250,16 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 if(bank)return null;
                 if(first<0)first=d;
                 last=d;
-                if(last-first+0.25>10.0)return null;
+                if(last-first+0.25>22.0)return null;
                 continue;
             }
             if(first<0)continue;
             bank=true;
             if(!stableLanding(at))continue;
             if(at.distanceTo(destination)>=from.distanceTo(destination)-0.35)return null;
-            int flight=Mth.clamp((int)Math.ceil(d/0.62),8,24);
-            for(double height:new double[]{1.45,1.9,2.4})
+            int flight=Math.max(8,(int)Math.ceil(d/0.62));
+            double arc=Math.max(1.45,d*0.15);
+            for(double height:new double[]{arc,arc+0.6,arc+1.2})
                 if(clearLeap(at,height))return new LeapShortcut(at,height,flight,last-first+0.25);
             if(d-last>getBbWidth()*0.5+1.5)return null;
         }
@@ -1297,12 +1300,53 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(progress>=1.5)return Math.max(best,1.0+progress/RUN_STEP);
         return best;
     }
+    private LeapShortcut probeRecoveryLeap(Vec3 destination,Vec3 direction){
+        Vec3 from=position();
+        double initial=from.distanceTo(destination);
+        if(direction.horizontalDistanceSqr()<0.01)direction=new Vec3(0,0,1);
+        record Landing(Vec3 at,double score){}
+        var options=new java.util.ArrayList<Landing>();
+        var seen=new java.util.HashSet<BlockPos>();
+        double reach=Math.min(24.0,Math.max(4.0,initial+2.0));
+        for(double d=1.5;d<=reach;d+=1.0){
+            for(double angle:new double[]{0,0.4,-0.4,0.85,-0.85,1.57,-1.57,3.14}){
+                Vec3 probe=from.add(direction.yRot((float)angle).scale(d));
+                int low=Math.max(level().getMinBuildHeight(),Mth.floor(from.y-8));
+                int high=Math.min(level().getMaxBuildHeight()-3,Mth.floor(from.y+Math.min(12,initial+2)));
+                for(int y=low;y<=high;y++){
+                    BlockPos q=BlockPos.containing(probe.x,y,probe.z);
+                    if(!seen.add(q)||!level().hasChunkAt(q))continue;
+                    Vec3 at=Vec3.atBottomCenterOf(q);
+                    double travel=at.distanceTo(from),progress=initial-at.distanceTo(destination);
+                    if(travel<1.4||travel>reach||progress<0.5||!stableLanding(at))continue;
+                    // A supported flat segment should be walked, never jumped.
+                    if(Math.abs(at.y-from.y)<0.9&&runningSegment(from,at))continue;
+                    options.add(new Landing(at,progress*2.0-travel*0.20-Math.abs(at.y-from.y)*0.12));
+                }
+            }
+        }
+        options.sort(java.util.Comparator.comparingDouble(Landing::score).reversed());
+        int checked=0;
+        for(var option:options){
+            if(++checked>24)break;
+            Vec3 at=option.at();
+            double horizontal=at.subtract(from).horizontalDistance();
+            double rise=Math.abs(at.y-from.y);
+            double base=Math.max(1.25,Math.max(horizontal*0.16,rise*0.65+0.65));
+            for(double height:new double[]{base,base+1.0,base+2.0}){
+                if(!clearLeap(at,height))continue;
+                int flight=Math.max(10,(int)Math.ceil(Math.max(horizontal/0.55,(rise+height)*3.0)));
+                return new LeapShortcut(at,height,flight,Math.max(1.0,horizontal));
+            }
+        }
+        return null;
+    }
     private boolean tryGapLeap(Vec3 destination){
         if(!mobilityReady()||tickCount<nextGapProbe)return false;
         nextGapProbe=tickCount+20;
         if(!stableLanding(position()))return false;
         Vec3 toward=destination.subtract(position());
-        if(toward.horizontalDistance()<1.5)return false;
+        if(toward.horizontalDistance()<1.5&&Math.abs(toward.y)<1.25)return false;
         Vec3 direction=new Vec3(toward.x,0,toward.z).normalize();
         // Prefer direct and cardinal crossings; include small angular variations.
         Vec3[] probes={direction,new Vec3(Math.signum(toward.x),0,0),new Vec3(0,0,Math.signum(toward.z)),
@@ -1313,8 +1357,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             var candidate=probeShortcut(destination,dir);
             if(candidate!=null)candidates.add(candidate);
         }
-        if(candidates.isEmpty())return false;
         Path ordinary=huntRoute(destination);
+        // On an obstructed or stalled route, consider changes of elevation as well as gaps.
+        if(ordinary==null||!ordinary.canReach()||roamStall>=8){
+            LeapShortcut recovery=probeRecoveryLeap(destination,direction);
+            if(recovery!=null)candidates.add(recovery);
+        }
+        if(candidates.isEmpty())return false;
         LeapShortcut best=null;double saving=0.0;
         for(var candidate:candidates){
             double score=shortcutSaving(candidate,ordinary,destination);
