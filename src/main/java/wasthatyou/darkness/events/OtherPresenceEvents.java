@@ -52,7 +52,7 @@ public final class OtherPresenceEvents {
             }));
             root.then(Commands.literal("solo").then(Commands.literal("on").executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
-                if(mob==null||!mob.soloMode(p,true)){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: ative o companheiro e registre /wtypresence casa antes."));return 0;}
+                if(mob==null||!mob.soloMode(p,true)){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: ative o companheiro primeiro."));return 0;}
                 c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: autonomia independente ativa. Retorno a cada duas noites; chunks móveis ativos."),false);return 1;
             })).then(Commands.literal("off").executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);

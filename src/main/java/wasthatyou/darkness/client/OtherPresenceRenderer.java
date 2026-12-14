@@ -39,24 +39,16 @@ final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,Humano
             lastBlockSwing=pulse;
             float progress=(age-miningStart)/6f;
             boolean mining=progress>=0&&progress<1&&!mob.isUsingItem();
-            // Restore the exact vanilla player walk/run cycle. Suppress the
-            // generic attack pose only during the explicit block-swing pulse.
+            // Feed the synchronized mining pulse into vanilla's own third-person
+            // swing curve. Never replace arm transforms or the walking cycle.
             float vanillaAttack=attackTime;
-            if(mining)attackTime=0;
+            if(mining){
+                mob.swingingArm=net.minecraft.world.InteractionHand.MAIN_HAND;
+                attackTime=Mth.clamp(progress,0f,1f);
+            }
             crouching=mob.isShiftKeyDown();
             super.setupAnim(mob,limbSwing,limbSwingAmount,age,yaw,pitch);
             attackTime=vanillaAttack;
-            if(mining){
-                float arc=Mth.sin(progress*(float)Math.PI);
-                var arm=mob.getMainArm()==net.minecraft.world.entity.HumanoidArm.RIGHT?rightArm:leftArm;
-                float side=mob.getMainArm()==net.minecraft.world.entity.HumanoidArm.RIGHT?1f:-1f;
-                // First-person-like repeated strike in third person; the
-                // actual equipped item follows the model part automatically.
-                arm.xRot=Mth.lerp(arc,arm.xRot,-1.65f+head.xRot*.35f);
-                arm.yRot-=side*.18f*arc;
-                arm.zRot+=side*.10f*arc;
-                rightSleeve.copyFrom(rightArm);leftSleeve.copyFrom(leftArm);
-            }
         }
     }
     @Override public ResourceLocation getTextureLocation(OtherPresenceEntity mob){return TEXTURE;}
