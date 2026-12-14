@@ -260,7 +260,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0).add(Attributes.STEP_HEIGHT,0.6);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(TARGET_PITCH,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(ADVANCED_ATTACK,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);builder.define(CRAWLING,false);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(TARGET_PITCH,0f);builder.define(HEAD_TRACK,false);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(ADVANCED_ATTACK,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);builder.define(CRAWLING,false);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     public boolean restingPose(){
         return entityData.get(LOCOMOTION)==0&&entityData.get(LIGHT_BEHAVIOR)==0
@@ -296,6 +296,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     public int targetAge(){return entityData.get(TARGET_AGE);}
     public boolean targeting(){return targetAge()>=0;}
+    private static final EntityDataAccessor<Boolean> HEAD_TRACK=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
+    public boolean headTracking(){return entityData.get(HEAD_TRACK);}
+    public int hearingMultiplier(){return uprightStage()==1||uprightStage()==2?3:1;}
     public float targetPitch(){return entityData.get(TARGET_PITCH);}
     public float targetYaw(){return entityData.get(TARGET_YAW);}
     public int repulsionAge(){return entityData.get(REPEL_AGE);}
@@ -363,24 +366,30 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         setDeltaMovement(0,getDeltaMovement().y,0);
     }
     private void aimHeadAt(Vec3 point){
+        entityData.set(HEAD_TRACK,true);
         Vec3 delta=point.subtract(getEyePosition());
         float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
         entityData.set(TARGET_YAW,Mth.clamp(Mth.wrapDegrees(yaw-yBodyRot),-100f,100f));
         entityData.set(TARGET_PITCH,Mth.clamp((float)-Math.toDegrees(Math.atan2(delta.y,delta.horizontalDistance())),-65f,65f));
     }
     private void updateHeadDirection(){
+        if(acousticOnly()||repelling()||transforming()||lightMode!=0||nightPatrol()){
+            entityData.set(HEAD_TRACK,false);return;
+        }
+        var evidence=targetMemory.current(tickCount);
         var player=resolve(focusedPlayer);
         if(player!=null&&visiblePlayer(player)){aimHeadAt(player.getEyePosition());return;}
-        if(heard==null)return;
-        Vec3 delta=heard.subtract(position());
-        if(delta.horizontalDistanceSqr()<0.01)return;
-        float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
-        entityData.set(TARGET_YAW,Mth.clamp(Mth.wrapDegrees(yaw-lockedBodyYaw),-65f,65f));
+        if(evidence!=null){aimHeadAt(evidence.position().add(0,evidence.player()!=null?1.4:0.5,0));return;}
+        entityData.set(HEAD_TRACK,false);
+    }
+    private boolean audibleTerritory(Vec3 source){
+        if(inside(source))return true;
+        return hearingMultiplier()>1&&position().distanceTo(source)<=PursuerHuntRules.ACTION_HEARING*hearingMultiplier();
     }
     boolean canHearVoice(ServerPlayer player){
         ensureBounds();
         return !nightPatrol()&&!acousticOnly()&&!repelling()&&!transforming()&&!lightRoaring()&&tickCount>=ignoreUntil
-            &&eligibleMemoryTarget(player)&&PursuerPerception.canHear(true,true,position().distanceTo(player.position()),PursuerHuntRules.ACTION_HEARING);
+            &&eligibleHearingTarget(player)&&PursuerPerception.canHear(true,true,position().distanceTo(player.position()),PursuerHuntRules.ACTION_HEARING*hearingMultiplier());
     }
     private double acousticPriority;
     private int acousticSampleTick=-10000,strikeSampleTick=-10000,nextNoiseCheck;
@@ -610,7 +619,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(comparisonPreview())return;
         if(transforming()||repelling()||!isAlive()||tickCount<ignoreUntil)return;
         ensureBounds();
-        if(!inside(source)||player!=null&&(player.isCreative()||player.isSpectator()||!player.isAlive()))return;
+        if(!audibleTerritory(source)||player!=null&&(player.isCreative()||player.isSpectator()||!player.isAlive()))return;
         if(focusedPlayer!=null&&visiblePlayer(resolve(focusedPlayer)))return;
         UUID id=player==null?null:player.getUUID();
         boolean newEvidence=!targetMemory.active(tickCount);
@@ -624,7 +633,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             wasthatyou.awakening.fabric.MindInitializer.acceptedSound(server,source);
         if(newEvidence)System.out.println("[WTY PURSUER SENSOR] HEARD distance="+String.format(java.util.Locale.ROOT,"%.1f",position().distanceTo(source)));
         lowerPosture();
-        everEngaged=true;heard=source;heardPlayer=id;resetSearch();
+        everEngaged=true;heard=source;heardPlayer=id;resetSearch();aimHeadAt(source.add(0,player!=null?1.4:0.5,0));
         // Sound refreshes evidence without interrupting a committed light reaction or attack.
         if(lightMode!=0||attackPose>0)return;
         boolean first=attention.hearNormal();
@@ -645,6 +654,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return p!=null&&p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&p.serverLevel()==level()&&inside(p.position());
     }
     private boolean visiblePlayer(ServerPlayer p){return sensors.track(p,this::eligibleTarget);}
+    private boolean eligibleHearingTarget(ServerPlayer p){
+        if(p==null||!p.isAlive()||p.isCreative()||p.isSpectator()||p.serverLevel()!=level()||!audibleTerritory(p.position()))return false;
+        if(targetMemory.accepts(p.getUUID(),tickCount))return true;
+        var old=targetMemory.current(tickCount);
+        return old!=null&&tickCount-old.tick()>=20&&!visiblePlayer(resolve(focusedPlayer));
+    }
     private boolean eligibleMemoryTarget(ServerPlayer p){
         if(!eligibleTarget(p))return false;
         if(targetMemory.accepts(p.getUUID(),tickCount))return true;
@@ -2081,6 +2096,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         Vec3 before=position();
         super.tick();
         if(!server)return;
+        updateHeadDirection();
         double horizontalMotion=position().subtract(before).horizontalDistance();
         // Count actual ordinary ground travel, not an attack animation or an
         // authored leap. Idle, patrol, targeting and light reactions reset it.
@@ -2143,7 +2159,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         // Existing event-based hearing remains authoritative for actions. Supplement footsteps
         // in normal roaming only; the special acoustic encounter keeps its original rules.
         if(!acousticOnly()&&!visualConfirmed()&&tickCount>=ignoreUntil&&tickCount%PursuerHuntRules.HEARING_SAMPLE_TICKS==0){
-            var step=sensors.walkingSound(this::eligibleMemoryTarget);
+            var step=sensors.walkingSound(this::eligibleHearingTarget);
             if(step!=null)hearWorldSound(step.position(),step.player());
         }
         safe=tolerance();
