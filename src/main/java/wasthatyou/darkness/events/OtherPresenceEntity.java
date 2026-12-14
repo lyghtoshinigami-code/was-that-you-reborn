@@ -129,6 +129,34 @@ public final class OtherPresenceEntity extends PathfinderMob {
         smoothedGaze=smoothedGaze==null?desired:smoothedGaze.lerp(desired,.20);
         getLookControl().setLookAt(smoothedGaze.x,smoothedGaze.y,smoothedGaze.z,8,7);
     }
+    // Move real inventory items into equipment slots; never manufacture a visual copy.
+    private void equipObservedTorch(ServerPlayer player){
+        if(!getOffhandItem().isEmpty()||!hasLineOfSight(player)||distanceToSqr(player)>144)return;
+        var torch=net.minecraft.world.item.Items.TORCH;
+        if(!player.getMainHandItem().is(torch)&&!player.getOffhandItem().is(torch))return;
+        for(int i=0;i<inventory.getContainerSize();i++){
+            var stack=inventory.getItem(i);
+            if(!stack.is(torch))continue;
+            setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND,stack.split(1));
+            inventory.setChanged();
+            break;
+        }
+    }
+    private void equipWoodTool(net.minecraft.world.level.block.state.BlockState state){
+        float best=getMainHandItem().getDestroySpeed(state);
+        int slot=-1;
+        for(int i=0;i<inventory.getContainerSize();i++){
+            var stack=inventory.getItem(i);
+            if(stack.isEmpty())continue;
+            float speed=stack.getDestroySpeed(state);
+            if(speed>best){best=speed;slot=i;}
+        }
+        if(slot<0)return;
+        var old=getMainHandItem();
+        var tool=inventory.getItem(slot);
+        inventory.setItem(slot,old);
+        setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,tool);
+    }
     private int pickupNearby(ServerLevel level){
         int total=0;
         for(var item:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,getBoundingBox().inflate(1.2))){
@@ -286,11 +314,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
             }
             return true;
         }
-        if(breakTicks==0)OtherPresenceConfig.log("BODY breaking wood="+woodTarget);
+        if(breakTicks==0){equipWoodTool(level.getBlockState(woodTarget));OtherPresenceConfig.log("BODY breaking wood="+woodTarget);}
         planPhase="breaking";getNavigation().stop();lookAtPoint(at);
         if(breakTicks%8==0)swing(net.minecraft.world.InteractionHand.MAIN_HAND);
-        level.destroyBlockProgress(getId(),woodTarget,Math.min(9,breakTicks/6));
-        if(++breakTicks>=60){
+        int requiredTicks=Math.max(5,(int)Math.ceil(60.0/Math.max(1f,getMainHandItem().getDestroySpeed(level.getBlockState(woodTarget)))));
+        level.destroyBlockProgress(getId(),woodTarget,Math.min(9,breakTicks*10/requiredTicks));
+        if(++breakTicks>=requiredTicks){
             BlockPos broken=woodTarget;cancelWood(level);woodPath=null;
             boolean success=level.destroyBlock(broken,true,this);
             if(success)PresenceMemory.get(level).learnActivity(level,subject,broken,"wood_break_practiced");
@@ -394,6 +423,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(regrouping){planPhase="regroup";if(age%20==0)getNavigation().moveTo(p,1.1);}
                 else curiosityTick(level,p);
             }}else curiosityTick(level,p);
+            if(age%10==0)equipObservedTorch(p);
             observePlayerGait(level,p);updateLocomotion(level,p);updateAttention();
             if(age%100==0)OtherPresenceConfig.log("STATE "+diagnostics());
             if(!training&&age>=lifetime){cancelWood(level);requestExit();}
