@@ -29,14 +29,21 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private Vec3 progressOrigin,exploreTarget;
     private int progressAge,planDeadline,nextRoute,actionStarted,woodProbeAt;
     private boolean regrouping;
+    private PresenceLocomotion.Gait gait=PresenceLocomotion.Gait.IDLE;
+    private Vec3 previousPlayerSample;
+    private boolean previousPlayerGround=true;
+    private int lastHop=-100,nextGaitSample;
+    private double locomotionSpeed=.25;
+    private String gaitContext="travel";
+    private int learnedWalk,learnedRun,learnedHop,learnedSneak;
     private String lastResult="none",planPhase="idle";
     private final java.util.Map<BlockPos,Integer> failedWood=new java.util.HashMap<>();
     private final java.util.ArrayDeque<BlockPos> recentExplore=new java.util.ArrayDeque<>();
     void enableTraining(){training=true; lifetime=Integer.MAX_VALUE;}
     boolean trainingFor(ServerPlayer p){return training&&!exiting&&p.getUUID().equals(subject)&&isAlive();}
     String diagnostics(){
-        return String.format(java.util.Locale.ROOT,"training=%s action=%s instruction=%s curiosity=%.2f caution=%.2f confidence=%.2f boredom=%.2f persistence=%.2f wood=%s route=%s head=%s inventory=%s phase=%s result=%s failedTargets=%d",
-            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size());
+        return String.format(java.util.Locale.ROOT,"training=%s action=%s instruction=%s curiosity=%.2f caution=%.2f confidence=%.2f boredom=%.2f persistence=%.2f wood=%s route=%s head=%s inventory=%s phase=%s result=%s failedTargets=%d gait=%s context=%s habits=%d/%d/%d/%d",
+            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak);
     }
     boolean submitInstruction(ServerPlayer p,String input){
         if(!trainingFor(p)||age-requestTick<20||input.isBlank()||input.length()>240)return false;
@@ -62,6 +69,55 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
     private void lookAtPoint(Vec3 point){
         gaze=point;gazeUntil=age+12;
+    }
+    private void observePlayerGait(ServerLevel level,ServerPlayer p){
+        if(!hasLineOfSight(p)||distanceToSqr(p)>40*40||p.getAbilities().flying||p.isPassenger()||p.isSpectator()){
+            previousPlayerSample=null;previousPlayerGround=true;return;
+        }
+        Vec3 now=p.position();
+        if(previousPlayerSample!=null){
+            Vec3 delta=now.subtract(previousPlayerSample);
+            if(delta.lengthSqr()<4&&delta.horizontalDistanceSqr()>.0004){
+                String context=delta.horizontalDistanceSqr()>.025?"travel":"local";
+                if(p.isShiftKeyDown())context="local";
+                boolean hop=previousPlayerGround&&!p.onGround()&&delta.y>.12&&p.isSprinting();
+                String observed=hop?"run_jump":p.isShiftKeyDown()?"crouch":p.isSprinting()?"run":"walk";
+                if(hop||age%10==0&&p.onGround())PresenceMemory.get(level).observeLocomotion(level,subject,context,observed);
+            }
+        }
+        previousPlayerSample=now;previousPlayerGround=p.onGround();
+    }
+    private void updateLocomotion(ServerLevel level,ServerPlayer p){
+        var path=getNavigation().getPath();
+        boolean moving=path!=null&&!getNavigation().isDone()&&path.getNextNodeIndex()<path.getNodeCount();
+        boolean urgent=regrouping||instruction==PresenceTraining.Intent.FOLLOW||instruction==PresenceTraining.Intent.COME;
+        boolean cautious=curiosity.action==PresenceCuriosity.Action.RETREAT||(!urgent&&woodTarget!=null&&distanceToSqr(Vec3.atCenterOf(woodTarget))<16);
+        Vec3 ahead=moving?path.getEntityPosAtNode(this,path.getNextNodeIndex()).subtract(position()):Vec3.ZERO;
+        boolean safeRun=moving&&!isInWater()&&!isInLava()&&Math.abs(ahead.y)<.6;
+        if(safeRun){
+            Vec3 dir=ahead.multiply(1,0,1).normalize();
+            for(double d:new double[]{.7,1.4}){
+                Vec3 offset=dir.scale(d);
+                if(!level.hasChunkAt(BlockPos.containing(position().add(offset)))||!level.noCollision(this,getBoundingBox().move(offset))||level.noCollision(this,getBoundingBox().move(offset.x,-.6,offset.z))){safeRun=false;break;}
+            }
+        }
+        gaitContext=cautious?"local":"travel";
+        if(age>=nextGaitSample){
+            nextGaitSample=age+20;var memory=PresenceMemory.get(level);
+            learnedWalk=memory.locomotionSamples(subject,gaitContext,"walk");
+            learnedRun=memory.locomotionSamples(subject,gaitContext,"run");
+            learnedHop=memory.locomotionSamples(subject,gaitContext,"run_jump");
+            learnedSneak=memory.locomotionSamples(subject,"local","crouch");
+        }
+        var next=PresenceLocomotion.choose(moving,urgent,cautious,safeRun,learnedWalk,learnedRun,learnedHop,learnedSneak);
+        if(next!=gait){gait=next;OtherPresenceConfig.log("LOCOMOTION gait="+gait+" context="+gaitContext+" learned="+learnedWalk+"/"+learnedRun+"/"+learnedHop+"/"+learnedSneak);}
+        locomotionSpeed+=(PresenceLocomotion.speed(gait)-locomotionSpeed)*.18;
+        var attribute=getAttribute(Attributes.MOVEMENT_SPEED);if(attribute!=null)attribute.setBaseValue(locomotionSpeed);
+        setSprinting(gait==PresenceLocomotion.Gait.RUN||gait==PresenceLocomotion.Gait.RUN_JUMP);
+        setShiftKeyDown(gait==PresenceLocomotion.Gait.CROUCH);
+        if(gait==PresenceLocomotion.Gait.RUN_JUMP&&safeRun&&onGround()&&age-lastHop>=12&&ahead.horizontalDistanceSqr()>.5&&level.noCollision(this,getBoundingBox().move(0,.75,0))){
+            lastHop=age;getJumpControl().jump();
+        }
     }
     private void updateAttention(){
         Vec3 desired=age<=gazeUntil?gaze:null;
@@ -309,7 +365,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     @Override protected void registerGoals(){goalSelector.addGoal(0,new net.minecraft.world.entity.ai.goal.FloatGoal(this));}
     @Override public boolean shouldBeSaved(){return false;}
     void configure(ServerPlayer p,PresenceRules.Mode m,int ticks,Path path){subject=p.getUUID();mode=m;lifetime=ticks;passingPath=path;}
-    public void requestExit(){if(!exiting){exiting=true;getNavigation().stop();if(level() instanceof ServerLevel l)cancelWood(l);}}
+    public void requestExit(){if(!exiting){exiting=true;setSprinting(false);setShiftKeyDown(false);getNavigation().stop();if(level() instanceof ServerLevel l)cancelWood(l);}}
     private boolean visibleTo(ServerPlayer p){return p.hasLineOfSight(this)&&p.getEyePosition().distanceToSqr(getEyePosition())<=64*64;}
     private boolean directlySeen(ServerPlayer p){return visibleTo(p)&&PresenceRules.direct(getEyePosition().subtract(p.getEyePosition()).normalize().dot(p.getLookAngle()));}
     private boolean anySees(ServerLevel level){
@@ -338,7 +394,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 if(regrouping){planPhase="regroup";if(age%20==0)getNavigation().moveTo(p,1.1);}
                 else curiosityTick(level,p);
             }}else curiosityTick(level,p);
-            updateAttention();
+            observePlayerGait(level,p);updateLocomotion(level,p);updateAttention();
             if(age%100==0)OtherPresenceConfig.log("STATE "+diagnostics());
             if(!training&&age>=lifetime){cancelWood(level);requestExit();}
             return;
