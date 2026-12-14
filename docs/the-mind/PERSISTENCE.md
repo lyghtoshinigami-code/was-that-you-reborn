@@ -1,6 +1,6 @@
 # Persistência e migração
 
-A [Fase 5](PHASE-5.md) documenta o subconjunto implementado, o formato físico 1.0 e a recuperação. Os demais itens abaixo permanecem como proposta.
+A [Fase 5](PHASE-5.md) documenta o formato físico 1.0 e a recuperação. A [Fase 6](PHASE-6.md) acrescenta os episódios ao formato 1.1 e mantém a leitura de 1.0. O esquema ilustrativo abaixo pertence à proposta inicial.
 
 **Proposta 1.0** — um SavedData chamado `wty_mind` no armazenamento do Overworld de cada save. Dimensões são escopos de registros. O adaptador Fabric cria um contexto por instância do servidor, encerra filas na parada e solta as referências. O domínio recebe valores imutáveis. Sem singleton compartilhado entre servidores, banco adicional ou gravações por jogador fora do save.
 

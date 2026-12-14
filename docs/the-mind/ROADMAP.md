@@ -1,6 +1,8 @@
 # Roadmap de revisão e implantação
 
-**Estado atual** — Fase 0, documentação para revisão. Nenhuma implementação está autorizada por este roteiro. A aprovação do desenho precede o primeiro experimento. Cada fase futura exige evidência de aceite, teste de retorno e manutenção das invariantes anteriores.
+A [Fase 6](PHASE-6.md) reúne o ensaio de projeção isolado em testes e a autonomia cognitiva em sombra solicitada na revisão. Consulte a [validação e a proposta da Fase 7](PHASE-6-VALIDATION.md). O roteiro abaixo registra o plano original da Fase 0.
+
+**Estado na elaboração do roteiro** — Fase 0, documentação para revisão. Nenhuma implementação está autorizada por este roteiro. A aprovação do desenho precede o primeiro experimento. Cada fase futura exige evidência de aceite, teste de retorno e manutenção das invariantes anteriores.
 
 | Fase | Entrega mínima | Critério objetivo de saída | Retorno |
 |---|---|---|---|

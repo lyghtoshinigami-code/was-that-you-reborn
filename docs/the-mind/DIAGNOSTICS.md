@@ -1,5 +1,7 @@
 # Diagnóstico desde o primeiro ensaio
 
+A operação atual está em [Fase 6](PHASE-6.md). A proposta abaixo registra o desenho original da Fase 0.
+
 Hoje existem `/wtydark status`, `/wtydark ai status` e `/wtypresence memory`. São referências operacionais do legado. Nenhum comando THE MIND é criado nesta fase. O primeiro ensaio usa um coletor em memória e testes puros. Uma futura leitura administrativa local deve exigir o mesmo nível 2 dos diagnósticos existentes.
 
 ## Pergunta central
