@@ -33,6 +33,9 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private int nextHomeRoute,lastHomeVisit,homeRetry,homeProgressAge;
     private Vec3 homeProgress;
     private BlockPos foodTarget;
+    private net.minecraft.world.entity.LivingEntity leisureTarget;
+    private int leisureUntil;
+    private final java.util.Random freeChoiceRandom=new java.util.Random();
     private net.minecraft.world.entity.item.ItemEntity resourceTarget;
     private Vec3 resourceProgress;
     private int resourceProgressAge;
@@ -542,7 +545,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             PresenceMemory.get(level).learnActivity(level,subject,BlockPos.ZERO,"player_goal_"+goal.name().toLowerCase(java.util.Locale.ROOT)+(success?"_success":"_failed"));
             OtherPresenceConfig.log("PLAYER GOAL "+goal+" success="+success+" result="+lastResult);
         }
-        playerBrain.finish(age,success);autonomousMining=false;resourceTarget=null;foodTarget=null;
+        playerBrain.finish(age,success);autonomousMining=false;resourceTarget=null;foodTarget=null;leisureTarget=null;
         cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
     }
     private boolean homeRoutine(ServerLevel level){
@@ -614,7 +617,14 @@ public final class OtherPresenceEntity extends PathfinderMob {
             var drop=permitted?visibleResource(level):null;
             boolean hungry=solo&&survival.hunger()<17&&carriedCount(s->s.has(net.minecraft.core.component.DataComponents.FOOD))<3;
             var crop=permitted&&hungry?survival.findFood(this,level):null;
-            var goal=playerBrain.choose(age,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null,survival.wantsUpgrade(this,inventory),survival.needsSmelting(this,level,inventory),survival.shouldPlaceFurnace(this,level,inventory));
+            boolean upgrade=survival.wantsUpgrade(this,inventory),smelt=survival.needsSmelting(this,level,inventory),furnace=survival.shouldPlaceFurnace(this,level,inventory);
+            var nearbyMob=solo?survival.findLeisureMob(this,level,false):null;
+            var huntMob=solo?survival.findLeisureMob(this,level,true):null;
+            boolean build=logs+planks+stone>=5,store=survival.canStore(this,level,inventory);
+            var goal=solo?playerBrain.chooseFree(age,freeChoiceRandom,PresenceMemory.get(level),subject,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null,upgrade,smelt,furnace,build,store,nearbyMob!=null,huntMob!=null,survival.hunger()<14):
+                playerBrain.choose(age,logs,planks,sticks,stone,pick,table,nearbyTable,drop!=null,permitted,crop!=null,upgrade,smelt,furnace);
+            leisureTarget=goal==PresencePlayerBrain.Goal.HUNT?huntMob:goal==PresencePlayerBrain.Goal.OBSERVE_MOB?nearbyMob:null;
+            leisureUntil=age+60+freeChoiceRandom.nextInt(100);
             if(goal==PresencePlayerBrain.Goal.FOOD){foodTarget=crop;resourceProgress=position();resourceProgressAge=age;}
             playerBrain.start(goal,age);cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
             if(goal==PresencePlayerBrain.Goal.COLLECT){resourceTarget=drop;resourceProgress=position();resourceProgressAge=age;}
@@ -668,6 +678,29 @@ public final class OtherPresenceEntity extends PathfinderMob {
             case STATION -> {
                 planPhase="place_station";boolean ok=survival.placeCraftingTable(this,level,inventory);
                 lastResult=ok?"station_placed":"station_unavailable";endPlayerGoal(level,ok);
+            }
+            case BUILD -> {
+                planPhase="free_build";boolean ok=placePracticeBlock(level);lastResult=ok?"built":"build_unavailable";endPlayerGoal(level,ok);
+            }
+            case STORE -> {
+                planPhase="free_store";boolean ok=survival.deposit(this,level,inventory);lastResult=ok?"stored":"storage_unavailable";endPlayerGoal(level,ok);
+            }
+            case OBSERVE_MOB -> {
+                planPhase="observe_mob";
+                if(leisureTarget==null||!leisureTarget.isAlive()||distanceToSqr(leisureTarget)>196||!hasLineOfSight(leisureTarget)){endPlayerGoal(level,false);return;}
+                lookAtPoint(leisureTarget.getEyePosition());
+                if(distanceToSqr(leisureTarget)>16){if(age%15==0||getNavigation().isDone())getNavigation().moveTo(leisureTarget,.75);}
+                else getNavigation().stop();
+                if(age>=leisureUntil){lastResult="mob_observed";endPlayerGoal(level,true);}
+            }
+            case HUNT -> {
+                planPhase="free_mob_combat";
+                int result=survival.leisureCombat(this,level,inventory,leisureTarget);
+                if(result!=0){lastResult=result>0?"mob_encounter_completed":"mob_encounter_ended";endPlayerGoal(level,result>0);}
+            }
+            case REST -> {
+                planPhase="free_rest";getNavigation().stop();
+                if(age>=leisureUntil){lastResult="rested";endPlayerGoal(level,true);}
             }
             case EXPLORE -> {
                 boolean had=exploreTarget!=null;
@@ -763,7 +796,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(p!=null)survival.observe(this,level,p);
             survival.advanceAge(age);
             boolean automatic=instruction==PresenceTraining.Intent.FREE&&survival.autonomous(this,level,inventory,p,age,training);
-            if(automatic){playerBrain.interrupt();autonomousMining=false;resourceTarget=null;foodTarget=null;returningHome=false;cancelWood(level);exploreTarget=null;planPhase="survival";}
+            if(automatic){playerBrain.interrupt();autonomousMining=false;resourceTarget=null;foodTarget=null;leisureTarget=null;returningHome=false;cancelWood(level);exploreTarget=null;planPhase="survival";}
             else if(training){if(p==null||!guidedTick(level,p)){
                 if(!solo&&p!=null&&distanceToSqr(p)>48*48&&!regrouping){regrouping=true;playerBrain.interrupt();autonomousMining=false;resourceTarget=null;cancelWood(level);exploreTarget=null;getNavigation().stop();}
                 if(regrouping&&(solo||p==null||distanceToSqr(p)<12*12)){regrouping=false;getNavigation().stop();curiosity.action=PresenceCuriosity.Action.WATCH;curiosity.nextDecision=age+40;}

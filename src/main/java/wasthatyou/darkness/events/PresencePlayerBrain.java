@@ -4,7 +4,7 @@ import java.util.EnumMap;
 
 /** Bounded needs-driven planner for the training humanoid, independent of player commands. */
 final class PresencePlayerBrain {
-    enum Goal { NONE, COLLECT, FOOD, WOOD, CRAFT, STATION, FURNACE, SMELT, MINE, EXPLORE }
+    enum Goal { NONE, COLLECT, FOOD, WOOD, CRAFT, STATION, FURNACE, SMELT, MINE, BUILD, STORE, OBSERVE_MOB, HUNT, REST, EXPLORE }
     private final EnumMap<Goal,Integer> retry=new EnumMap<>(Goal.class);
     private final EnumMap<Goal,Integer> failures=new EnumMap<>(Goal.class);
     private Goal goal=Goal.NONE;
@@ -26,7 +26,49 @@ final class PresencePlayerBrain {
         if(canCraft&&available(Goal.CRAFT,tick))return Goal.CRAFT;
         return Goal.EXPLORE;
     }
-    void start(Goal next,int tick){goal=next;deadline=tick+(next==Goal.EXPLORE?260:next==Goal.COLLECT?180:next==Goal.SMELT?500:440);}
+    private Goal previous=Goal.NONE;
+    private int repetitions;
+    // Soft preferences, not a fixed progression sequence. All choices remain physically feasible.
+    Goal chooseFree(int tick,java.util.Random random,PresenceMemory memory,java.util.UUID subject,
+                    int logs,int planks,int sticks,int stone,boolean pick,boolean table,boolean nearbyTable,
+                    boolean drop,boolean permitted,boolean food,boolean upgrade,boolean smelt,boolean furnace,
+                    boolean build,boolean store,boolean mob,boolean hunt,boolean hungry){
+        var weights=new EnumMap<Goal,Double>(Goal.class);
+        weights.put(Goal.EXPLORE,3.4);
+        weights.put(Goal.REST,.65);
+        if(mob)weights.put(Goal.OBSERVE_MOB,1.8);
+        if(permitted){
+            if(drop)weights.put(Goal.COLLECT,3.0);
+            if(food)weights.put(Goal.FOOD,hungry?12.0:3.0);
+            if(smelt)weights.put(Goal.SMELT,6.0);
+            if(furnace)weights.put(Goal.FURNACE,4.0);
+            if(table&&!nearbyTable)weights.put(Goal.STATION,pick?1.4:5.0);
+            if(pick)weights.put(Goal.MINE,stone<12?5.0:2.5);
+            weights.put(Goal.WOOD,logs<5&&planks<16?5.5:1.1);
+            if(build)weights.put(Goal.BUILD,2.1);
+            if(store)weights.put(Goal.STORE,2.5);
+            if(hunt)weights.put(Goal.HUNT,hungry?3.2:1.2);
+        }
+        boolean canCraft=logs>0&&planks<12||planks>=2&&sticks<8||planks>=4&&!table&&!nearbyTable||nearbyTable&&(upgrade||sticks>=2&&(stone>=3||planks>=3));
+        if(canCraft)weights.put(Goal.CRAFT,upgrade||!pick?6.0:2.0);
+        double total=0;
+        for(var entry:weights.entrySet()){
+            Goal g=entry.getKey();
+            if(!available(g,tick)){entry.setValue(0.0);continue;}
+            String key="player_goal_"+g.name().toLowerCase(java.util.Locale.ROOT);
+            int success=memory.activityKnowledge(subject,key+"_success");
+            int failed=memory.activityKnowledge(subject,key+"_failed");
+            double experience=(success+3.0)/(success+failed+6.0);
+            double variety=g==previous?1.0/(1+repetitions*.65):1.0;
+            double weight=entry.getValue()*(.65+experience)*variety;
+            entry.setValue(weight);total+=weight;
+        }
+        if(total<=0)return Goal.EXPLORE;
+        double draw=random.nextDouble()*total;
+        for(var entry:weights.entrySet()){draw-=entry.getValue();if(draw<0)return entry.getKey();}
+        return Goal.EXPLORE;
+    }
+    void start(Goal next,int tick){if(previous==next)repetitions++;else{previous=next;repetitions=1;}goal=next;deadline=tick+(next==Goal.EXPLORE?260:next==Goal.COLLECT?180:next==Goal.SMELT?500:440);}
     void finish(int tick,boolean success){
         if(goal!=Goal.NONE){
             int streak=success?0:Math.min(5,failures.getOrDefault(goal,0)+1);

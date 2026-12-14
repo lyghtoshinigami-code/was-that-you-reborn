@@ -380,6 +380,45 @@ final class PresenceSurvival {
         if(nearest==null)return false;
         combatTarget=nearest;return true;
     }
+    boolean canStore(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
+        int material=count(inventory,x->x.is(ItemTags.LOGS)||x.is(ItemTags.PLANKS)||x.is(Items.COBBLESTONE));
+        return material>24&&nearby(body,level,p->level.getBlockEntity(p) instanceof ChestBlockEntity)!=null;
+    }
+    private boolean leisureCandidate(OtherPresenceEntity body,LivingEntity target,boolean combat){
+        if(target==body||!target.isAlive()||target instanceof OtherPresenceEntity||target instanceof ListeningEntity||target instanceof net.minecraft.world.entity.player.Player||!body.hasLineOfSight(target))return false;
+        if(!combat)return target instanceof Mob;
+        // Fictional sandbox interactions: animals, villagers, and ordinary hostile mobs.
+        return target instanceof net.minecraft.world.entity.animal.Animal||
+            target instanceof net.minecraft.world.entity.npc.Villager||target instanceof Enemy;
+    }
+    LivingEntity findLeisureMob(OtherPresenceEntity body,ServerLevel level,boolean combat){
+        if(combat&&body.getHealth()<body.getMaxHealth()*.55f)return null;
+        LivingEntity best=null;double distance=144;
+        for(var target:level.getEntitiesOfClass(LivingEntity.class,body.getBoundingBox().inflate(12))){
+            if(!leisureCandidate(body,target,combat))continue;
+            double d=body.distanceToSqr(target);if(d<distance){best=target;distance=d;}
+        }
+        return best;
+    }
+    int leisureCombat(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,LivingEntity target){
+        if(!body.soloActive()||target==null||!permitted(level)||target.level()!=level||!target.isAlive()||body.distanceToSqr(target)>196||!leisureCandidate(body,target,true))return -1;
+        if(body.getHealth()<body.getMaxHealth()*.35f){retreat(body,target,8);return -1;}
+        equipBestSword(body,inventory,PresenceMemory.get(level),true);
+        body.lookAtPoint(target.getEyePosition());
+        if(target instanceof Creeper creeper)return kite(body,level,creeper);
+        if(!body.isWithinMeleeAttackRange(target)){
+            if(age%10==0||body.getNavigation().isDone())body.getNavigation().moveTo(target,1.0);
+            return 0;
+        }
+        body.getNavigation().stop();if(age<nextHit)return 0;
+        nextHit=age+20;body.swing(InteractionHand.MAIN_HAND);
+        if(body.doHurtTarget(target)){
+            PresenceMemory.get(level).learnSkill(body.getMainHandItem(),"melee");
+            last="free_mob_interaction";
+            if(!target.isAlive())return 1;
+        }
+        return 0;
+    }
     int fight(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,ServerPlayer player,boolean spar,boolean instructed){
         if(spar){if(player==null)return -1;combatTarget=player;}
         else if(combatTarget==null||!combatTarget.isAlive()||body.distanceToSqr(combatTarget)>144||!(combatTarget instanceof Enemy)){
