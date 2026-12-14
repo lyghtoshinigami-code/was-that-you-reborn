@@ -1,0 +1,231 @@
+package wasthatyou.darkness.events;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.SwordItem;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.SingleRecipeInput;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
+import net.minecraft.world.phys.Vec3;
+
+/** Small, bounded Minecraft action executor. Recipe validity and inventory quantities are authoritative. */
+final class PresenceSurvival {
+    private int age, hunger=20, lastObservedAttack=-1, nextAction, nextHit, eatingCount;
+    private ItemStack eating=ItemStack.EMPTY;
+    private ItemStack observedFood=ItemStack.EMPTY;
+    private BlockPos furnace;
+    private ItemStack expectedSmelt=ItemStack.EMPTY;
+    private LivingEntity combatTarget;
+    private String last="idle";
+    void advanceAge(int tick){age=tick;if(age%400==0)hunger=Math.max(0,hunger-1);}
+    String status(){return "hunger="+hunger+",last="+last+",furnace="+furnace;}
+    private static boolean permitted(ServerLevel level){return level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);}
+    private static int find(SimpleContainer inventory,Predicate<ItemStack> test){
+        for(int i=0;i<inventory.getContainerSize();i++)if(!inventory.getItem(i).isEmpty()&&test.test(inventory.getItem(i)))return i;
+        return -1;
+    }
+    private static int count(SimpleContainer inventory,Predicate<ItemStack> test){
+        int n=0;for(int i=0;i<inventory.getContainerSize();i++)if(test.test(inventory.getItem(i)))n+=inventory.getItem(i).getCount();return n;
+    }
+    private static void equip(OtherPresenceEntity body,SimpleContainer inventory,int slot){
+        ItemStack chosen=inventory.getItem(slot);
+        inventory.setItem(slot,body.getMainHandItem());body.setItemSlot(EquipmentSlot.MAINHAND,chosen);
+    }
+    private static void animate(OtherPresenceEntity body,BlockPos at){
+        body.lookAtPoint(Vec3.atCenterOf(at));body.swing(InteractionHand.MAIN_HAND);
+    }
+    private static BlockPos nearby(OtherPresenceEntity body,ServerLevel level,Predicate<BlockPos> predicate){
+        var at=body.blockPosition();BlockPos best=null;double distance=10;
+        for(BlockPos p:BlockPos.betweenClosed(at.offset(-3,-1,-3),at.offset(3,2,3))){
+            double d=body.distanceToSqr(Vec3.atCenterOf(p));
+            if(d>=distance||!level.hasChunkAt(p)||!predicate.test(p)||!body.visibleBlock(level,p))continue;
+            best=p.immutable();distance=d;
+        }
+        return best;
+    }
+    void observe(OtherPresenceEntity body,ServerLevel level,ServerPlayer player){
+        if(!body.hasLineOfSight(player)||body.distanceToSqr(player)>144){observedFood=ItemStack.EMPTY;return;}
+        var memory=PresenceMemory.get(level);
+        var using=player.getUseItem();
+        if(player.isUsingItem()&&using.has(DataComponents.FOOD)){
+            if(observedFood.isEmpty()||!ItemStack.isSameItemSameComponents(observedFood,using))memory.learnSkill(using,"eat");
+            observedFood=using.copyWithCount(1);
+        }else observedFood=ItemStack.EMPTY;
+        if(player.getLastHurtMobTimestamp()!=lastObservedAttack){
+            lastObservedAttack=player.getLastHurtMobTimestamp();
+            var target=player.getLastHurtMob();
+            if(target instanceof Monster&&body.hasLineOfSight(target)&&body.distanceToSqr(target)<256)
+                memory.learnSkill(player.getMainHandItem(),"melee");
+        }
+    }
+    int eat(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,boolean instructed){
+        var memory=PresenceMemory.get(level);
+        if(!eating.isEmpty()){
+            if(body.isUsingItem()){body.getNavigation().stop();return 0;}
+            var held=body.getMainHandItem();
+            boolean consumed=!ItemStack.isSameItemSameComponents(eating,held)||held.getCount()<eatingCount;
+            if(consumed){
+                var food=eating.get(DataComponents.FOOD);
+                if(food!=null){hunger=Math.min(20,hunger+food.nutrition());body.heal(Math.min(4,food.nutrition()/2f));}
+                memory.learnSkill(eating,"eat");last="ate";
+            }
+            eating=ItemStack.EMPTY;return consumed?1:-1;
+        }
+        Predicate<ItemStack> usable=s->s.has(DataComponents.FOOD)&&(instructed||memory.skill(s,"eat")>0);
+        if(!usable.test(body.getMainHandItem())){
+            int slot=find(inventory,usable);if(slot<0)return -1;equip(body,inventory,slot);
+        }
+        var held=body.getMainHandItem();
+        eating=held.copyWithCount(1);eatingCount=held.getCount();body.getNavigation().stop();
+        body.startUsingItem(InteractionHand.MAIN_HAND);last="eating";return 0;
+    }
+    private boolean recipe(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,int w,int h,List<Predicate<ItemStack>> pattern,Predicate<ItemStack> desired,boolean instructed){
+        int[] used=new int[inventory.getContainerSize()];
+        var stacks=new ArrayList<ItemStack>();
+        for(var ingredient:pattern){
+            if(ingredient==null){stacks.add(ItemStack.EMPTY);continue;}
+            int slot=-1;for(int i=0;i<used.length;i++){
+                var item=inventory.getItem(i);
+                if(!item.isEmpty()&&item.getCount()>used[i]&&ingredient.test(item)){slot=i;break;}
+            }
+            if(slot<0)return false;
+            used[slot]++;stacks.add(inventory.getItem(slot).copyWithCount(1));
+        }
+        var input=CraftingInput.of(w,h,stacks);
+        var match=level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING,input,level);
+        if(match.isEmpty())return false;
+        var recipe=match.get().value();var out=recipe.assemble(input,level.registryAccess());
+        if(out.isEmpty()||!desired.test(out))return false;
+        var memory=PresenceMemory.get(level);String skill="craft_"+match.get().id();
+        if(!instructed&&memory.skill(out,skill)==0)return false;
+        var trial=new SimpleContainer(inventory.getContainerSize());
+        for(int i=0;i<used.length;i++){var stack=inventory.getItem(i).copy();stack.shrink(used[i]);trial.setItem(i,stack);}
+        if(!trial.addItem(out.copy()).isEmpty())return false;
+        for(var remainder:recipe.getRemainingItems(input))if(!remainder.isEmpty()&&!trial.addItem(remainder.copy()).isEmpty())return false;
+        for(int i=0;i<used.length;i++)inventory.setItem(i,trial.getItem(i));
+        inventory.setChanged();memory.learnSkill(out,skill);body.swing(InteractionHand.MAIN_HAND);last="crafted "+out.getItem();return true;
+    }
+    boolean craft(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,boolean instructed){
+        Predicate<ItemStack> log=s->s.is(ItemTags.LOGS),plank=s->s.is(ItemTags.PLANKS),stick=s->s.is(Items.STICK),stone=s->s.is(Items.COBBLESTONE);
+        if(count(inventory,plank)<12&&recipe(body,level,inventory,1,1,List.of(log),plank,instructed))return true;
+        if(count(inventory,stick)<8&&recipe(body,level,inventory,1,2,List.of(plank,plank),stick,instructed))return true;
+        if(count(inventory,s->s.is(Items.CRAFTING_TABLE))==0&&nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE))==null&&recipe(body,level,inventory,2,2,List.of(plank,plank,plank,plank),s->s.is(Items.CRAFTING_TABLE),instructed))return true;
+        var table=nearby(body,level,p->level.getBlockState(p).is(Blocks.CRAFTING_TABLE));
+        if(table==null)return false;
+        body.lookAtPoint(Vec3.atCenterOf(table));
+        if(count(inventory,s->s.is(Items.STONE_PICKAXE))==0&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,null,stick,null,null,stick,null),s->s.is(Items.STONE_PICKAXE),instructed))return true;
+        if(count(inventory,s->s.is(Items.WOODEN_PICKAXE))==0&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(plank,plank,plank,null,stick,null,null,stick,null),s->s.is(Items.WOODEN_PICKAXE),instructed))return true;
+        return count(inventory,s->s.is(Items.FURNACE))==0&&recipe(body,level,inventory,3,3,java.util.Arrays.asList(stone,stone,stone,stone,null,stone,stone,stone,stone),s->s.is(Items.FURNACE),instructed);
+    }
+    boolean deposit(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
+        if(!permitted(level))return false;
+        var pos=nearby(body,level,p->level.getBlockEntity(p) instanceof ChestBlockEntity);
+        if(pos==null||!(level.getBlockEntity(pos) instanceof ChestBlockEntity chest))return false;
+        int slot=find(inventory,s->s.is(ItemTags.LOGS)||s.is(ItemTags.PLANKS)||s.is(Items.COBBLESTONE));
+        if(slot<0)return false;
+        var stack=inventory.getItem(slot);
+        for(int i=0;i<chest.getContainerSize();i++){
+            var existing=chest.getItem(i);
+            if(!chest.canPlaceItem(i,stack)||(!existing.isEmpty()&&(!ItemStack.isSameItemSameComponents(existing,stack)||existing.getCount()>=existing.getMaxStackSize())))continue;
+            if(existing.isEmpty())chest.setItem(i,stack.split(1));else{existing.grow(1);stack.shrink(1);}
+            chest.setChanged();inventory.setChanged();animate(body,pos);last="deposited";return true;
+        }
+        return false;
+    }
+    int smelt(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
+        if(!permitted(level))return -1;
+        if(furnace!=null){
+            if(!level.hasChunkAt(furnace)||!(level.getBlockEntity(furnace) instanceof FurnaceBlockEntity f)){furnace=null;return -1;}
+            if(body.distanceToSqr(Vec3.atCenterOf(furnace))>10||!body.visibleBlock(level,furnace))return -1;
+            var result=f.getItem(2);
+            if(result.isEmpty())return 0;
+            if(!ItemStack.isSameItemSameComponents(expectedSmelt,result)||result.getCount()!=expectedSmelt.getCount()){furnace=null;return -1;}
+            var trial=new SimpleContainer(inventory.getContainerSize());
+            for(int i=0;i<inventory.getContainerSize();i++)trial.setItem(i,inventory.getItem(i).copy());
+            if(!trial.addItem(result.copy()).isEmpty())return -1;
+            for(int i=0;i<inventory.getContainerSize();i++)inventory.setItem(i,trial.getItem(i));
+            f.setItem(2,ItemStack.EMPTY);f.setChanged();animate(body,furnace);
+            furnace=null;expectedSmelt=ItemStack.EMPTY;last="smelted";return 1;
+        }
+        var pos=nearby(body,level,p->level.getBlockEntity(p) instanceof FurnaceBlockEntity);
+        if(pos==null||!(level.getBlockEntity(pos) instanceof FurnaceBlockEntity f)||!f.getItem(0).isEmpty()||!f.getItem(1).isEmpty()||!f.getItem(2).isEmpty())return -1;
+        int fuel=find(inventory,s->s.is(Items.COAL)||s.is(Items.CHARCOAL));if(fuel<0)return -1;
+        for(int i=0;i<inventory.getContainerSize();i++){
+            if(i==fuel)continue;var stack=inventory.getItem(i);if(stack.isEmpty())continue;
+            var input=new SingleRecipeInput(stack.copyWithCount(1));
+            var match=level.getRecipeManager().getRecipeFor(RecipeType.SMELTING,input,level);
+            if(match.isEmpty()||!f.canPlaceItem(0,stack)||!f.canPlaceItem(1,inventory.getItem(fuel)))continue;
+            var output=match.get().value().assemble(input,level.registryAccess());if(output.isEmpty())continue;
+            f.setItem(0,stack.split(1));f.setItem(1,inventory.getItem(fuel).split(1));f.setChanged();
+            inventory.setChanged();furnace=pos;expectedSmelt=output.copy();animate(body,pos);last="smelting";return 0;
+        }
+        return -1;
+    }
+    int fight(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,ServerPlayer player,boolean spar,boolean instructed){
+        if(spar)combatTarget=player;
+        else if(combatTarget==null||!combatTarget.isAlive()||body.distanceToSqr(combatTarget)>144||!(combatTarget instanceof Monster)){
+            combatTarget=null;
+            if(body.getLastHurtByMob() instanceof Monster m&&m.isAlive()&&body.distanceToSqr(m)<144&&body.hasLineOfSight(m))combatTarget=m;
+            if(combatTarget==null&&instructed){
+                double best=144;
+                for(Monster m:level.getEntitiesOfClass(Monster.class,body.getBoundingBox().inflate(12))){
+                    double d=body.distanceToSqr(m);
+                    if(m.isAlive()&&d<best&&body.hasLineOfSight(m)){combatTarget=m;best=d;}
+                }
+            }
+        }
+        var target=combatTarget;
+        if(target==null||!target.isAlive()||target.level()!=level||body.distanceToSqr(target)>144)return -1;
+        if(spar&&(player.isCreative()||player.isSpectator()||player.getHealth()<=6))return -1;
+        var memory=PresenceMemory.get(level);
+        if(!spar&&!(body.getMainHandItem().getItem() instanceof SwordItem)){
+            int slot=find(inventory,s->s.getItem() instanceof SwordItem&&(instructed||memory.skill(s,"melee")>0));
+            if(slot>=0)equip(body,inventory,slot);
+        }
+        body.lookAtPoint(target.getEyePosition());
+        if(!body.isWithinMeleeAttackRange(target)||!body.hasLineOfSight(target)){
+            if(age%10==0)body.getNavigation().moveTo(target,1.1);return 0;
+        }
+        body.getNavigation().stop();
+        if(age<nextHit)return 0;nextHit=age+20;
+        body.swing(InteractionHand.MAIN_HAND);
+        if(spar){boolean ok=target.hurt(level.damageSources().mobAttack(body),1f);combatTarget=null;return ok?1:-1;}
+        boolean hit=body.doHurtTarget(target);
+        if(hit){memory.learnSkill(body.getMainHandItem(),"melee");last="melee";if(!target.isAlive()){combatTarget=null;return 1;}}
+        return 0;
+    }
+    boolean autonomous(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory,ServerPlayer player,int tick,boolean training){
+        if(!eating.isEmpty())return eat(body,level,inventory,false)==0;
+        if(body.isOnFire()||body.isInLava()){
+            if(tick>=nextAction){nextAction=tick+30;var away=net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(body,7,3);
+                if(away!=null)body.getNavigation().moveTo(away.x,away.y,away.z,1.2);}
+            last="escape_hazard";return true;
+        }
+        if(body.getLastHurtByMob() instanceof Monster m&&m.isAlive()&&body.distanceToSqr(m)<100&&body.hasLineOfSight(m)&&body.tickCount-body.getLastHurtByMobTimestamp()<100)
+            return fight(body,level,inventory,player,false,false)==0;
+        if(tick<nextAction)return false;
+        if(hunger<14||body.getHealth()<body.getMaxHealth()-4){
+            int result=eat(body,level,inventory,false);if(result==0)return true;
+        }
+        nextAction=tick+100;
+        if(training&&craft(body,level,inventory,false))return true;
+        return false;
+    }
+}
