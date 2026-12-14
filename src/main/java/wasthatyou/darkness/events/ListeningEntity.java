@@ -89,6 +89,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(transforming())return state.setAndContinue(v9Preview()?V9_MORPH:MORPH);
             if(repelling())return state.setAndContinue(v9DarkRepel()?V9_REPEL_DARK:REPEL);
             if(entityData.get(LIGHT_BEHAVIOR)==5)return state.setAndContinue(DISCOVERY);
+            if(entityData.get(LIGHT_BEHAVIOR)==6)return state.setAndContinue(WALK);
             if(lightRoaring()||silenceIntro())return state.setAndContinue(ROAR);
             if(lightFleeing()&&entityData.get(LOCOMOTION)>0)return state.setAndContinue(RUN);
             if(entityData.get(LIGHT_BEHAVIOR)>0)return state.setAndContinue(IDLE);
@@ -237,12 +238,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private int nextBoundaryRoute;
     private UUID discoveryWitness;
     private int discoveryAge, discoveryRetry;
+    private Vec3 discoveryGoal;
+    private int discoveryApproachAge;
     private static final int DISCOVERY_TICKS=168;
     private static final RawAnimation DISCOVERY=RawAnimation.begin().thenPlayAndHold("animation.pursuer.testing_light");
     void markNatural(){natural=true;}
     private int tolerance(){
         var world=(ServerLevel)level();
-        return PursuerAdaptation.tolerance(world);
+        return lightMode==6?3:PursuerAdaptation.tolerance(world);
     }
     void markTemporary(){temporary=true;}
     public ListeningEntity(EntityType<? extends ListeningEntity> type,Level level){super(type,level);if(!level.isClientSide)v9Preview(true);}
@@ -1794,14 +1797,32 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         Vec3 dir=position().add(0,1.2,0).subtract(p.getEyePosition());
         if(dir.normalize().dot(p.getLookAngle())<0.65)return false;
         int light=playerLight(p);
-        return light>tolerance()&&
+        return light>PursuerAdaptation.tolerance(p.serverLevel())&&
             wasthatyou.darkness.LightPlacement.torchReaches(p.serverLevel(),p.blockPosition(),BlockPos.containing(p.getEyePosition()),Math.min(light,2));
     }
     private void stopDiscovery(){
-        discoveryWitness=null;discoveryAge=0;discoveryRetry=tickCount+100;
+        discoveryWitness=null;discoveryAge=0;discoveryGoal=null;discoveryApproachAge=0;discoveryRetry=tickCount+100;
         lightMode(0);holdPosition();setNoAi(false);
     }
+    private void beginDiscoveryClip(ServerPlayer witness){
+        cancelStrike();lowerPosture();holdPosition();faceBoundary(witness.position());
+        attention.clear();setNoAi(true);
+        discoveryWitness=witness.getUUID();discoveryAge=0;discoveryGoal=null;
+        entityData.set(TARGET_AGE,-1);entityData.set(INVESTIGATING,false);entityData.set(LOCOMOTION,0);
+        lightMode(5);System.out.println("[WTY] DISCOVERY started at light "+bodyLight(position()));
+    }
     private boolean tickDiscovery(ServerLevel world,int ownLight){
+        if(lightMode==6){
+            var witness=world.getServer().getPlayerList().getPlayer(discoveryWitness);
+            if(!PursuerAdaptation.available(world)||!discoveryWitnessValid(witness)||ownLight>3||++discoveryApproachAge>100){
+                stopDiscovery();return true;
+            }
+            if(ownLight==3&&onGround()){
+                beginDiscoveryClip(witness);return true;
+            }
+            if(getNavigation().isDone()||lightBlockedMovement){stopDiscovery();return true;}
+            return true;
+        }
         if(lightMode==5){
             var witness=world.getServer().getPlayerList().getPlayer(discoveryWitness);
             if(!PursuerAdaptation.available(world)||!discoveryWitnessValid(witness)||ownLight>3){
@@ -1822,11 +1843,31 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             ||attackPose>0||ownLight>3||!onGround()||!PursuerAdaptation.available(world))return false;
         for(ServerPlayer witness:world.players()){
             if(!discoveryWitnessValid(witness))continue;
-            cancelStrike();lowerPosture();holdPosition();faceBoundary(witness.position());
-            attention.clear();setNoAi(true);
-            discoveryWitness=witness.getUUID();discoveryAge=0;
-            entityData.set(TARGET_AGE,-1);entityData.set(INVESTIGATING,false);entityData.set(LOCOMOTION,0);
-            lightMode(5);System.out.println("[WTY] DISCOVERY started");return true;
+            if(ownLight==3){beginDiscoveryClip(witness);return true;}
+            cancelStrike();lowerPosture();holdPosition();attention.clear();
+            entityData.set(TARGET_AGE,-1);entityData.set(INVESTIGATING,false);
+            discoveryWitness=witness.getUUID();discoveryApproachAge=0;
+            lightMode(6);
+            Vec3 origin=position();
+            var candidates=new java.util.ArrayList<Vec3>();
+            var center=blockPosition();
+            for(int dx=-6;dx<=6;dx++)for(int dz=-6;dz<=6;dz++)for(int dy=-1;dy<=1;dy++){
+                var q=center.offset(dx,dy,dz);
+                if(!level().hasChunkAt(q)||!level().getBlockState(q.below()).isSolidRender(level(),q.below()))continue;
+                var at=Vec3.atBottomCenterOf(q);
+                if(!inside(at)||at.distanceToSqr(witness.position())>=origin.distanceToSqr(witness.position())||bodyLight(at)!=3)continue;
+                candidates.add(at);
+            }
+            candidates.sort(java.util.Comparator.comparingDouble(origin::distanceToSqr));
+            int attempts=0;
+            for(Vec3 at:candidates){
+                if(++attempts>12)break;
+                var path=route(at);
+                if(path!=null&&getNavigation().moveTo(path,1.0)){
+                    discoveryGoal=at;setRunIntent(false);return true;
+                }
+            }
+            stopDiscovery();return true;
         }
         return false;
     }
