@@ -1348,7 +1348,6 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             Vec3 sample=from.lerp(to,i/(double)steps);
             if(!inside(sample)||!level().hasChunkAt(BlockPos.containing(sample)))return false;
             if(level().getFluidState(BlockPos.containing(sample)).is(net.minecraft.tags.FluidTags.LAVA))return false;
-            if(nightPatrol())continue;
             int next=bodyLight(sample);
             if(!PursuerLightRules.canMove(last,next,safe,PursuerAdaptation.repelThreshold()))return false;
             last=next;
@@ -1384,7 +1383,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!level().isClientSide&&type==MoverType.SELF&&bounds!=null&&!repelling()&&!transforming()
                 &&movement.horizontalDistanceSqr()>0.000001){
             Vec3 from=position();
-            if(!permittedSegment(from,from.add(movement),tolerance(),nightPatrol()?0:bodyLight(from))){
+            if(!permittedSegment(from,from.add(movement),tolerance(),bodyLight(from))){
                 lightBlockedMovement=true;
                 setDeltaMovement(0,getDeltaMovement().y,0);
                 super.move(type,new Vec3(0,movement.y,0));
@@ -1396,12 +1395,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private boolean darkPath(Path path){return darkPath(path,Integer.MAX_VALUE);}
     private boolean darkPath(Path path,int maxNodes){
         if(path==null||path.getNodeCount()==0)return false;
-        int safe=tolerance(),last=nightPatrol()?0:bodyLight(position());
+        int safe=tolerance(),last=bodyLight(position());
         Vec3 from=position();
         for(int i=path.getNextNodeIndex();i<path.getNodeCount()&&i-path.getNextNodeIndex()<maxNodes;i++){
             Vec3 point=path.getEntityPosAtNode(this,i);
             if(!permittedSegment(from,point,safe,last))return false;
-            if(!nightPatrol())last=bodyLight(point);
+            last=bodyLight(point);
             from=point;
         }
         return last<=safe||maxNodes!=Integer.MAX_VALUE;
@@ -1542,7 +1541,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 if(depart&&delta<0.5)continue;
                 if(!depart&&current>0&&light>=current&&current<=safe)continue;
                 if(!depart&&current==0&&light==0)continue;
-                int rank=depart?0:PursuerLightRules.edgeRank(light,safe);
+                int rank=depart?light:light;
                 double score=depart?delta-origin.distanceTo(point)*0.1:
                     -origin.distanceTo(point)-point.distanceTo(anchor)*0.12;
                 candidates.add(new Candidate(point,rank,score));
@@ -1561,6 +1560,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return false;
     }
     private void settleAtEdge(Vec3 anchor){
+        if(bodyLight(position())>tolerance()){relocateEdge(anchor);return;}
         holdPosition();lightMode(2);faceBoundary(anchor);
         settledLight=bodyLight(position());edgeRetry=0;
     }
@@ -1594,6 +1594,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         lastBoundaryPosition=position();stalledTicks=0;
         if(chooseBoundaryPoint(anchor,false))return true;
         if(failedEscape(anchor))return false;
+        if(bodyLight(position())>tolerance()){beginCorneredExit(anchor);return false;}
         settleAtEdge(anchor);edgeRetry=20;
         return false;
     }
@@ -1646,6 +1647,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         boundaryAnchor=anchor;
         entityData.set(VISUAL_CONFIRMED,sees);updateEyes(sees);
         // Evaluate release BEFORE any retreat/wait branch can return. No arbitrary delay.
+        if(bodyLight(position())>tolerance()&&lightMode==2){relocateEdge(anchor);return;}
         if(lightMode!=0&&resumeFromBoundary(target,anchor))return;
         if(lightMode==0){
             holdPosition();entityData.set(TARGET_AGE,-1);
@@ -1871,19 +1873,27 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         ensureBounds();
         if(!inside(position())){discard();return;}
         int safe=tolerance();
-        int ownLight=nightPatrol()?0:bodyLight(position());
+        int ownLight=bodyLight(position());
         // Actual lava immersion is a trapped-body exit, not the scripted LIGHT REPEL.
         if(PursuerLightRules.cornered(isInLava()||level().getFluidState(blockPosition()).is(net.minecraft.tags.FluidTags.LAVA),ownLight,safe,0)){
             beginCorneredExit(boundaryAnchor!=null?boundaryAnchor:heard!=null?heard:position());
             return;
         }
-        if(nightPatrol()){tickNightPatrol();return;}
+        if(nightPatrol()){
+            if(ownLight>safe||lightMode!=0){
+                if(towerGrip||advancedAttack()!=AdvancedAttack.NONE||leapFrom!=null)cancelStrike();
+                if(ownLight<=safe){clearBoundary();holdPosition();return;}
+                boundary(boundaryAnchor!=null?boundaryAnchor:position());return;
+            }
+            tickNightPatrol();return;
+        }
         repelLightTicks=PursuerLightRules.directlyRepelled(ownLight,PursuerAdaptation.repelThreshold())?repelLightTicks+1:0;
         if(repelLightTicks>=3){
             wasthatyou.darkness.LightPlacement.awardPhysicalRepel((ServerLevel)level(),blockPosition(),BlockPos.containing(getX(),getY()+1,getZ()),PursuerAdaptation.repelThreshold());
             beginRepulsion(null,true);return;
         }
         if(tickDiscovery((ServerLevel)level(),ownLight))return;
+        if(ownLight>safe&&lightMode==2){relocateEdge(boundaryAnchor!=null?boundaryAnchor:position());return;}
         entityData.set(V9_STALKING,v9Preview()&&!acousticOnly()&&!runIntent&&!visualConfirmed()&&ownLight==0&&!level().canSeeSky(blockPosition()));
         // Existing event-based hearing remains authoritative for actions. Supplement footsteps
         // in normal roaming only; the special acoustic encounter keeps its original rules.
