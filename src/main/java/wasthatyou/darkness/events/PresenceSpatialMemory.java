@@ -60,7 +60,7 @@ final class PresenceSpatialMemory {
     List<Site> candidates(ServerLevel l,BlockPos origin,boolean iron){
         var out=new ArrayList<Site>();
         for(var s:sites.values())if(s.dimension().equals(dimension(l))&&s.retry()<=l.getGameTime()&&origin.distSqr(s.entry())<=64*64&&l.hasChunkAt(s.entry()))out.add(s);
-        out.sort(Comparator.comparingDouble(s->origin.distSqr(s.entry())*.08-s.depth()*2-(iron?s.iron()*4+PresenceStrategy.ironAltitudeScore(s.end().getY()):s.stone()*2)- (s.cave()?4:0)+s.failures()*10));
+        out.sort(Comparator.comparingDouble(s->origin.distSqr(s.entry())*.08-s.depth()*2-(iron?s.iron()*6+PresenceStrategy.ironAltitudeScore(s.end().getY())+(s.cave()?30:0):s.stone()*2)- (s.cave()?4:0)+s.failures()*10));
         return out;
     }
     boolean nearKnown(ServerLevel l,BlockPos p){
