@@ -1,0 +1,22 @@
+package wasthatyou.darkness.events;
+
+/** Gait selection is subordinate to the active route, never a second navigator. */
+final class PresenceLocomotion {
+    enum Gait { IDLE, WALK, RUN, RUN_JUMP, CROUCH }
+    static Gait choose(boolean moving,boolean urgent,boolean cautious,boolean safeRun,
+                       int walk,int run,int hop,int sneak){
+        if(!moving)return Gait.IDLE;
+        if(cautious&&sneak>=3)return Gait.CROUCH;
+        if(!safeRun)return Gait.WALK;
+        if(urgent||run+hop>=Math.max(3,walk)){
+            if(hop>=3&&hop*2>=run)return Gait.RUN_JUMP;
+            return Gait.RUN;
+        }
+        return Gait.WALK;
+    }
+    static double speed(Gait gait){return switch(gait){
+        case IDLE,WALK -> .25;
+        case RUN,RUN_JUMP -> .32;
+        case CROUCH -> .085;
+    };}
+}
