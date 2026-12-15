@@ -1,0 +1,5 @@
+# Player visual horizon — 16 chunks
+- Solo humanoid scans the loaded world with a 256 block maximum ray length, eight rays every two ticks, retaining bounded visible observations of timber, coal, iron, diamond and rock faces. Unloaded chunks stop rays; no forced loading. Sampling approximates looking around, not an exact rendered player viewport.
+- Existing illumination and vanilla first-hit occlusion are retained. No hidden ore search is added. Nearby block recognition now scans 12 blocks horizontally and -6/+8 vertically.
+- Distant visible resources can create a SCOUT approach dependency. Exploration samples local navigable waypoints biased toward observed resources; failed visual guides are temporarily rejected. Rock faces are terrain cues, not confirmed cave entrances.
+- Physical interaction reach, navigation range, item pickup, combat and existing resource/permission rules are unchanged. A server with fewer loaded chunks cannot supply a full 16 chunk horizon. Performance and recognition coverage must be measured in Minecraft; no full build or runtime test was executed here.
