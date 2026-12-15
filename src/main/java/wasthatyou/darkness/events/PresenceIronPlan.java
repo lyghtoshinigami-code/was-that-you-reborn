@@ -65,7 +65,7 @@ final class PresenceIronPlan {
                 chain.add(REFINE);
                 if(supply.rawIron()==0) {
                     chain.add(ORE);
-                    if(supply.torches()<4&&!exposedOre) chain.add(TORCH);
+                    if(supply.torches()<8&&!exposedOre) chain.add(TORCH);
                     else if(supply.search()) chain.add(SCOUT);
                 }
             }

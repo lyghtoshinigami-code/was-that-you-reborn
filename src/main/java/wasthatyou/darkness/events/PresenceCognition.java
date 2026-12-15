@@ -45,8 +45,11 @@ final class PresenceCognition {
             if(v.houseBoards&&next==OTHER)dps.offer(Goal.CRAFT,shelterWindow&&s.logs()>=6?92:35,"house_boards");
             if(v.canSmelt&&(next==OTHER||next==REFINE||next==TEND||next==CHARCOAL||v.foodPrep))dps.offer(Goal.SMELT,72,"furnace");
             if(v.placeFurnace&&(next==OTHER||next==SET_KILN||v.foodPrep))dps.offer(Goal.FURNACE,65,"place_furnace");
-            if(v.need!=Goal.NONE && (v.foodPrep||next==OTHER))
-                dps.offer(v.need,v.foodPrep?83+(17-v.hunger)*4:64,v.foodPrep?"prepare_food":"maintenance");
+            if(v.need!=Goal.NONE && (v.foodPrep||next==OTHER)){
+                if(v.need==Goal.WOOD&&(!v.tree||!available(Goal.WOOD,now)))
+                    dps.offer(Goal.EXPLORE,v.foodPrep?110+(17-v.hunger)*4:64,"seek_fuel_wood");
+                else dps.offer(v.need,v.foodPrep?83+(17-v.hunger)*4:64,v.foodPrep?"prepare_food":"maintenance");
+            }
             if(next==OTHER){
                 if(s.pick()>0 && s.stone()<12)dps.offer(Goal.MINE,42,"stone_reserve");
                 else if(s.torches()>=4)dps.offer(Goal.MINE,28,"resources");
@@ -66,7 +69,7 @@ final class PresenceCognition {
                     // Keep the missing dependency in the plan while exploring its prerequisite.
                     if(next==SET_KILN||next==SET_TABLE||next==SHELTER)
                         dps.offer(Goal.EXPLORE,94,"find_worksite_"+next);
-                    else if(next==LOG&&!v.tree||next==ORE||next==COAL||next==DIAMOND||next==SEEDS||next==SOW||next==SCOUT||next==STONE)
+                    else if(next==LOG||next==ORE||next==COAL||next==DIAMOND||next==SEEDS||next==SOW||next==SCOUT||next==STONE)
                         dps.offer(Goal.EXPLORE,88,"seek_"+next);
                     else {
                         if(s.pick()>0&&s.stone()<8)dps.offer(Goal.MINE,55,"prepare_stone_reserve");

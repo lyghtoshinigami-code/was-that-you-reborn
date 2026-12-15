@@ -56,7 +56,9 @@ final class PresenceSurvival {
         boolean ready=f!=null&&(!f.getItem(1).isEmpty()||l.getBlockState(known).getValue(net.minecraft.world.level.block.AbstractFurnaceBlock.LIT));
         return PresenceIronPlan.resolve(stock,new PresenceIronPlan.Supply(stock.logs(),stock.planks(),stock.sticks(),stock.stone(),stock.torches(),total(b,inv,PresenceSurvival::coal),stock.rawIron(),stock.iron(),cost,tools,knowsCraftingTable(b,l),total(b,inv,x->x.is(Items.CRAFTING_TABLE))>0,known!=null,total(b,inv,x->x.is(Items.FURNACE))>0,f!=null&&!f.getItem(2).isEmpty(),f!=null&&!f.getItem(0).isEmpty(),ready,search),exposedOre,visibleCoal);
     }
-    private boolean hasFuel(OtherPresenceEntity b,SimpleContainer inv){return total(b,inv,this::fuel)>0;}
+    boolean hasFuel(OtherPresenceEntity b,SimpleContainer inv){return total(b,inv,this::fuel)>0;}
+    boolean foodNeedsFuel(OtherPresenceEntity b,SimpleContainer inv){return hunger<17&&hasCookableFood(b,inv)&&!hasFuel(b,inv);}
+    boolean retainFurnaceForFood(OtherPresenceEntity b,SimpleContainer inv){return hunger<17&&hasCookableFood(b,inv);}
     private BlockPos ownFurnace(ServerLevel l){
         var pos=PresenceMemory.get(l).workFurnace(l);
         if(pos!=null&&l.hasChunkAt(pos)&&!(l.getBlockEntity(pos) instanceof FurnaceBlockEntity)){PresenceMemory.get(l).rememberFurnace(l,null);return null;}
@@ -304,6 +306,7 @@ final class PresenceSurvival {
         if(!pick)return G;
         if(hunger<17&&hasCookableFood(b,inv)){
             if(needsSmelting(b,l,inv))return PresencePlayerBrain.Goal.SMELT;
+            if(!hasFuel(b,inv))return PresencePlayerBrain.Goal.WOOD;
             if(shouldPlaceFurnace(b,l,inv))return PresencePlayerBrain.Goal.FURNACE;
         }
         if(needsLight(b,inv)&&total(b,inv,PresenceSurvival::coal)>0){
@@ -346,7 +349,7 @@ final class PresenceSurvival {
         return wantsFurnace(body,inventory)&&total(body,inventory,x->usefulSmeltingInput(body,inventory,x))>0&&hasFuel(body,inventory)&&knownFurnace(body,level)!=null;
     }
     boolean shouldPlaceFurnace(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
-        return total(body,inventory,x->x.is(Items.FURNACE))>0&&wantsFurnace(body,inventory)&&knownFurnace(body,level)==null;
+        return PresenceStationCommitment.canPlace(total(body,inventory,x->x.is(Items.FURNACE))>0,knownFurnace(body,level)!=null,total(body,inventory,x->usefulSmeltingInput(body,inventory,x))>0,hasFuel(body,inventory));
     }
     private static boolean stationGround(ServerLevel level,BlockPos pos){
         return level.hasChunkAt(pos)&&level.hasChunkAt(pos.below())&&level.getWorldBorder().isWithinBounds(pos)&&level.getBlockState(pos).isAir()&&level.getFluidState(pos).isEmpty()&&level.getBlockState(pos.below()).isSolidRender(level,pos.below());

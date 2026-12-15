@@ -63,6 +63,9 @@ final class PresencePortableStations {
         pause(b,l);target=null;retryAt=age+160;status=why;b.getNavigation().stop();return false;
     }
     boolean beforeDeparture(OtherPresenceEntity b,ServerLevel l,int age,String goal){
+        return beforeDeparture(b,l,age,goal,false);
+    }
+    boolean beforeDeparture(OtherPresenceEntity b,ServerLevel l,int age,String goal,boolean foodCommitment){
         String dim=l.dimension().location().toString();
         if(!dim.equals(dimension)){dimension=dim;target=null;pending=null;progress=0;retryAt=age;}
         if(pending!=null){
@@ -75,11 +78,12 @@ final class PresencePortableStations {
             if(age<retryAt||!PresenceStability.departure(goal))return false;
             var mem=PresenceMemory.get(l);var table=mem.workTable(l);var furnace=mem.workFurnace(l);
             if(eligible(b,l,table,false)&&b.distanceToSqr(Vec3.atCenterOf(table))<=144){target=table;}
-            else if(eligible(b,l,furnace,true)&&b.distanceToSqr(Vec3.atCenterOf(furnace))<=144){target=furnace;}
+            else if(PresenceStationCommitment.canPackForGoal(goal,foodCommitment)&&eligible(b,l,furnace,true)&&b.distanceToSqr(Vec3.atCenterOf(furnace))<=144){target=furnace;}
             else return false;
             started=age;progress=0;
         }
         boolean furnace=PresenceMemory.get(l).ownsFurnace(l,target);
+        if(furnace&&!PresenceStationCommitment.canPackForGoal(goal,foodCommitment))return fail(b,l,age,"station_reserved_for_food");
         if(age-started>240||!eligible(b,l,target,furnace))return fail(b,l,age,"recovery_deferred");
         var q=target;var at=Vec3.atCenterOf(q);
         status="recovering_"+(furnace?"furnace":"table");

@@ -37,7 +37,7 @@ final class PresencePlayerBrain {
         if(canCraft&&available(Goal.CRAFT,tick))return Goal.CRAFT;
         return Goal.EXPLORE;
     }
-    void start(Goal next,int tick){pausedAt=-1;goal=next;deadline=tick+(next==Goal.EXPLORE?520:next==Goal.COLLECT?180:next==Goal.SMELT?2400:next==Goal.MINE?3600:next==Goal.WOOD?1800:440);}
+    void start(Goal next,int tick){pausedAt=-1;goal=next;deadline=tick+(next==Goal.EXPLORE?520:next==Goal.COLLECT?180:next==Goal.SMELT?2400:next==Goal.MINE?7200:next==Goal.WOOD?1800:440);}
     void finish(int tick,boolean success){
         pausedAt=-1;
         if(goal!=Goal.NONE){
