@@ -80,10 +80,35 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     private int nextExternalLease;
     private final PresenceHybridPolicy hybridPolicy=new PresenceHybridPolicy();
     private String hybridLeaseKey="";
+    private PresenceProgression.Stage progressionLease;
+    private int nextProgressionReview,progressionWindow;
+    private String progressionStatus="unassessed";
     boolean hybridRejected(BlockPos pos){return playerVision.rejected(pos,age)||rejectedRoutes.getOrDefault(pos,0)>age;}
     void hybridReject(BlockPos pos){playerVision.reject(pos,age);}
     private BlockPos hybridBrush;
     private int hybridBrushUntil;
+    private boolean tryProgression(ServerLevel l){
+        if(!solo||instruction!=PresenceTraining.Intent.FREE||age<nextProgressionReview||age<progressionWindow)return false;
+        nextProgressionReview=age+10;
+        var stage=PresenceProgression.next(PresenceProgressionInventory.read(this,inventory));
+        progressionStatus=stage.name();
+        if(!PresenceProgression.canInterrupt(stage,playerBrain.goal().name())||
+            age<nextExternalLease||!external.mayStart(age)||externalEnabled()||mineReturning||returningHome||
+            survival.portable.busy()||isUsingItem()||isInWater()||isInLava()||isOnFire()||visionDark||
+            survival.hunger()<=6||getHealth()<getMaxHealth()*.5f||
+            !l.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING))return false;
+        String key="progress:"+stage.name();
+        if(!hybridPolicy.available(key,age))return false;
+        var item=PresenceProgressionInventory.item(stage);
+        if(item==null)return false;
+        // Pause optional native work, do not erase the intention on executor failure.
+        if(!startHybridLease(l,key))return false;
+        progressionLease=stage;
+        external.assign(item,stage==PresenceProgression.Stage.TORCHES?8:1,age);
+        external.extendLease(age,PresenceProgression.essential(stage)?4800:6000);
+        OtherPresenceConfig.log("HYBRID PROGRESSION stage="+stage+" prior="+playerBrain.goal()+" stock="+progressionStatus);
+        return true;
+    }
     private boolean tryExternalLease(ServerLevel l,PresenceKnowledge step){
         if(age<nextExternalLease||!external.mayStart(age)||externalEnabled()||mineReturning||returningHome||
             survival.portable.busy()||isUsingItem()||isInWater()||isInLava()||isOnFire()||visionDark||
@@ -100,7 +125,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     private boolean startHybridLease(ServerLevel l,String key){
         interruptMotion(l);woodPath=null;
         if(!external.start(inventory,survival.hunger(),age)){nextExternalLease=age+200;return false;}
-        hybridLeaseKey=key;playerBrain.suspend(age);
+        hybridLeaseKey=key;progressionLease=null;playerBrain.suspend(age);
         getEntityData().set(EXTERNAL_PRESENTATION,true);
         inventory.clearContent();
         for(var slot:new net.minecraft.world.entity.EquipmentSlot[]{net.minecraft.world.entity.EquipmentSlot.MAINHAND,net.minecraft.world.entity.EquipmentSlot.OFFHAND,net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET})super.setItemSlot(slot,net.minecraft.world.item.ItemStack.EMPTY);
@@ -123,6 +148,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     }
     private void yieldExternal(ServerLevel l,boolean success,String reason){
         BlockPos brush=external.obstruction();
+        var stage=progressionLease;progressionLease=null;
         boolean route=external.routeLease();BlockPos waypoint=external.routeDestination();
         int food=external.hunger.getFoodLevel();
         external.pauseForNative();flushCarried();external.release();
@@ -130,7 +156,24 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         PresenceMemory.get(l).restoreInventory(inventory,this);survival.acceptExternalHunger(food);
         stopInputs();progressWatch.reset();resumeWork();nextExternalLease=age+20;
         boolean preempted=reason.startsWith("native_");
+        if(stage!=null&&success){
+            var next=PresenceProgression.next(PresenceProgressionInventory.read(this,inventory));
+            success=next!=stage; // Real usable equipment or light, not a callback alone.
+            if(!success)reason="progression_receipt_unverified";
+        }
         hybridPolicy.externalResult(hybridLeaseKey,age,success,preempted);hybridLeaseKey="";
+        if(stage!=null){
+            progressionStatus=PresenceProgression.next(PresenceProgressionInventory.read(this,inventory)).name();
+            progressionWindow=age+(success?(PresenceProgression.essential(stage)?20:240):preempted?60:80);
+            OtherPresenceConfig.log("HYBRID PROGRESSION RESULT stage="+stage+" success="+success+" next="+progressionStatus+" reason="+reason);
+            if(success){
+                // A new tool changes the strategic state. Replan optional work from
+                // the inventory rather than falsely report the native goal complete.
+                playerBrain.interrupt();PresenceMemory.get(l).experience().clearIntent();
+                cancelWood(l);woodPath=null;exploreTarget=null;visualGuide=null;leisureTarget=null;
+                resourceTarget=null;foodTarget=null;lastResult="progression_receipt";stopInputs();return;
+            }
+        }
         OtherPresenceConfig.log("HYBRID NATIVE goal="+playerBrain.goal()+" success="+success+" reason="+reason);
         if(success&&!route&&(playerBrain.goal()!=PresencePlayerBrain.Goal.MINE||mineStock()>=mineTargetStock)){
             lastResult="external_receipt";endPlayerGoal(l,true);
@@ -374,7 +417,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     public boolean playerLikeTarget(){return soloActive()&&ManifestationController.owns(this);}
     String diagnostics(){
         return String.format(java.util.Locale.ROOT,"training=%s action=%s instruction=%s curiosity=%.2f caution=%.2f confidence=%.2f boredom=%.2f persistence=%.2f wood=%s route=%s head=%s inventory=%s phase=%s result=%s failedTargets=%d gait=%s context=%s habits=%d/%d/%d/%d",
-            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" survival="+survival.status()+" brain="+playerBrain.status(age)+" solo="+solo+" home="+(level() instanceof ServerLevel l?PresenceMemory.get(l).home(l):null)+" affect="+temperament.status()+String.format(java.util.Locale.ROOT," anger=%.2f angerTarget=%s",temperament.anger().level(age),temperament.anger().target(age))+" dark="+visionDark+" house="+houseProject.status()+" mine="+(autonomousMining?(seekingCoal?"coal":seekingDiamond?"diamond":seekingStone?"stone":"ore")+":"+mineStock()+"/"+mineTargetStock+" stairs="+stairDepth+" next="+stairFoot:"none")+" strategy="+(level() instanceof ServerLevel ml?PresenceMemory.get(ml).spatial().status():"none")+" autonomy="+autonomy.status()+" farm="+farm.status()+" advisor="+expedition.status()+" step="+cognition.step()+" swimming="+waterTravel.status()+" engineering="+engineering.status()+" dps="+priorities.status()+" ironTask="+ironTask+" vision="+playerVision.status()+" torches="+torchSupply()+" cave="+caveTarget+" discoveredCave="+noticedCave+" caveLegs="+caveLegs+" traversal="+traversal.status()+" recovery="+recovery.status()+" replans="+progressWatch.repairs()+" mineReturn="+mineReturning+" returning="+returningHome+" lastHomeNight="+(level() instanceof ServerLevel sl?PresenceMemory.get(sl).lastHomeNight():-1);
+            training,curiosity.action,instruction,curiosity.curiosity,curiosity.caution,curiosity.confidence,curiosity.boredom,curiosity.persistence,woodTarget,!getNavigation().isDone(),gaze,inventory,planPhase,lastResult,failedWood.size(),gait,gaitContext,learnedWalk,learnedRun,learnedHop,learnedSneak)+" progression="+progressionStatus+" survival="+survival.status()+" brain="+playerBrain.status(age)+" solo="+solo+" home="+(level() instanceof ServerLevel l?PresenceMemory.get(l).home(l):null)+" affect="+temperament.status()+String.format(java.util.Locale.ROOT," anger=%.2f angerTarget=%s",temperament.anger().level(age),temperament.anger().target(age))+" dark="+visionDark+" house="+houseProject.status()+" mine="+(autonomousMining?(seekingCoal?"coal":seekingDiamond?"diamond":seekingStone?"stone":"ore")+":"+mineStock()+"/"+mineTargetStock+" stairs="+stairDepth+" next="+stairFoot:"none")+" strategy="+(level() instanceof ServerLevel ml?PresenceMemory.get(ml).spatial().status():"none")+" autonomy="+autonomy.status()+" farm="+farm.status()+" advisor="+expedition.status()+" step="+cognition.step()+" swimming="+waterTravel.status()+" engineering="+engineering.status()+" dps="+priorities.status()+" ironTask="+ironTask+" vision="+playerVision.status()+" torches="+torchSupply()+" cave="+caveTarget+" discoveredCave="+noticedCave+" caveLegs="+caveLegs+" traversal="+traversal.status()+" recovery="+recovery.status()+" replans="+progressWatch.repairs()+" mineReturn="+mineReturning+" returning="+returningHome+" lastHomeNight="+(level() instanceof ServerLevel sl?PresenceMemory.get(sl).lastHomeNight():-1);
     }
     boolean startLesson(ServerPlayer p){
         if(!trainingFor(p)||!ManifestationController.owns(this))return false;
@@ -2529,13 +2572,15 @@ public final class OtherPresenceEntity extends PathfinderMob implements
                     regrouping=false;stopInputs();curiosity.action=PresenceCuriosity.Action.WATCH;curiosity.nextDecision=age+40;
                 }
                 if(regrouping){planPhase="regroup";if(age%20==0)getNavigation().moveTo(p,1.1);}
-                else playerTick(l,p);
+                else if(!tryProgression(l))playerTick(l,p);
             }
         }
+        // Ownership may have changed during WORK. Do not let native inventory
+        // or equipment routines run against the external inventory this tick.
+        if(externalEnabled())return;
         if(age%10==0&&!isUsingItem()&&(next==PresenceControl.Owner.WORK||next==PresenceControl.Owner.RETURN)){
             equipObservedTorch(l,p);survival.equipArmor(this,l,inventory);
         }
-        if(externalEnabled())return; // Lease acquired by WORK; no native watchdog or movement this tick.
         if(next==PresenceControl.Owner.WORK||next==PresenceControl.Owner.RETURN||next==PresenceControl.Owner.RECOVERY
                 ||next==PresenceControl.Owner.SURVIVAL||next==PresenceControl.Owner.LIGHT)
             superviseProgress(l,next==PresenceControl.Owner.SURVIVAL,next==PresenceControl.Owner.RECOVERY);

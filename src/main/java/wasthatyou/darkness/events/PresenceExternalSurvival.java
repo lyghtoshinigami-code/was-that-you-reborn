@@ -335,6 +335,7 @@ final class PresenceExternalSurvival {
         leaseItem=item;leaseCount=count(item)+additional;leaseUntil=age+2400;
         leaseDone=false;leaseSuccess=false;leaseReason="";obstruction=null;
     }
+    void extendLease(int age,int duration){leaseUntil=age+Math.max(2400,Math.min(6000,duration));}
     void assignRoute(BlockPos destination,int age){
         leaseSerial++;leaseDestination=destination.immutable();routeSubmitted=false;
         leaseItem=null;leaseCount=0;leaseUntil=age+360;leaseDone=false;leaseSuccess=false;leaseReason="";obstruction=null;
@@ -387,7 +388,7 @@ final class PresenceExternalSurvival {
             controller.getBaritoneSettings().mineGoalUpdateInterval.set(0);
             controller.getBaritoneSettings().mineScanDroppedItems.set(false);
             state="ready";target=null;retryAt=age;recovering=false;recoveryAttempts=0;rejected.entrySet().removeIf(x->x.getValue()<=age);trail.clear();escapingPit=false;lastDryFooting=waterEntry=null;wetSince=-1;shoreRetryAt=0;shoreReturn=false;fault.reset();faultSuspended=false;resetEvidence(age);
-            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6 / entity-placement-v7 / organic-travel-v8 / shore-awareness-v9 / native-authority-v10 / cooperative-execution-v11");
+            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6 / entity-placement-v7 / organic-travel-v8 / shore-awareness-v9 / native-authority-v10 / cooperative-execution-v11 / progression-authority-v12");
             return true;
         }catch(RuntimeException|LinkageError e){
             reportFault("start",e);leaseDisabled=true;halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();
@@ -463,7 +464,9 @@ final class PresenceExternalSurvival {
         boolean precise=sneaking||jumping||input.isInputForcedDown(Input.SPRINT)||
             input.isInputForcedDown(Input.CLICK_LEFT)||input.isInputForcedDown(Input.CLICK_RIGHT)||interaction.isMining()||body.isUsingItem();
         boolean relaxed=relaxedTravel(f,s,precise);
-        float scale=(sneaking?.09f:.3f)*rhythm.sample(relaxed,f!=0||s!=0,body.tickCount,body.getId());
+        // Automatone calculates timings against its own input magnitude. Keep
+        // the proven V2 physical contract; naturality remains visual.
+        float scale=sneaking?.09f:.3f;
         body.setExternalRelaxed(relaxed);
         body.setSpeed((float)body.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
         body.setZza(scale*f);body.setXxa(scale*s);
