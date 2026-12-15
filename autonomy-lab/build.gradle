@@ -86,6 +86,9 @@ dependencies {
         // the upstream nested jars as expected by Fabric Loader.
         modRuntimeOnly 'maven.modrinth:architectury-api:Pzc2FP5K'
         modRuntimeOnly 'maven.modrinth:forge-config-api-port:N5qzq0XV'
+        // Plain Java libraries used by both Smart NPC and Forge Config API Port.
+        runtimeOnly 'com.electronwill.night-config:core:3.8.0'
+        runtimeOnly 'com.electronwill.night-config:toml:3.8.0'
         // No WTY patches or competing AI controllers in this baseline.
         modRuntimeOnly 'maven.modrinth:TDrjCMDo:vcWXOzhc'
     } else {
