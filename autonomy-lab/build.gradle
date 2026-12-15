@@ -131,3 +131,13 @@ if (engine == 'mineagent') {
     }
     tasks.named('runClient') { dependsOn 'prepareMineAgentLab' }
 }
+
+if (engine == 'mineagent') {
+    sourceSets.test.java.srcDir 'src/mineagent/test'
+    tasks.register('verifyOllamaHistory', JavaExec) {
+        dependsOn tasks.named('testClasses')
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = 'wasthatyou.lab.OllamaHistoryCheck'
+    }
+    tasks.named('runClient') { dependsOn 'verifyOllamaHistory' }
+}
