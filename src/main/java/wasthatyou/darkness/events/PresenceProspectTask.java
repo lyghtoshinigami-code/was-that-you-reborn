@@ -57,12 +57,13 @@ public final class PresenceProspectTask extends Task {
             if(destination!=null&&now>=deadline&&pos.distSqr(destination)>4&&presence!=null)presence.externalRejectWorksite(destination);
             int depth=diamond()?-48:coal()?48:32;
             depth=Math.max(l.getMinBuildHeight()+8,Math.min(l.getMaxBuildHeight()-8,depth));
-            int dy=Math.max(-5,Math.min(5,depth-pos.getY()));
+            // Shallow diagonal legs; avoid asking the pathfinder to dig a deep pit.
+            int dy=Math.max(-2,Math.min(2,depth-pos.getY()));
             var dirs=new Direction[]{Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST};
             destination=null;
             int first=Math.floorMod(body.getUUID().hashCode()+legs++,4);
             for(int i=0;i<4;i++){
-                var q=pos.relative(dirs[(first+i)%4],10).offset(0,dy,0);
+                var q=pos.relative(dirs[(first+i)%4],12).offset(0,dy,0);
                 if(l.hasChunkAt(q)&&(presence==null||!presence.externalRejectedWorksite(q))){destination=q.immutable();break;}
             }
             deadline=now+400;

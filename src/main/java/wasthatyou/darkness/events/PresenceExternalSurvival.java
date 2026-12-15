@@ -41,6 +41,10 @@ final class PresenceExternalSurvival {
     private BlockPos recoverySite;
     private Vec3 glanceTarget;
     private String lastTaskTree="";
+    private final java.util.ArrayDeque<BlockPos> trail=new java.util.ArrayDeque<>();
+    private BlockPos trappedOrigin;
+    private int crouchedSince=-1,escapeFailures;
+    private boolean escapingPit;
     boolean rejected(BlockPos pos,int age){return rejected.getOrDefault(pos,0)>age;}
     void reject(BlockPos pos,int age){
         if(pos==null)return;
@@ -57,7 +61,7 @@ final class PresenceExternalSurvival {
     }
     private void resetEvidence(int age){
         guard.reset(age);progressOrigin=body.position();lastMining=null;bestBreakStage=-1;
-        lastInventoryHash=inventoryEvidence();
+        lastInventoryHash=inventoryEvidence();crouchedSince=-1;
     }
     private boolean movementRequested(){
         var input=controller.getBaritone().getInputOverrideHandler();
@@ -75,10 +79,33 @@ final class PresenceExternalSurvival {
         });
         return result[0];
     }
+    private void recordTrail(ServerLevel l){
+        var pos=body.blockPosition();
+        if(!body.onGround()||!OtherPresenceEvents.validGround(l,pos)||pos.equals(trail.peekLast()))return;
+        trail.addLast(pos.immutable());while(trail.size()>48)trail.removeFirst();
+    }
+    private boolean openStep(ServerLevel l,BlockPos q,int age){
+        if(!l.hasChunkAt(q)||rejected(q,age)||!OtherPresenceEvents.validGround(l,q))return false;
+        if(!l.getFluidState(q).isEmpty()||!l.getFluidState(q.above()).isEmpty())return false;
+        return l.noCollision(body,body.getBoundingBox().move(Vec3.atBottomCenterOf(q).subtract(body.position())));
+    }
+    private boolean inPocket(ServerLevel l,int age){
+        var origin=body.blockPosition();
+        if(body.isInWater()||body.isInLava()||!body.onGround())return false;
+        for(var d:Direction.Plane.HORIZONTAL)if(openStep(l,origin.relative(d),age))return false;
+        return true;
+    }
+    private void clearPhysicalInputs(){
+        if(controller!=null)controller.getBaritone().getInputOverrideHandler().clearAllKeys();
+        body.setShiftKeyDown(false);body.setSprinting(false);body.setJumping(false);
+        body.setXxa(0);body.setZza(0);body.setSpeed(0);
+        body.setXRot(net.minecraft.util.Mth.clamp(body.getXRot(),-25f,25f));
+    }
     private void observeProgress(ServerLevel l,int age){
         if(age%5!=0)return;
+        recordTrail(l);
         var chain=controller.getTaskRunner().getCurrentTaskChain();
-        if(chain==null||!"User Tasks".equals(chain.getName())){
+        if(chain!=null&&!"User Tasks".equals(chain.getName())){
             resetEvidence(age);return;
         }
         var root=controller.getUserTaskChain().getCurrentTask();
@@ -94,49 +121,95 @@ final class PresenceExternalSurvival {
         boolean moving=movementRequested();
         boolean planning=controller.getBaritone().getPathingBehavior().getInProgress().isPresent();
         boolean slowWork=lastTaskTree.toLowerCase(java.util.Locale.ROOT).contains("smelt");
-        var decision=guard.sample(age,moved||inventoryChanged||miningProgress,moving,planning||slowWork||body.isUsingItem());
-        if(decision==PresenceProgressGuard.Decision.RECOVER)beginRecovery(l,age);
+        boolean progress=moved||inventoryChanged||miningProgress;
+        boolean crouchedDown=body.isShiftKeyDown()&&body.getXRot()>45;
+        if(progress||!crouchedDown)crouchedSince=-1;
+        else if(crouchedSince<0)crouchedSince=age;
+        boolean trapped=inPocket(l,age);
+        var decision=guard.sample(age,progress,moving,planning||slowWork||body.isUsingItem());
+        if(decision==PresenceProgressGuard.Decision.RECOVER||
+            (crouchedSince>=0&&age-crouchedSince>=(trapped?60:100)&&!body.isUsingItem()&&!slowWork))
+            beginRecovery(l,age,trapped||crouchedDown);
     }
     private BlockPos recoveryWaypoint(ServerLevel l,int age){
         BlockPos origin=body.blockPosition();
         Direction facing=body.getDirection();
         Direction[] order={facing.getOpposite(),facing.getClockWise(),facing.getCounterClockWise(),facing};
+        // Prefer a real exit already traversed, or a step up rather than another descent.
+        if(escapingPit){
+            for(int dy=1;dy<=2;dy++)for(var d:order){
+                var q=origin.relative(d).above(dy);
+                if(openStep(l,q,age))return q.immutable();
+            }
+            var it=trail.descendingIterator();
+            while(it.hasNext()){
+                var q=it.next();
+                if(q.getY()>=origin.getY()&&q.distSqr(origin)>=4&&q.distSqr(origin)<=144&&openStep(l,q,age))return q;
+            }
+        }
         for(int i=0;i<order.length;i++){
             var d=order[(i+Math.max(0,recoveryAttempts-1))%order.length];
             for(int distance=2;distance>=1;distance--){
-                var q=origin.relative(d,distance);
-                if(!l.hasChunkAt(q)||rejected(q,age)||!OtherPresenceEvents.validGround(l,q))continue;
-                var delta=Vec3.atBottomCenterOf(q).subtract(body.position());
-                if(!l.noCollision(body,body.getBoundingBox().move(delta)))continue;
-                return q.immutable();
+                for(int dy=0;dy<=1;dy++){
+                    var q=origin.relative(d,distance).above(dy);
+                    if(openStep(l,q,age))return q.immutable();
+                }
+            }
+        }
+        // A sealed pocket has no standable side. Request a short uphill excavation
+        // through ordinary terrain using the external motor, never a teleport.
+        if(escapingPit){
+            for(int i=0;i<order.length;i++){
+                var d=order[(i+escapeFailures)%order.length];
+                var q=origin.relative(d).above();
+                if(rejected(q,age)||!l.hasChunkAt(q)||!l.hasChunkAt(q.above()))continue;
+                if(!l.getBlockState(q.below()).isFaceSturdy(l,q.below(),Direction.UP))continue;
+                if(escapeTerrain(l,q)&&escapeTerrain(l,q.above()))return q.immutable();
             }
         }
         return null;
     }
-    private void beginRecovery(ServerLevel l,int age){
+    private boolean escapeTerrain(ServerLevel l,BlockPos pos){
+        if(!l.hasChunkAt(pos)||!l.getFluidState(pos).isEmpty()||l.getBlockEntity(pos)!=null)return false;
+        var s=l.getBlockState(pos);
+        return s.isAir()||s.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)||
+            s.is(net.minecraft.tags.BlockTags.DIRT)||s.is(net.minecraft.world.level.block.Blocks.GRAVEL);
+    }
+    private void beginRecovery(ServerLevel l,int age,boolean pocket){
         var site=currentWorksite();
         if(site!=null){
             reject(site,age);
             controller.getBlockScanner().requestBlockUnreachable(site,1);
         }
         recoveryAttempts++;
-        OtherPresenceConfig.log("EXTERNAL RECOVERY attempt="+recoveryAttempts+" site="+site+" tasks="+lastTaskTree);
-        controller.stop();target=null;finished=false;body.externalOutcome(false);
-        recoverySite=recoveryWaypoint(l,age);
+        escapingPit=pocket;trappedOrigin=body.blockPosition();escapeFailures=0;
+        OtherPresenceConfig.log("EXTERNAL RECOVERY attempt="+recoveryAttempts+" pocket="+pocket+" origin="+trappedOrigin+" site="+site+" tasks="+lastTaskTree);
+        controller.stop();clearPhysicalInputs();target=null;finished=false;body.externalOutcome(false);
         resetEvidence(age);
-        if(recoverySite==null){
-            retryAt=age+Math.min(100,20+recoveryAttempts*10);state="recovery_replan";return;
-        }
-        recovering=true;recoveryFinished=false;recoveryUntil=age+80;
-        state="recovery_reposition";
-        // Only reposition through the same upstream pathing owner, not native MoveControl.
-        controller.runUserTask(new GetToBlockTask(recoverySite,false),()->recoveryFinished=true);
+        startEscapeLeg(l,age);
     }
-    private void finishRecovery(int age){
-        boolean reached=recoverySite!=null&&body.blockPosition().distSqr(recoverySite)<=1;
+    private void startEscapeLeg(ServerLevel l,int age){
+        recoverySite=recoveryWaypoint(l,age);
+        if(recoverySite==null){
+            recovering=false;escapingPit=false;
+            retryAt=age+Math.min(100,20+recoveryAttempts*10);state="recovery_no_exit";
+            OtherPresenceConfig.log("EXTERNAL ESCAPE no viable waypoint origin="+body.blockPosition());return;
+        }
+        recovering=true;recoveryFinished=false;recoveryUntil=age+(escapingPit?240:100);
+        state=escapingPit?"recovery_escape":"recovery_reposition";
+        controller.runUserTask(new PresenceEscapeTask(recoverySite),()->recoveryFinished=true);
+        OtherPresenceConfig.log("EXTERNAL ESCAPE goal="+recoverySite+" attempt="+escapeFailures);
+    }
+    private void finishRecovery(ServerLevel l,int age){
+        boolean reached=recoverySite!=null&&body.blockPosition().equals(recoverySite);
         if(!reached)reject(recoverySite,age);
-        controller.stop();recovering=false;recoveryFinished=false;recoverySite=null;
+        controller.stop();clearPhysicalInputs();recovering=false;recoveryFinished=false;recoverySite=null;
+        if(escapingPit&&++escapeFailures<4&&inPocket(l,age)){
+            startEscapeLeg(l,age);return;
+        }
+        escapingPit=false;
         retryAt=age+Math.min(60,12+recoveryAttempts*6);state="recovery_replan";resetEvidence(age);
+        OtherPresenceConfig.log("EXTERNAL ESCAPE result="+reached+" from="+trappedOrigin+" now="+body.blockPosition());
     }
     private void idleAttention(ServerPlayer p,int age){
         if(age>=nextGlance&&p!=null&&!p.isSpectator()&&body.distanceToSqr(p)<=144&&body.perceives(p)){
@@ -179,13 +252,14 @@ final class PresenceExternalSurvival {
             ConversationManager.despwnCompanion(body.getUUID());
             PlayerEngineController.staticAPIServices.remove(body.getUUID());
             controller.getBaritoneSettings().allowParkourPlace.set(false);
+            controller.getBaritoneSettings().allowDownward.set(false);
             controller.getBaritoneSettings().legitMine.set(true);
             controller.getBaritoneSettings().legitMineIncludeDiagonals.set(false);
             controller.getBaritoneSettings().forceInternalMining.set(false);
             controller.getBaritoneSettings().mineGoalUpdateInterval.set(0);
             controller.getBaritoneSettings().mineScanDroppedItems.set(false);
-            state="ready";target=null;retryAt=age;recovering=false;recoveryAttempts=0;rejected.clear();resetEvidence(age);
-            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4");
+            state="ready";target=null;retryAt=age;recovering=false;recoveryAttempts=0;rejected.clear();trail.clear();escapingPit=false;resetEvidence(age);
+            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5");
             return true;
         }catch(RuntimeException|LinkageError e){
             halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();
@@ -224,7 +298,7 @@ final class PresenceExternalSurvival {
     // native MoveControl must not reset them on the next AI step.
     void applyMovement(){
         if(controller==null||(target==null&&!recovering)){
-            body.setSpeed(0);body.setZza(0);body.setXxa(0);body.setJumping(false);return;
+            body.setSpeed(0);body.setZza(0);body.setXxa(0);body.setJumping(false);body.setShiftKeyDown(false);body.setSprinting(false);return;
         }
         var input=controller.getBaritone().getInputOverrideHandler();
         var forward=com.player2.playerengine.automaton.api.utils.input.Input.MOVE_FORWARD;
@@ -244,21 +318,21 @@ final class PresenceExternalSurvival {
     void tick(ServerLevel l,int age,ServerPlayer player){
         if(!active||controller==null)return;
         if(!l.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)){
-            if(target!=null||recovering){controller.stop();target=null;recovering=false;}
+            if(target!=null||recovering){controller.stop();clearPhysicalInputs();target=null;recovering=false;escapingPit=false;}
             state="permission_blocked";return;
         }
         try{
             interaction.update();inventory.updateItems();hunger.update(body);
             if(age%40==0)rejected.entrySet().removeIf(x->x.getValue()<=age);
             if(recovering){
-                if(recoveryFinished||age>=recoveryUntil)finishRecovery(age);
+                if(recoveryFinished||age>=recoveryUntil)finishRecovery(l,age);
                 else controller.serverTick();
                 return;
             }
             if(target!=null&&(count(target)>=targetCount||finished||age>=deadline)){
                 boolean ok=count(target)>=targetCount;
                 OtherPresenceConfig.log("EXTERNAL RESULT item="+target+" success="+ok);
-                controller.stop();target=null;finished=false;retryAt=age+(ok?20:200);
+                controller.stop();clearPhysicalInputs();target=null;finished=false;retryAt=age+(ok?20:200);
                 body.externalOutcome(ok);if(ok)recoveryAttempts=0;resetEvidence(age);
             }
             if(target==null&&age>=retryAt){
@@ -282,12 +356,12 @@ final class PresenceExternalSurvival {
     }
     void halt(){
         if(controller!=null){
-            try{controller.stop();}catch(RuntimeException|LinkageError e){OtherPresenceConfig.log("EXTERNAL stop "+e);}
+            try{controller.stop();clearPhysicalInputs();}catch(RuntimeException|LinkageError e){OtherPresenceConfig.log("EXTERNAL stop "+e);}
             controller=null;
         }
         ConversationManager.despwnCompanion(body.getUUID());
         PlayerEngineController.staticAPIServices.remove(body.getUUID());
-        target=null;finished=false;recovering=false;recoverySite=null;glanceUntil=0;
+        target=null;finished=false;recovering=false;escapingPit=false;recoverySite=null;glanceUntil=0;
     }
     void release(){active=false;inventory.clearContent();}
     String status(){return state+" recovery="+recoveryAttempts+" rejected="+rejected.size()+" idle="+guard.idleTicks()+(controller==null?"":(" "+controller.getTaskRunner().statusReport))+" tasks="+lastTaskTree;}
