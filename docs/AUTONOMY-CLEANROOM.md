@@ -24,8 +24,8 @@ Create a NEW test Survival world with commands enabled, summon:
 
 Do not configure any LLM for this first benchmark. Do not issue resource commands, give items, teleport the agent or change its game mode. Use spectator mode for the observer only. Keep chunks loaded; record actual starting inventory, elapsed time and results. This is a separate game installation for evaluation, not The Other Presence implementation.
 
-## Second candidate
-Download the exact Fabric runtime jar from the MineAgent v1.0.1 release. Verify SHA-256 against release-artifacts.sha256. Put it in autonomy-lab/local-mods/mineagent-fabric-1.0.1.jar.
+## MineAgent (default candidate)
+The launcher now downloads the exact Fabric runtime JAR and official release checksum manifest automatically, verifies SHA-256 before Loom resolves the dependency, and caches the verified files in the ignored local-mods directory. No manual download or file copying. The manifest is retrieved from the same official release, not independently pinned. Failed or mismatched downloads abort launch.
     .\gradlew -p autonomy-lab -Pengine=mineagent runClient
 
 Configure the existing local Ollama through MineAgent's UI, following its official guide. Select Survival and ask it to progress autonomously without external help. Do not use a paid API key. Do not publish private config or unsanitized logs.

@@ -10,13 +10,67 @@ repositories {
         filter { includeGroup 'maven.modrinth' }
     }
 }
-def engine = providers.gradleProperty('engine').orElse('aipal').get()
+def engine = providers.gradleProperty('engine').orElse('mineagent').get()
 if (!(engine in ['aipal', 'mineagent'])) {
     throw new GradleException('Use -Pengine=aipal or -Pengine=mineagent')
 }
 def localMineAgent = file('local-mods/mineagent-fabric-1.0.1.jar')
-if (engine == 'mineagent' && !localMineAgent.isFile()) {
-    throw new GradleException('Download the official Fabric v1.0.1 jar and verify its checksum: https://github.com/bingdongni/MineAgent/releases/tag/v1.0.1 . Place it in autonomy-lab/local-mods/')
+// Prepare the exact official release before Loom resolves/remaps the runtime mod.
+if (engine == 'mineagent') {
+    def releaseBase = 'https://github.com/bingdongni/MineAgent/releases/download/v1.0.1/'
+    def manifest = new File(localMineAgent.parentFile, 'release-artifacts-1.0.1.sha256')
+    def digest = { File artifact ->
+        def md = java.security.MessageDigest.getInstance('SHA-256')
+        artifact.withInputStream { stream ->
+            byte[] buffer = new byte[65536]
+            int n
+            while ((n = stream.read(buffer)) != -1) md.update(buffer, 0, n)
+        }
+        md.digest().encodeHex().toString()
+    }
+    def download = { String name, File dest ->
+        dest.parentFile.mkdirs()
+        def tmp = new File(dest.parentFile, dest.name + '.part')
+        try {
+            logger.lifecycle("MineAgent: downloading " + name)
+            def conn = new URI(releaseBase + name).toURL().openConnection()
+            conn.connectTimeout = 20000
+            conn.readTimeout = 60000
+            conn.setRequestProperty('User-Agent', 'WTY-AutonomyLab/1.0')
+            conn.inputStream.withCloseable { stream ->
+                tmp.withOutputStream { out -> out << stream }
+            }
+            java.nio.file.Files.move(tmp.toPath(), dest.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            tmp.delete()
+        }
+    }
+    if (!manifest.isFile()) download('release-artifacts.sha256', manifest)
+    def expected = null
+    manifest.eachLine { line ->
+        def parts = line.trim().split(/\s+/, 2)
+        if (parts.length == 2 &&
+            parts[1].replaceFirst(/^\*/, '').replaceFirst(/^\.\//, '') == localMineAgent.name &&
+            parts[0] ==~ /[a-fA-F0-9]{64}/) expected = parts[0].toLowerCase(java.util.Locale.ROOT)
+    }
+    if (expected == null) {
+        manifest.delete()
+        throw new GradleException('Official MineAgent checksum manifest does not contain the Fabric 1.0.1 artifact. Retry or inspect the official release.')
+    }
+    if (!localMineAgent.isFile() || digest(localMineAgent) != expected) {
+        if (gradle.startParameter.offline) throw new GradleException('MineAgent is not cached and verified; run once online.')
+        def candidate = new File(localMineAgent.parentFile, localMineAgent.name + '.download')
+        try {
+            download(localMineAgent.name, candidate)
+            if (digest(candidate) != expected) throw new GradleException('MineAgent checksum mismatch; refusing to load.')
+            java.nio.file.Files.move(candidate.toPath(), localMineAgent.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            candidate.delete()
+        }
+    }
+    logger.lifecycle('MineAgent Fabric 1.0.1: SHA-256 verified against official release manifest')
 }
 dependencies {
     minecraft 'com.mojang:minecraft:1.21.1'
