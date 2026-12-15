@@ -20,7 +20,9 @@ public abstract class MiningScanMixin {
     @Inject(method = "results", at = @At("RETURN"), cancellable = true, require = 1)
     private void wty$visible(CallbackInfoReturnable<List<BlockPos>> cir) {
         var origin = new BlockPos(centerX, centerY, centerZ);
-        cir.setReturnValue(cir.getReturnValue().stream()
-            .filter(pos -> VisibleBlocks.visible(level, origin, pos)).toList());
+        var candidates=cir.getReturnValue();
+        var visible=candidates.stream().filter(pos -> VisibleBlocks.visible(level,origin,pos)).toList();
+        System.out.println("[WTY LAB] SCAN origin="+origin+" matches="+candidates.size()+" visible="+visible.size());
+        cir.setReturnValue(visible);
     }
 }

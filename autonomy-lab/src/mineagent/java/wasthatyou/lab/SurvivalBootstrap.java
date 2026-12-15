@@ -21,10 +21,10 @@ final class SurvivalBootstrap {
     private long nextAction;
     private String previousStock="";
     private String previousAction="";
-    private int repeats, heading;
+    private int repeats, heading, explorationMisses;
     private final ArrayDeque<BlockPos> visits = new ArrayDeque<>();
     void reset() {
-        nextAction=0; previousStock=""; previousAction=""; repeats=0; heading=0; visits.clear();
+        nextAction=0; previousStock=""; previousAction=""; repeats=0; heading=0; explorationMisses=0; visits.clear();
     }
     private static int count(ServerPlayer p, Item item) {
         int n=0;
@@ -110,7 +110,7 @@ final class SurvivalBootstrap {
     }
     private void mine(MineAgentEngine.CompanionState s,long ticks,String id,int count){
         String key="mine:"+id;
-        if(key.equals(previousAction)&&repeats>=2){explore(s,ticks);return;}
+        if(key.equals(previousAction)&&repeats>=1){explore(s,ticks);return;}
         var a=new JsonObject();a.addProperty("block_type",id);a.addProperty("count",Math.max(1,count));a.addProperty("radius",16);
         dispatch(s,ticks,"auto_mine",a,key);
     }
@@ -144,24 +144,39 @@ final class SurvivalBootstrap {
     }
     private void explore(MineAgentEngine.CompanionState s,long ticks){
         var p=s.companion.serverPlayer();var l=p.serverLevel();var o=p.blockPosition();
-        // Use only loaded, visibly supported local ground. No resource search
-        // behind walls, teleport, chunk tickets or fake inventory.
+        // Preserve visited places across failed searches. Try different ranges
+        // and elevations instead of bouncing between two old destinations.
+        if(visits.stream().noneMatch(v->v.distSqr(o)<9)){visits.addLast(o.immutable());}
+        while(visits.size()>40)visits.removeFirst();
+        BlockPos best=null;double score=Double.NEGATIVE_INFINITY;
+        int start=heading++%16;
         for(int k=0;k<16;k++){
-            double angle=(heading++%16)*Math.PI/8;
-            int dx=(int)Math.round(Math.cos(angle)*8),dz=(int)Math.round(Math.sin(angle)*8);
-            for(int dy:new int[]{0,1,-1,2,-2}){
-                BlockPos t=o.offset(dx,dy,dz);BlockPos floor=t.below();
-                if(!l.isLoaded(t)||!l.isLoaded(floor)||!l.isLoaded(t.above()))continue;
-                if(!l.getBlockState(t).isAir()||!l.getBlockState(t.above()).isAir()||
-                    !l.getBlockState(floor).isFaceSturdy(l,floor,Direction.UP)||
-                    !VisibleBlocks.visible(l,o,floor))continue;
-                if(visits.stream().anyMatch(v->v.distSqr(t)<16))continue;
-                visits.addLast(t);if(visits.size()>12)visits.removeFirst();
-                var a=new JsonObject();a.addProperty("goal_mode","xzy");a.addProperty("x",t.getX());a.addProperty("y",t.getY());a.addProperty("z",t.getZ());
-                dispatch(s,ticks,"goto",a,"explore");return;
+            double angle=((start+k)%16)*Math.PI/8;
+            for(int radius:new int[]{6,10,14,3}){
+                int dx=(int)Math.round(Math.cos(angle)*radius),dz=(int)Math.round(Math.sin(angle)*radius);
+                for(int dy:new int[]{0,1,-1,2,-2,3,-3}){
+                    BlockPos t=o.offset(dx,dy,dz);BlockPos floor=t.below();
+                    if(!l.isLoaded(t)||!l.isLoaded(floor)||!l.isLoaded(t.above()))continue;
+                    if(!l.getBlockState(t).isAir()||!l.getBlockState(t.above()).isAir()||
+                        !l.getBlockState(floor).isFaceSturdy(l,floor,Direction.UP))continue;
+                    double separation=visits.stream().mapToDouble(v->v.distSqr(t)).min().orElse(999);
+                    if(separation<16)continue;
+                    if(!VisibleBlocks.visible(l,o,floor))continue;
+                    double value=Math.min(separation,225)-Math.abs(dy)*8-radius*0.25;
+                    if(value>score){score=value;best=t.immutable();}
+                }
             }
         }
-        visits.clear();previousAction="";repeats=0;nextAction=ticks+100;
-        System.out.println("[WTY LAB] Bootstrap: no visible safe exploration destination; retrying.");
+        if(best!=null){
+            visits.addLast(best);while(visits.size()>40)visits.removeFirst();
+            explorationMisses=0;
+            var a=new JsonObject();a.addProperty("goal_mode","xzy");a.addProperty("x",best.getX());a.addProperty("y",best.getY());a.addProperty("z",best.getZ());
+            dispatch(s,ticks,"goto",a,"explore");return;
+        }
+        // Keep exclusions, but after a prolonged dead end gradually age out
+        // one old entry instead of forgetting the entire history at once.
+        if(++explorationMisses%4==0&&!visits.isEmpty())visits.removeFirst();
+        previousAction="";repeats=0;nextAction=ticks+100;
+        System.out.println("[WTY LAB] Bootstrap: no new visible safe destination; visited="+visits.size()+" misses="+explorationMisses);
     }
 }

@@ -8,7 +8,9 @@
     "ScanToolMixin",
     "LookMixin",
     "NotableAccessor",
-    "OllamaRequestMixin"
+    "OllamaRequestMixin",
+    "BlockTagMixin",
+    "TaskReceiptMixin"
   ],
   "injectors": {
     "defaultRequire": 1
