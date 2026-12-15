@@ -23,7 +23,7 @@ final class PresenceIronPlan {
                 case LOG -> Task.WOOD;
                 case STONE -> Task.STONE;
                 case ORE -> Task.IRON;
-                case DIAMOND, SEEDS, SOW, SHELTER, HARVEST -> Task.NONE;
+                case DIAMOND, COAL, SEEDS, SOW, SHELTER, HARVEST -> Task.NONE;
                 case SCOUT -> Task.SEARCH;
                 case SET_TABLE -> Task.STATION;
                 case SET_KILN -> Task.FURNACE;
@@ -37,20 +37,23 @@ final class PresenceIronPlan {
     static Plan resolve(PresenceStrategy.Stock s, Supply supply) {return resolve(s,supply,false);}
     // Nearby exposed ore can be harvested without preparing a dark expedition.
     static Plan resolve(PresenceStrategy.Stock s, Supply supply,boolean exposedOre) {
+        return resolve(s,supply,exposedOre,false);
+    }
+    static Plan resolve(PresenceStrategy.Stock s, Supply supply,boolean exposedOre,boolean visibleCoal) {
         var objective=PresenceStrategy.objective(s);
         if(objective==Objective.MAINTAIN)return new Plan(objective,List.of());
         var goal=s.pick()==0?(s.stone()>=3?STONE_PICK:WOOD_PICK):s.pick()==1?STONE_PICK:
             s.pick()<3?IRON_PICK:s.sword()<3?IRON_SWORD:s.axe()<3?IRON_AXE:ARMOR;
-        return resolve(objective,goal,supply,exposedOre);
+        return resolve(objective,goal,supply,exposedOre,visibleCoal);
     }
 
     // Compatibility view for callers that only know the next iron purchase.
     static Task choose(Supply supply){
         var goal=!supply.toolCraft()?ARMOR:supply.nextCost()==2?IRON_SWORD:IRON_PICK;
-        return resolve(supply.toolCraft()?Objective.IRON_TOOLS:Objective.IRON_ARMOR,goal,supply,false).task();
+        return resolve(supply.toolCraft()?Objective.IRON_TOOLS:Objective.IRON_ARMOR,goal,supply,false,false).task();
     }
 
-    private static Plan resolve(Objective objective,PresenceKnowledge goal,Supply supply,boolean exposedOre) {
+    private static Plan resolve(Objective objective,PresenceKnowledge goal,Supply supply,boolean exposedOre,boolean visibleCoal) {
         var chain=new ArrayList<PresenceKnowledge>();
         chain.add(goal);
         if(objective==Objective.IRON_TOOLS||objective==Objective.IRON_ARMOR) {
@@ -70,7 +73,7 @@ final class PresenceIronPlan {
         // Resolve the blocking input first. Future steps are conditional, never an execution queue.
         while(true) {
             var skill=chain.getLast();
-            var missing=requires(skill,supply);
+            var missing=requires(skill,supply,visibleCoal);
             if(missing==null) break;
             if(chain.contains(missing)) throw new IllegalStateException("Cyclic recipe dependency");
             chain.add(missing);
@@ -78,14 +81,14 @@ final class PresenceIronPlan {
         Collections.reverse(chain);
         return new Plan(objective,chain);
     }
-    private static PresenceKnowledge requires(PresenceKnowledge skill, Supply supply) {
+    private static PresenceKnowledge requires(PresenceKnowledge skill, Supply supply,boolean visibleCoal) {
         if(skill==STONE_PICK && supply.stone()<3) return STONE;
         if(skill==KILN && supply.stone()<8) return STONE;
-        if(skill==TORCH && supply.coal()==0) return CHARCOAL;
+        if(skill==TORCH && supply.coal()==0) return visibleCoal?COAL:CHARCOAL;
         if(skill==CHARCOAL || skill==REFINE) {
             int fuel=supply.coal()+supply.planks()+supply.logs();
             if(skill==CHARCOAL && (supply.logs()==0 || !supply.furnaceReady()&&fuel<2)) return LOG;
-            if(!supply.furnaceReady() && fuel==0) return LOG;
+            if(!supply.furnaceReady() && fuel==0) return visibleCoal?COAL:LOG;
             if(!supply.furnaceKnown()) return supply.furnaceCarried()?SET_KILN:KILN;
         }
         if(skill.bench()&&!supply.tableKnown()) return supply.tableCarried()?SET_TABLE:TABLE;

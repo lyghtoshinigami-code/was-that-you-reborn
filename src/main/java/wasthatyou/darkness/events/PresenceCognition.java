@@ -66,7 +66,7 @@ final class PresenceCognition {
                     // Keep the missing dependency in the plan while exploring its prerequisite.
                     if(next==SET_KILN||next==SET_TABLE||next==SHELTER)
                         dps.offer(Goal.EXPLORE,94,"find_worksite_"+next);
-                    else if(next==LOG&&!v.tree||next==ORE||next==DIAMOND||next==SEEDS||next==SOW||next==SCOUT||next==STONE)
+                    else if(next==LOG&&!v.tree||next==ORE||next==COAL||next==DIAMOND||next==SEEDS||next==SOW||next==SCOUT||next==STONE)
                         dps.offer(Goal.EXPLORE,88,"seek_"+next);
                     else {
                         if(s.pick()>0&&s.stone()<8)dps.offer(Goal.MINE,55,"prepare_stone_reserve");

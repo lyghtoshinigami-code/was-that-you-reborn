@@ -23,6 +23,7 @@ final class PresencePlayerBrain {
     boolean ready(int tick){return tick>=nextDecision;}
     boolean expired(int tick){return !paused()&&goal!=Goal.NONE&&tick>=deadline;}
     boolean available(Goal g,int tick){return tick>=retry.getOrDefault(g,0);}
+    int failureCount(Goal g){return failures.getOrDefault(g,0);}
     Goal choose(int tick,int logs,int planks,int sticks,int stone,boolean pick,boolean table,boolean nearbyTable,boolean drop,boolean permitted,boolean food,boolean upgrade,boolean smelt,boolean furnace){
         if(permitted&&food&&available(Goal.FOOD,tick))return Goal.FOOD;
         if(permitted&&drop&&available(Goal.COLLECT,tick))return Goal.COLLECT;

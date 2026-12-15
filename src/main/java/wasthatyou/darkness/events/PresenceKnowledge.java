@@ -41,7 +41,8 @@ enum PresenceKnowledge {
     SHELTER(Goal.BUILD, 100, "validated project and materials", "verified project step"),
     PICKUP(Goal.COLLECT, 40, "visible drop, free capacity", "items transferred"),
     WATCH(Goal.OBSERVE_MOB, 60, "visible living mob", "observation completed"),
-    OTHER(Goal.NONE, 0, "native only", "executor receipt");
+    OTHER(Goal.NONE, 0, "native only", "executor receipt"),
+    COAL(Goal.MINE, 120, "visible coal ore, usable pickaxe", "coal physically acquired");
 
     final Goal goal;
     final int ticks;
