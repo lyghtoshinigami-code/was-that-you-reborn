@@ -1,0 +1,7 @@
+# WTY controlled two-manifestation lab. No random population or forced chunk loads.
+maxNaturalPlayerNpcs = 0
+spawnPlayerNpc = [0, 1, 1]
+turnOnNpcChat = false
+forceTickManage = 0
+[aiScheduler]
+processingNpcLimit = 2

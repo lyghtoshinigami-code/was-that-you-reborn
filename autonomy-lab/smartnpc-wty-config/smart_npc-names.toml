@@ -1,0 +1,5 @@
+# Smart NPC native roster; keys are skinName:display name.
+# No troll hits, team-up, hunting human players or villager aggression.
+[playerNpcNames]
+"WTYOther:The Other Presence" = ["EXPLORING", "MINING", "FARMING", "CAUTIOUS", "LOOTING"]
+"WTYMimic:The Mimic" = ["BUILDING", "MINING", "FARMING", "CAUTIOUS", "CHEST_PROTECT"]

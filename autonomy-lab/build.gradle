@@ -11,8 +11,8 @@ repositories {
     }
 }
 def engine = providers.gradleProperty('engine').orElse('mineagent').get()
-if (!(engine in ['aipal', 'mineagent', 'smartnpc'])) {
-    throw new GradleException('Use -Pengine=aipal, -Pengine=mineagent or -Pengine=smartnpc')
+if (!(engine in ['aipal', 'mineagent', 'smartnpc', 'smartnpc-wty'])) {
+    throw new GradleException('Use -Pengine=aipal, -Pengine=mineagent, -Pengine=smartnpc or -Pengine=smartnpc-wty')
 }
 def localMineAgent = file('local-mods/mineagent-fabric-1.0.1.jar')
 // Prepare the exact official release before Loom resolves/remaps the runtime mod.
@@ -81,7 +81,7 @@ dependencies {
         // Official exact-version artifact; independent evaluation only. ARR:
         // no source incorporation, modification or redistribution is authorized.
         modRuntimeOnly 'maven.modrinth:VCyNuXxo:XbUKPUV0'
-    } else if (engine == 'smartnpc') {
+    } else if (engine in ['smartnpc', 'smartnpc-wty']) {
         // Explicit runtime dependencies: Loom development runs do not expose
         // the upstream nested jars as expected by Fabric Loader.
         modRuntimeOnly 'maven.modrinth:architectury-api:Pzc2FP5K'
@@ -172,4 +172,24 @@ processingNpcLimit = 1
         }
     }
     tasks.named('runClient') { dependsOn 'prepareSmartNpcLab' }
+}
+
+if (engine == 'smartnpc-wty') {
+    tasks.register('prepareWtyNpcLab') {
+        doLast {
+            // Separate world/config directory. Never overwrite baseline Smart NPC
+            // or any profile changes in a previously initialized WTY lab.
+            def configDir = file('run-smartnpc-wty/config')
+            configDir.mkdirs()
+            def defaults = file('smartnpc-wty-config')
+            ['smart_npc-server.toml', 'smart_npc-names.toml'].each { name ->
+                def target = new File(configDir, name)
+                if (!target.exists()) {
+                    java.nio.file.Files.copy(new File(defaults, name).toPath(), target.toPath())
+                }
+            }
+            logger.lifecycle('WTY Smart NPC: two-profile lab; use /smart_npc spawn_player WTYOther or WTYMimic')
+        }
+    }
+    tasks.named('runClient') { dependsOn 'prepareWtyNpcLab' }
 }
