@@ -29,6 +29,8 @@ public final class AutonomyLab implements ModInitializer {
         String stage = "";
         int retries;
         boolean spawnAttempted, stopped;
+        boolean bootstrapDone;
+        final SurvivalBootstrap bootstrap = new SurvivalBootstrap();
     }
 
     @Override public void onInitialize() {
@@ -48,7 +50,7 @@ public final class AutonomyLab implements ModInitializer {
                     if (!allowed(p.getServer(), p)) return 0;
                     Session session = sessions.computeIfAbsent(p.getUUID(), k -> new Session());
                     session.stopped = true;
-                    MineAgentEngine.getCompanionByName(p.getUUID(), NAME).ifPresent(s -> s.loop.pause());
+                    MineAgentEngine.getCompanionByName(p.getUUID(), NAME).ifPresent(s -> { s.loop.pause(); s.auction.cancelTask(); });
                     p.sendSystemMessage(Component.literal("[WTY LAB] Supervisor paused; use /wtylab start to resume."));
                     return 1;
                 }))));
@@ -87,6 +89,7 @@ public final class AutonomyLab implements ModInitializer {
                         "http://127.0.0.1:11434", 0.2, "", CompanionGameMode.SURVIVAL, false);
                     if (body != null) {
                         state = MineAgentEngine.getCompanion(body.companionId()).orElse(null);
+                        if (state != null) state.loop.pause();
                         MineAgentEngine.setCompanionMode(body.companionId(), MineAgentEngine.CompanionMode.FREE);
                     }
                 } catch (RuntimeException e) {
@@ -105,7 +108,9 @@ public final class AutonomyLab implements ModInitializer {
                 session.spawnAttempted = true;
                 session.lastOrder = ticks - 600;
                 MineAgentEngine.setCompanionMode(session.body, MineAgentEngine.CompanionMode.FREE);
-                state.loop.resume("wty_lab");
+                session.bootstrapDone = false;
+                session.bootstrap.reset();
+                state.loop.pause();
             }
             ServerPlayer body = state.companion.serverPlayer();
             if (body.isCreative() || body.isSpectator()) {
@@ -120,6 +125,22 @@ public final class AutonomyLab implements ModInitializer {
                     + " food=" + body.getFoodData().getFoodLevel() + " pos=" + body.blockPosition()
                     + " thinking=" + state.loop.isInProgress() + " executing=" + state.loop.hasActiveExecutor()
                     + " inv=" + inventory(body));
+            }
+            // Initial survival mechanics are driven by one native scheduler,
+            // independently of the LLM's ability to emit tools.
+            if (!session.bootstrapDone) {
+                if (state.lifecycle.isDead() || state.lifecycle.isPaused()) continue;
+                if (!current.equals("WOOD") && !current.equals("STONE")) {
+                    if (state.loop.hasActiveExecutor() || state.loop.isInProgress()) continue;
+                    session.bootstrapDone = true;
+                    session.stage = "";
+                    state.loop.resume("wty_bootstrap_complete");
+                    System.out.println("[WTY LAB] Bootstrap verified: stone-or-better pickaxe acquired. Handing strategic goals to local model.");
+                } else {
+                    if (state.loop.isInProgress()) { state.loop.pause(); continue; }
+                    if (!state.loop.hasActiveExecutor()) session.bootstrap.tick(state, ticks);
+                    continue;
+                }
             }
             // Do not interrupt a real executor or a pending model response.
             if (state.loop.hasActiveExecutor() || state.loop.isInProgress()) continue;
