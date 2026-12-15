@@ -12,6 +12,8 @@ final class PresenceMoveControl extends MoveControl {
     PresenceMoveControl(OtherPresenceEntity body){super(body);this.body=body;}
     void clearInput(){operation=Operation.WAIT;body.setZza(0);body.setXxa(0);body.setSpeed(0);}
     @Override public void tick(){
+        // The external navigator supplies its own movement axes and jumping.
+        if(body.externalEnabled())return;
         if(!body.trainingActive()){super.tick();return;}
         if(body.isInWater()){
             if(operation==Operation.JUMPING)operation=body.getNavigation().isDone()?Operation.WAIT:Operation.MOVE_TO;

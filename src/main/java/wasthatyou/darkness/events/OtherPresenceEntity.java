@@ -21,7 +21,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     com.player2.playerengine.automaton.api.entity.IInteractionManagerProvider,
     com.player2.playerengine.automaton.api.entity.IHungerManagerProvider {
     private final PresenceExternalSurvival external=new PresenceExternalSurvival(this);
-    private boolean externalEnabled(){return external!=null&&external.active();}
+    boolean externalEnabled(){return external!=null&&external.active();}
     @Override public com.player2.playerengine.automaton.api.entity.LivingEntityInventory getLivingInventory(){return external.inventory;}
     @Override public com.player2.playerengine.automaton.api.entity.LivingEntityInteractionManager getInteractionManager(){return external.interaction;}
     @Override public com.player2.playerengine.automaton.api.entity.LivingEntityHungerManager getHungerManager(){return external.hunger;}
@@ -78,6 +78,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     // Unlike Monster and Player, the PathfinderMob base does not advance
     // the vanilla hand-swing clock for this humanoid. Advance it on both sides.
     @Override public void aiStep(){
+        if(!level().isClientSide&&externalEnabled())external.applyMovement();
         super.aiStep();
         updateSwingTime();
     }
@@ -2272,9 +2273,12 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     private int lastObservedAge=-100;
     public OtherPresenceEntity(EntityType<? extends OtherPresenceEntity> type,Level level){super(type,level);setPersistenceRequired();
         lookControl=new net.minecraft.world.entity.ai.control.LookControl(this){
-            @Override public void tick(){if(!playerTurn())super.tick();}
+            @Override public void tick(){if(!externalEnabled()&&!playerTurn())super.tick();}
         };
         moveControl=new PresenceMoveControl(this);
+        jumpControl=new net.minecraft.world.entity.ai.control.JumpControl(this){
+            @Override public void tick(){if(!externalEnabled())super.tick();}
+        };
         if(getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav){nav.setCanOpenDoors(true);nav.setCanFloat(true);}}
     public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,20).add(Attributes.MOVEMENT_SPEED,0.25).add(Attributes.FOLLOW_RANGE,40).add(Attributes.ATTACK_DAMAGE,2);}
     @Override protected void registerGoals(){

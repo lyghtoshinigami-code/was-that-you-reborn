@@ -52,7 +52,7 @@ final class PresenceExternalSurvival {
             PlayerEngineController.staticAPIServices.remove(body.getUUID());
             controller.getBaritoneSettings().allowParkourPlace.set(false);
             state="ready";target=null;retryAt=age;
-            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue");
+            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2");
             return true;
         }catch(RuntimeException|LinkageError e){
             halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();
@@ -82,6 +82,27 @@ final class PresenceExternalSurvival {
         if(!has(Items.IRON_LEGGINGS)&&!has(Items.DIAMOND_LEGGINGS)&&!has(Items.NETHERITE_LEGGINGS))return Items.IRON_LEGGINGS;
         if(!betterPick())return Items.DIAMOND_PICKAXE;
         return null;
+    }
+    // The upstream motor writes inputs directly to LivingEntity. PathfinderMob's
+    // native MoveControl must not reset them on the next AI step.
+    void applyMovement(){
+        if(controller==null||target==null){
+            body.setSpeed(0);body.setZza(0);body.setXxa(0);body.setJumping(false);return;
+        }
+        var input=controller.getBaritone().getInputOverrideHandler();
+        var forward=com.player2.playerengine.automaton.api.utils.input.Input.MOVE_FORWARD;
+        var back=com.player2.playerengine.automaton.api.utils.input.Input.MOVE_BACK;
+        var left=com.player2.playerengine.automaton.api.utils.input.Input.MOVE_LEFT;
+        var right=com.player2.playerengine.automaton.api.utils.input.Input.MOVE_RIGHT;
+        var jump=com.player2.playerengine.automaton.api.utils.input.Input.JUMP;
+        var sneak=com.player2.playerengine.automaton.api.utils.input.Input.SNEAK;
+        boolean sneaking=input.isInputForcedDown(sneak);
+        float scale=sneaking?.09f:.3f;
+        body.setSpeed((float)body.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
+        body.setZza(scale*((input.isInputForcedDown(forward)?1:0)-(input.isInputForcedDown(back)?1:0)));
+        body.setXxa(scale*((input.isInputForcedDown(left)?1:0)-(input.isInputForcedDown(right)?1:0)));
+        body.setShiftKeyDown(sneaking);
+        body.setJumping(input.isInputForcedDown(jump));
     }
     void tick(ServerLevel l,int age){
         if(!active||controller==null)return;

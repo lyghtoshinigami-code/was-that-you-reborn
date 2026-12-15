@@ -1,0 +1,2 @@
+# External movement ownership v2
+User observed running in place. Source inspection confirms native PresenceMoveControl resets forward/strafe and speed whenever it has no vanilla waypoint, while upstream Automatone uses direct movement axes. Disable native move/look/jump control during the external experiment and reapply external forced inputs before physics. No teleportation or collision bypass. Build and live verification pending; the uploaded clipboard error contained no runtime log, so other causes may remain.
