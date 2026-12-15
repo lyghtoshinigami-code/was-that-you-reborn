@@ -45,6 +45,9 @@ final class PresenceExternalSurvival {
     private BlockPos trappedOrigin;
     private int crouchedSince=-1,escapeFailures;
     private boolean escapingPit;
+    private final PresenceRuntimeRetry fault=new PresenceRuntimeRetry();
+    private String executionStage="inactive";
+    private boolean faultSuspended;
     boolean rejected(BlockPos pos,int age){return rejected.getOrDefault(pos,0)>age;}
     void reject(BlockPos pos,int age){
         if(pos==null)return;
@@ -108,8 +111,13 @@ final class PresenceExternalSurvival {
         if(chain!=null&&!"User Tasks".equals(chain.getName())){
             resetEvidence(age);return;
         }
+        // Upstream debug strings can dereference partially initialized subtasks.
+        // Class names are sufficient for watchdog classification; do not execute
+        // arbitrary task debug methods in the control loop.
         var root=controller.getUserTaskChain().getCurrentTask();
-        lastTaskTree=root==null?"":root.getTaskTree().replace('\n',' ');
+        var names=new java.util.StringJoiner(" > ");
+        if(root!=null)root.thisOrChildSatisfies(task->{names.add(task.getClass().getSimpleName());return false;});
+        lastTaskTree=names.toString();
         boolean moved=progressOrigin==null||progressOrigin.distanceToSqr(body.position())>=.16;
         if(moved)progressOrigin=body.position();
         int stock=inventoryEvidence();boolean inventoryChanged=stock!=lastInventoryHash;lastInventoryHash=stock;
@@ -223,6 +231,35 @@ final class PresenceExternalSurvival {
         body.setYRot(body.getYRot()+net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(yaw-body.getYRot()),-12f,12f));
         body.setXRot(body.getXRot()+net.minecraft.util.Mth.clamp(pitch-body.getXRot(),-9f,9f));
     }
+    private void reportFault(String where,Throwable error){
+        OtherPresenceConfig.log("EXTERNAL FAULT stage="+where+" pos="+body.blockPosition()+" item="+target+" tasks="+lastTaskTree+" error="+error);
+        // Keep the complete Java stack in latest.log, even when caught.
+        var trace=new java.io.StringWriter();
+        error.printStackTrace(new java.io.PrintWriter(trace));
+        for(String line:trace.toString().split("\\R"))OtherPresenceConfig.log("EXTERNAL TRACE "+line);
+    }
+    private void suspendAfterFault(int age,Throwable error){
+        reportFault(executionStage,error);
+        fault.failed(age);
+        // Stop the task, not the owning inventory/controller. Reusing the same
+        // controller avoids registering duplicate event subscribers.
+        boolean stopped=true;
+        try{controller.stop();}catch(RuntimeException|LinkageError cleanup){
+            stopped=false;reportFault("fault_cleanup_stop",cleanup);
+        }
+        try{clearPhysicalInputs();}catch(RuntimeException|LinkageError cleanup){
+            stopped=false;reportFault("fault_cleanup_input",cleanup);
+        }
+        target=null;finished=false;recovering=false;escapingPit=false;recoveryFinished=false;recoverySite=null;
+        if(!stopped||error instanceof LinkageError){
+            faultSuspended=true;state="fault_quarantined_"+error.getClass().getSimpleName();
+            return;
+        }
+        state="fault_retry_"+error.getClass().getSimpleName();
+        retryAt=fault.retryAt();
+        // Keep real equipment, observation memory and the recent trail unchanged.
+        OtherPresenceConfig.log("EXTERNAL RETRY scheduled tick="+retryAt+" failures="+fault.failures());
+    }
     private String state="inactive";
     PresenceExternalSurvival(OtherPresenceEntity body){
         this.body=body;inventory=new LivingEntityInventory(body);interaction=new LivingEntityInteractionManager(body);
@@ -258,11 +295,11 @@ final class PresenceExternalSurvival {
             controller.getBaritoneSettings().forceInternalMining.set(false);
             controller.getBaritoneSettings().mineGoalUpdateInterval.set(0);
             controller.getBaritoneSettings().mineScanDroppedItems.set(false);
-            state="ready";target=null;retryAt=age;recovering=false;recoveryAttempts=0;rejected.clear();trail.clear();escapingPit=false;resetEvidence(age);
-            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5");
+            state="ready";target=null;retryAt=age;recovering=false;recoveryAttempts=0;rejected.clear();trail.clear();escapingPit=false;fault.reset();faultSuspended=false;resetEvidence(age);
+            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6");
             return true;
         }catch(RuntimeException|LinkageError e){
-            halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();
+            reportFault("start",e);halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();
             OtherPresenceConfig.log("EXTERNAL "+state+" "+e);return false;
         }
     }
@@ -297,7 +334,7 @@ final class PresenceExternalSurvival {
     // The upstream motor writes inputs directly to LivingEntity. PathfinderMob's
     // native MoveControl must not reset them on the next AI step.
     void applyMovement(){
-        if(controller==null||(target==null&&!recovering)){
+        if(controller==null||faultSuspended||(target==null&&!recovering)){
             body.setSpeed(0);body.setZza(0);body.setXxa(0);body.setJumping(false);body.setShiftKeyDown(false);body.setSprinting(false);return;
         }
         var input=controller.getBaritone().getInputOverrideHandler();
@@ -316,42 +353,64 @@ final class PresenceExternalSurvival {
         body.setJumping(input.isInputForcedDown(jump));
     }
     void tick(ServerLevel l,int age,ServerPlayer player){
-        if(!active||controller==null)return;
-        if(!l.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)){
-            if(target!=null||recovering){controller.stop();clearPhysicalInputs();target=null;recovering=false;escapingPit=false;}
-            state="permission_blocked";return;
-        }
+        if(!active||controller==null||faultSuspended)return;
+        if(!fault.ready(age))return;
         try{
-            interaction.update();inventory.updateItems();hunger.update(body);
+            executionStage="permission";
+            if(!l.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)){
+                if(target!=null||recovering){controller.stop();clearPhysicalInputs();target=null;recovering=false;escapingPit=false;}
+                state="permission_blocked";return;
+            }
+            executionStage="interaction_update";interaction.update();
+            executionStage="inventory_update";inventory.updateItems();
+            executionStage="hunger_update";hunger.update(body);
             if(age%40==0)rejected.entrySet().removeIf(x->x.getValue()<=age);
             if(recovering){
+                executionStage="escape";
                 if(recoveryFinished||age>=recoveryUntil)finishRecovery(l,age);
                 else controller.serverTick();
                 return;
             }
             if(target!=null&&(count(target)>=targetCount||finished||age>=deadline)){
+                executionStage="complete_task";
                 boolean ok=count(target)>=targetCount;
                 OtherPresenceConfig.log("EXTERNAL RESULT item="+target+" success="+ok);
                 controller.stop();clearPhysicalInputs();target=null;finished=false;retryAt=age+(ok?20:200);
-                body.externalOutcome(ok);if(ok)recoveryAttempts=0;resetEvidence(age);
+                body.externalOutcome(ok);if(ok){recoveryAttempts=0;fault.reset();}resetEvidence(age);
             }
             if(target==null&&age>=retryAt){
+                executionStage="select_task";
+                if(fault.pending()){
+                    fault.consumeRetry();
+                    OtherPresenceConfig.log("EXTERNAL RETRY resuming with existing inventory at "+body.blockPosition());
+                    // On alternating repeated faults in an enclosed pocket, try
+                    // an exit before restarting the same resource task.
+                    if(fault.failures()%2==0&&inPocket(l,age)){
+                        escapingPit=true;trappedOrigin=body.blockPosition();escapeFailures=0;
+                        startEscapeLeg(l,age);
+                        if(recovering)return;
+                    }
+                }
                 var wanted=next();
                 if(wanted==null){state="milestones_complete";idleAttention(player,age);return;}
                 targetCount=wanted==Items.TORCH?16:1;
+                executionStage="create_catalogue_task";
                 var task=TaskCatalogue.getItemTask(wanted,targetCount);
                 if(task==null){state="unavailable_"+wanted;retryAt=age+200;return;}
                 target=wanted;deadline=age+12000;finished=false;state="task_"+wanted;
                 resetEvidence(age);glanceUntil=0;
+                executionStage="submit_task";
                 controller.runUserTask(task,()->finished=true);
                 OtherPresenceConfig.log("EXTERNAL PLAN "+wanted+" count="+targetCount);
             }
-            if(target!=null){controller.serverTick();observeProgress(l,age);}
-            else idleAttention(player,age);
-        }catch(RuntimeException|LinkageError e){
-            OtherPresenceConfig.log("EXTERNAL runtime failure "+e);
-            halt();state="runtime_failure_"+e.getClass().getSimpleName();
-            // Do not switch back to native while the engine inventory owns the items.
+            if(target!=null){
+                executionStage="engine_tick";controller.serverTick();
+                executionStage="progress_watchdog";observeProgress(l,age);
+            }else{
+                executionStage="idle_attention";idleAttention(player,age);
+            }
+        }catch(RuntimeException|LinkageError error){
+            suspendAfterFault(age,error);
         }
     }
     void halt(){
@@ -361,8 +420,8 @@ final class PresenceExternalSurvival {
         }
         ConversationManager.despwnCompanion(body.getUUID());
         PlayerEngineController.staticAPIServices.remove(body.getUUID());
-        target=null;finished=false;recovering=false;escapingPit=false;recoverySite=null;glanceUntil=0;
+        target=null;finished=false;recovering=false;escapingPit=false;recoverySite=null;glanceUntil=0;fault.reset();faultSuspended=false;
     }
     void release(){active=false;inventory.clearContent();}
-    String status(){return state+" recovery="+recoveryAttempts+" rejected="+rejected.size()+" idle="+guard.idleTicks()+(controller==null?"":(" "+controller.getTaskRunner().statusReport))+" tasks="+lastTaskTree;}
+    String status(){return state+" stage="+executionStage+" faults="+fault.failures()+" retry="+fault.retryAt()+" recovery="+recoveryAttempts+" rejected="+rejected.size()+" idle="+guard.idleTicks()+(controller==null?"":(" "+controller.getTaskRunner().statusReport))+" tasks="+lastTaskTree;}
 }
