@@ -1,0 +1,13 @@
+# WTY autonomous MineAgent lab — v1
+
+Separate new test instance: run-mineagent-autonomous. No previous AI Pal or MineAgent saves are changed. Upstream MineAgent v1.0.1 (LGPL-3.0-only) is still downloaded from its official release. WTY is a separate addon; upstream binary is not redistributed. Source interfaces inspected at tag v1.0.1 (b5c97d1). The build now uses modImplementation to compile against the remapped upstream API.
+
+Run from REBORN root:
+    .\gradlew -p autonomy-lab -Pengine=mineagent runClient
+Create a fresh world. WTYLab owner automatically gets one WTYPresence synthetic Survival player after initial join. No manual prompt. Existing world agents are not deleted. Local Ollama only; launcher checks wty-agent exists (previously created from qwen3.5:2b with num_ctx 16384). No paid/cloud fallback. Config explicitly disables instantBreak and creativeReach. FREE mode. User can use /wtylab stop or /wtylab start. H shows upstream HUD. Log [WTY LAB] contains real inventory, position, health, stage and scheduler status every 200 ticks.
+
+WTY supervisor requests a bounded stage goal only when upstream executor and LLM are idle. Stage verified from usable actual inventory (wood, stone, iron, diamond pickaxe). At most four idle requests per stage before stopping on failure; no synthetic receipts or item grants. It does not seize movement or interrupt active tasks. Post-diamond sustainable survival is a goal, not yet a verified sequence.
+
+Confirmed upstream X-ray: ScanBlocksTool.ScanWork.tick, BlockScanner.ScanSession.scan (used by MineBlockTask), LookAroundTool.scanNotableBlocks and localMapJson read loaded coordinates without line-of-sight. The addon filters mining scan results and two observation paths before reporting/remembering, and suppresses the omniscient glyph map. The conservative center ray needs a currently nearby companion and loaded chunks; partially visible blocks can be missed. Other upstream mechanisms (inspect, locate, dropped entities, pathfinding, memory and privileged life-cycle actions) have not all been audited or blocked; this is not a complete anti-X-ray certification. Avoid owner death/teleporting or commands that help the agent. The prompt is not a security boundary.
+
+Validation: inspected source signatures, configuration defaults and exact source patterns; no actual Gradle compilation, mixin transformation, launch or gameplay test in this environment. Required mixins intentionally fail closed if their target changes. Test a new world and report logs if startup fails. Qwen tool-call competence, context and performance remain unknown. No changes to REBORN root sources.

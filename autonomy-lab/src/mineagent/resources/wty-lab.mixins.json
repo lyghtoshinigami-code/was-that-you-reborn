@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "wasthatyou.lab.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MiningScanMixin",
+    "ScanToolMixin",
+    "LookMixin",
+    "NotableAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

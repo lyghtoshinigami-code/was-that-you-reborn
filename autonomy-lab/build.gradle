@@ -82,13 +82,13 @@ dependencies {
         // no source incorporation, modification or redistribution is authorized.
         modRuntimeOnly 'maven.modrinth:VCyNuXxo:XbUKPUV0'
     } else {
-        modRuntimeOnly files(localMineAgent)
+        modImplementation files(localMineAgent)
     }
 }
 loom {
     runs {
         client {
-            runDirectory = file('run-' + engine)
+            runDirectory = file(engine == 'mineagent' ? 'run-mineagent-autonomous' : 'run-aipal')
             programArguments.addAll(['--username', 'WTYLab'])
         }
     }
@@ -98,3 +98,36 @@ java {
     targetCompatibility = JavaVersion.VERSION_21
 }
 tasks.withType(JavaCompile).configureEach { options.release = 21 }
+
+if (engine == 'mineagent') {
+    sourceSets.main.java.srcDir 'src/mineagent/java'
+    sourceSets.main.resources.srcDir 'src/mineagent/resources'
+    tasks.register('prepareMineAgentLab') {
+        doLast {
+            def model = 'wty-agent'
+            try {
+                def conn = new URI('http://127.0.0.1:11434/api/tags').toURL().openConnection()
+                conn.connectTimeout = 3000
+                conn.readTimeout = 5000
+                def tags = conn.inputStream.withCloseable { new groovy.json.JsonSlurper().parse(it) }
+                if (!tags.models.any { it.name == model || it.name == model + ':latest' }) {
+                    throw new GradleException('wty-agent is missing. Create the local Qwen variant with num_ctx 16384 first.')
+                }
+            } catch (Exception e) {
+                throw new GradleException('WTY lab requires local Ollama and wty-agent (no cloud fallback): ' + e.message, e)
+            }
+            def config = file('run-mineagent-autonomous/config/mineagent.json')
+            config.parentFile.mkdirs()
+            if (config.exists() && !file(config.path + '.before-wty-lab').exists()) {
+                java.nio.file.Files.copy(config.toPath(), file(config.path + '.before-wty-lab').toPath())
+            }
+            config.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([
+                llm: [provider:'ollama', apiKey:'', model:model, baseUrl:'http://127.0.0.1:11434', temperature:0.2, maxTokens:2048],
+                companion: [name:'WTYPresence', gameMode:'survival', skinName:'', instantBreak:false, creativeReach:false],
+                survival: [foodCritical:6, foodLow:12, healthFlee:6.0, stuckTimeTicks:60, autoEat:true, fightBack:true, pickupItems:true, avoidCreeper:true],
+                pathfinding: [maxSearchNodes:5000, allowDigThrough:true, allowBridge:true, allowParkour:true]
+            ]))
+        }
+    }
+    tasks.named('runClient') { dependsOn 'prepareMineAgentLab' }
+}
