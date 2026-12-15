@@ -10,7 +10,7 @@ import net.minecraft.world.phys.*;
 
 /** Bounded visual sampling of the loaded world; observations are not remote interaction targets. */
 final class PresencePlayerVision {
-    static final int CHUNKS=16, RANGE=CHUNKS*16, RAYS_PER_PASS=8, PERIOD=2;
+    static final int CHUNKS=16, RANGE=CHUNKS*16;
     enum Kind { TIMBER, COAL, IRON, DIAMOND, ROCK }
     private record Seen(Kind kind,int tick){}
     private final LinkedHashMap<BlockPos,Seen> seen=new LinkedHashMap<>();
@@ -51,16 +51,16 @@ final class PresencePlayerVision {
         if(s.is(BlockTags.BASE_STONE_OVERWORLD))return Kind.ROCK;
         return null;
     }
-    void tick(OtherPresenceEntity b,ServerLevel l,int age){
+    void tick(OtherPresenceEntity b,ServerLevel l,int age,int rays){
         String dim=l.dimension().location().toString();
         if(!dim.equals(dimension)){dimension=dim;seen.clear();rejected.clear();cursor=0;}
-        if(age%PERIOD!=0)return;
         if(age%20==0){
             seen.entrySet().removeIf(e->age-e.getValue().tick()>1200||b.blockPosition().distSqr(e.getKey())>radiusSquared());
             rejected.entrySet().removeIf(e->e.getValue()<=age);
         }
+        if(rays<=0)return;
         Vec3 eye=b.getEyePosition();
-        for(int i=0;i<RAYS_PER_PASS;i++){
+        for(int i=0;i<rays;i++){
             int sample=cursor++&0x7fffffff;
             // One current-view sample; remaining samples simulate periodic looking around.
             float yaw=i==0?b.getYRot()+(sample%5-2)*12f:(float)((sample*137.50776405)%360);
@@ -78,7 +78,7 @@ final class PresencePlayerVision {
             if(kind==Kind.TIMBER&&!b.perceptionNaturalWood(l,q))continue;
             seen.remove(q);seen.put(q.immutable(),new Seen(kind,age));
             // Rocks are lower-value context and cannot evict all resource observations.
-            int cap=kind==Kind.ROCK?48:64;
+            int cap=kind==Kind.ROCK?16:24;
             int count=0;for(var e:seen.values())if(e.kind()==kind)count++;
             if(count>cap){var it=seen.entrySet().iterator();while(it.hasNext())if(it.next().getValue().kind()==kind){it.remove();break;}}
         }

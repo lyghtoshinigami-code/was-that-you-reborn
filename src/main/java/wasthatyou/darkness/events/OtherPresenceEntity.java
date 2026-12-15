@@ -141,6 +141,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     private final PresencePlayerVision playerVision=new PresencePlayerVision();
     private BlockPos visualGuide;
     private double visualGuideStart;
+    private int visualApproachAt;
     private BlockPos priorityOre;
     private int priorityOreUntil;
     private PresenceStrategy.Objective strategicObjective=PresenceStrategy.Objective.STONE_TOOLS;
@@ -1391,7 +1392,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(guide==null&&seekCave&&!timber)guide=playerVision.nearest(this,level,PresencePlayerVision.Kind.ROCK,age);
         }
         for(int i=0;i<(training?12:5);i++){
-            Vec3 q=guide!=null&&i<9?DefaultRandomPos.getPosTowards(this,24,8,Vec3.atCenterOf(guide),Math.PI/3):DefaultRandomPos.getPos(this,training?20:10,training?5:3);if(q==null||q.distanceToSqr(position())<4||training&&!lit(level,BlockPos.containing(q)))continue;
+            Vec3 q=guide!=null&&i<6?DefaultRandomPos.getPosTowards(this,20,6,Vec3.atCenterOf(guide),Math.PI/3):DefaultRandomPos.getPos(this,training?20:10,training?5:3);if(q==null||q.distanceToSqr(position())<4||training&&!lit(level,BlockPos.containing(q)))continue;
             if(training&&rejectedRoutes.keySet().stream().anyMatch(old->old.distSqr(BlockPos.containing(q))<16))continue;
             double value=position().distanceToSqr(q)*.05;
             var candidatePos=BlockPos.containing(q);
@@ -1436,8 +1437,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(guide!=null){
                 var point=Vec3.atCenterOf(guide);
                 double gain=position().distanceTo(point)-q.distanceTo(point);
-                if(gain<2)continue;
-                value+=gain*14;
+                value+=PresenceVisualAttention.guideBonus(gain);
             }
             if(value>score){
                 var candidate=getNavigation().createPath(BlockPos.containing(q),0);
@@ -1879,11 +1879,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(!hungry||crop==null)plan=autonomy.propose(autonomousView,plan,memory.experience(),level.dimension().location().toString(),level.getGameTime(),!playerBrain.available(plan.next().goal,age),farm.full());
         else plan=autonomy.baseline(plan);
         // A genuinely observed distant resource becomes an approach objective, not a remote mining action.
-        if(permitted&&!visionDark){
+        if(permitted&&!visionDark&&!hungry&&running==PresencePlayerBrain.Goal.NONE&&age>=visualApproachAt){
             var next=plan.next();
-            boolean distantIron=next==PresenceKnowledge.ORE&&!ore&&playerVision.nearest(this,level,PresencePlayerVision.Kind.IRON,age)!=null;
-            boolean distantDiamond=next==PresenceKnowledge.DIAMOND&&!diamondVisible&&playerVision.nearest(this,level,PresencePlayerVision.Kind.DIAMOND,age)!=null;
-            boolean distantCoal=!visibleCoal&&stock.torches()<8&&plan.steps().contains(PresenceKnowledge.TORCH)&&playerVision.nearest(this,level,PresencePlayerVision.Kind.COAL,age)!=null;
+            boolean surface=level.canSeeSky(blockPosition());
+            boolean distantIron=next==PresenceKnowledge.ORE&&noticedCave==null&&PresenceVisualAttention.detour(next.name(),ore,playerVision.nearest(this,level,PresencePlayerVision.Kind.IRON,age)!=null,surface,false);
+            boolean distantDiamond=next==PresenceKnowledge.DIAMOND&&PresenceVisualAttention.detour(next.name(),diamondVisible,playerVision.nearest(this,level,PresencePlayerVision.Kind.DIAMOND,age)!=null,surface,false);
+            boolean distantCoal=(next==PresenceKnowledge.CHARCOAL||next==PresenceKnowledge.SET_KILN)&&PresenceVisualAttention.detour(next.name(),visibleCoal,playerVision.nearest(this,level,PresencePlayerVision.Kind.COAL,age)!=null,surface,playerBrain.failureCount(next.goal)>=2&&!playerBrain.available(next.goal,age));
             if(distantIron||distantDiamond||distantCoal){
                 var chain=new java.util.ArrayList<PresenceKnowledge>();chain.add(PresenceKnowledge.SCOUT);
                 if(distantCoal)chain.add(PresenceKnowledge.COAL);
@@ -1917,7 +1918,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
         return exploreTarget!=null||traversal.active()||stationMoves<3;
     }
     private void playerTick(ServerLevel level,ServerPlayer p){
-        if(solo)playerVision.tick(this,level,age);
+        if(solo){
+            var task=playerBrain.goal();
+            boolean scanning=task==PresencePlayerBrain.Goal.EXPLORE;
+            boolean working=task!=PresencePlayerBrain.Goal.NONE&&task!=PresencePlayerBrain.Goal.REST&&!scanning;
+            playerVision.tick(this,level,age,PresenceVisualAttention.rays(age,scanning,working||survival.portable.busy()||breakTicks>0));
+        }
         if(!survival.portable.busy()&&homeRoutine(level))return;
         if(playerBrain.expired(age)){lastResult="goal_timeout";endPlayerGoal(level,playerBrain.goal()==PresencePlayerBrain.Goal.MINE?mineStock()>mineStartStock:playerBrain.goal()==PresencePlayerBrain.Goal.WOOD&&workDone>0);if(mineReturning)return;}
         PriorityChoice selected=null;
@@ -1983,8 +1989,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
             workBatch=goal==PresencePlayerBrain.Goal.WOOD?(logs<3?3:2):goal==PresencePlayerBrain.Goal.MINE?(stone<8?4:2):1;
             if(solo&&goal==PresencePlayerBrain.Goal.WOOD)workBatch=ironTask==PresenceIronPlan.Task.WOOD?Math.min(workBatch,2):workBatch;
             if(goal==PresencePlayerBrain.Goal.WOOD)woodProbeAt=age;
-            if(goal==PresencePlayerBrain.Goal.EXPLORE){curiosity.nextDecision=age;lastResult="explore_planning";}
-            OtherPresenceConfig.log("PLAYER PLAN "+goal+" logs="+logs+" planks="+planks+" sticks="+sticks+" stone="+stone+" pick="+pick+" policy=player-vision-16chunks-v6 step="+choice.step()+" chain="+(choice.plan()==null?"guided":choice.plan().steps())+" rawIron="+stock.rawIron()+" iron="+stock.iron()+" torches="+torchSupply());
+            if(goal==PresencePlayerBrain.Goal.EXPLORE){curiosity.nextDecision=age;lastResult="explore_planning";
+                if(solo&&choice.plan()!=null&&choice.plan().next()==PresenceKnowledge.SCOUT)visualApproachAt=age+200;
+            }
+            OtherPresenceConfig.log("PLAYER PLAN "+goal+" logs="+logs+" planks="+planks+" sticks="+sticks+" stone="+stone+" pick="+pick+" policy=visual-focus-v7 step="+choice.step()+" chain="+(choice.plan()==null?"guided":choice.plan().steps())+" rawIron="+stock.rawIron()+" iron="+stock.iron()+" torches="+torchSupply());
         }
         switch(playerBrain.goal()){
             case COLLECT -> {
