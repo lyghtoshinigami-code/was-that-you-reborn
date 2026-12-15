@@ -1581,7 +1581,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }
         if(goal==PresencePlayerBrain.Goal.MINE){queueMineReturn();resetMinePlan();caveTarget=null;}
         if(goal==PresencePlayerBrain.Goal.SMELT&&!success)survival.resetWorkAttempt();
-        playerBrain.finish(age,success);autonomousMining=false;seekingDiamond=false;seekingCoal=false;resourceTarget=null;foodTarget=null;leisureTarget=null;
+        playerBrain.finish(age,success);visualGuide=null;autonomousMining=false;seekingDiamond=false;seekingCoal=false;resourceTarget=null;foodTarget=null;leisureTarget=null;
         cancelWood(level);woodPath=null;exploreTarget=null;getNavigation().stop();
     }
     private boolean homeRoutine(ServerLevel level){
@@ -1934,7 +1934,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
                     priorities.switched(current,choice.goal(),age);selected=choice;
                     OtherPresenceConfig.log("DPS SWITCH "+current+" -> "+choice.goal()+" "+priorities.status());
                     // A voluntary change of intention is neither a failure nor a success.
-                    playerBrain.interrupt();cancelWood(level);woodPath=null;exploreTarget=null;leisureTarget=null;
+                    playerBrain.interrupt();cancelWood(level);woodPath=null;exploreTarget=null;visualGuide=null;leisureTarget=null;
                     resourceTarget=null;foodTarget=null;getNavigation().stop();lastResult="priority_switch";
                 }
             }

@@ -26,7 +26,7 @@ final class PresencePlayerVision {
         int x=((int)Math.floor(eye.x))>>4,z=((int)Math.floor(eye.z))>>4;
         int y=(int)Math.floor(eye.y);
         if(!l.hasChunkAt(new BlockPos(x*16,y,z*16)))return eye;
-        int sx=Double.compare(delta.x,0),sz=Double.compare(delta.z,0);
+        int sx=delta.x>0?1:delta.x<0?-1:0,sz=delta.z>0?1:delta.z<0?-1:0;
         double tx=sx==0?Double.POSITIVE_INFINITY:((sx>0?(x+1)*16.0:x*16.0)-eye.x)/delta.x;
         double tz=sz==0?Double.POSITIVE_INFINITY:((sz>0?(z+1)*16.0:z*16.0)-eye.z)/delta.z;
         double dx=sx==0?Double.POSITIVE_INFINITY:16/Math.abs(delta.x);
