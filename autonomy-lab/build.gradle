@@ -211,6 +211,17 @@ if (engine == 'smartnpc-wty-v2') {
                 if (!target.exists()) {
                     java.nio.file.Files.copy(file('smartnpc-wty-v2-config/' + name).toPath(), target.toPath())
                 }
+                else if (name == 'smart_npc-names.toml') {
+                    // One narrow migration, preserving custom rosters and existing test worlds.
+                    def oldProfile = '"WTYOther:The Other Presence" = ["EXPLORING", "MINING", "FARMING", "CAUTIOUS", "LOOTING"]'
+                    def updatedProfile = '"WTYOther:The Other Presence" = ["EXPLORING", "MINING", "FARMING", "BUILDING", "CAUTIOUS", "LOOTING"]'
+                    def original = target.getText('UTF-8')
+                    if (original.contains(oldProfile)) {
+                        def backup = new File(configDir, name + '.before-objectives')
+                        if (!backup.exists()) java.nio.file.Files.copy(target.toPath(), backup.toPath())
+                        target.setText(original.replace(oldProfile, updatedProfile), 'UTF-8')
+                    }
+                }
             }
         }
     }

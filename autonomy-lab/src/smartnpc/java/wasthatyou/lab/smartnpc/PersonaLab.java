@@ -72,6 +72,7 @@ public final class PersonaLab implements ModInitializer {
                             var m = ((MemoryAccess) npc).wty$memory();
                             String info = role(npc) + " | job=" + npc.getSelectedDailyJobDisplayText()
                                 + " | task=" + npc.getCurrentAiState() + " " + npc.getCurrentAiDetail()
+                                + " | invisible=" + npc.hasEffect(net.minecraft.world.effect.MobEffects.INVISIBILITY)
                                 + " | hp=" + npc.getHealth() + " | sightings=" + m.sightings()
                                 + " | observed=" + m.observations() + " | preference=" + m.preference()
                                 + " | scores=" + java.util.Arrays.toString(m.snapshot());
