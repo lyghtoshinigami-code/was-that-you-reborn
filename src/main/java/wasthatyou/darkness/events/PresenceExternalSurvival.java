@@ -46,6 +46,9 @@ final class PresenceExternalSurvival {
     private BlockPos trappedOrigin;
     private int crouchedSince=-1,escapeFailures;
     private boolean escapingPit;
+    private BlockPos lastDryFooting,waterEntry;
+    private int wetSince=-1,shoreRetryAt;
+    private boolean shoreReturn;
     private final PresenceRuntimeRetry fault=new PresenceRuntimeRetry();
     private String executionStage="inactive";
     private boolean faultSuspended;
@@ -87,6 +90,35 @@ final class PresenceExternalSurvival {
         var pos=body.blockPosition();
         if(!body.onGround()||!OtherPresenceEvents.validGround(l,pos)||pos.equals(trail.peekLast()))return;
         trail.addLast(pos.immutable());while(trail.size()>48)trail.removeFirst();
+    }
+    private boolean shoreBudget(ServerLevel l,int age){
+        var pos=body.blockPosition();
+        if(!body.isInWater()){
+            wetSince=-1;waterEntry=null;
+            if(body.onGround()&&PresenceLandSurvey.dryFooting(l,pos))lastDryFooting=pos.immutable();
+            return false;
+        }
+        if(wetSince<0){wetSince=age;waterEntry=pos.immutable();}
+        if(age<shoreRetryAt||recovering)return false;
+        return age-wetSince>=120||waterEntry.distSqr(pos)>=144;
+    }
+    private void returnToShore(ServerLevel l,int age){
+        var pos=body.blockPosition();
+        var site=lastDryFooting;
+        if(site==null||site.distSqr(pos)>1024||!PresenceLandSurvey.dryFooting(l,site)||rejected(site,age))
+            site=PresenceLandSurvey.nearbyShore(l,pos,q->rejected(q,age));
+        if(site==null){
+            // Do not cancel the only possible swimming route in open water.
+            shoreRetryAt=age+100;
+            OtherPresenceConfig.log("EXTERNAL SHORE no known dry footing near "+pos);return;
+        }
+        var old=currentWorksite();if(old!=null&&!old.equals(site))reject(old,age);
+        controller.stop();clearPhysicalInputs();target=null;finished=false;
+        recoverySite=site;recovering=true;shoreReturn=true;escapingPit=false;
+        recoveryFinished=false;recoveryUntil=age+400;
+        state="return_to_shore";
+        controller.runUserTask(new PresenceEscapeTask(site),()->recoveryFinished=true);
+        OtherPresenceConfig.log("EXTERNAL SHORE return from="+pos+" to="+site);
     }
     private boolean openStep(ServerLevel l,BlockPos q,int age){
         if(!l.hasChunkAt(q)||rejected(q,age)||!OtherPresenceEvents.validGround(l,q))return false;
@@ -212,6 +244,7 @@ final class PresenceExternalSurvival {
     }
     private void finishRecovery(ServerLevel l,int age){
         boolean reached=recoverySite!=null&&body.blockPosition().equals(recoverySite);
+        if(shoreReturn){shoreReturn=false;shoreRetryAt=age+(reached?40:100);OtherPresenceConfig.log("EXTERNAL SHORE result="+reached);}
         if(!reached)reject(recoverySite,age);
         controller.stop();clearPhysicalInputs();recovering=false;recoveryFinished=false;recoverySite=null;
         if(escapingPit&&++escapeFailures<4&&inPocket(l,age)){
@@ -252,7 +285,7 @@ final class PresenceExternalSurvival {
         try{clearPhysicalInputs();}catch(RuntimeException|LinkageError cleanup){
             stopped=false;reportFault("fault_cleanup_input",cleanup);
         }
-        target=null;finished=false;recovering=false;escapingPit=false;recoveryFinished=false;recoverySite=null;
+        target=null;finished=false;recovering=false;escapingPit=false;shoreReturn=false;recoveryFinished=false;recoverySite=null;
         if(!stopped||error instanceof LinkageError){
             faultSuspended=true;state="fault_quarantined_"+error.getClass().getSimpleName();
             return;
@@ -297,8 +330,8 @@ final class PresenceExternalSurvival {
             controller.getBaritoneSettings().forceInternalMining.set(false);
             controller.getBaritoneSettings().mineGoalUpdateInterval.set(0);
             controller.getBaritoneSettings().mineScanDroppedItems.set(false);
-            state="ready";target=null;retryAt=age;recovering=false;recoveryAttempts=0;rejected.clear();trail.clear();escapingPit=false;fault.reset();faultSuspended=false;resetEvidence(age);
-            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6 / entity-placement-v7 / organic-travel-v8");
+            state="ready";target=null;retryAt=age;recovering=false;recoveryAttempts=0;rejected.clear();trail.clear();escapingPit=false;lastDryFooting=waterEntry=null;wetSince=-1;shoreRetryAt=0;shoreReturn=false;fault.reset();faultSuspended=false;resetEvidence(age);
+            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6 / entity-placement-v7 / organic-travel-v8 / shore-awareness-v9");
             return true;
         }catch(RuntimeException|LinkageError e){
             reportFault("start",e);halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();
@@ -401,13 +434,14 @@ final class PresenceExternalSurvival {
         try{
             executionStage="permission";
             if(!l.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)){
-                if(target!=null||recovering){controller.stop();clearPhysicalInputs();target=null;recovering=false;escapingPit=false;}
+                if(target!=null||recovering){controller.stop();clearPhysicalInputs();target=null;recovering=false;escapingPit=false;shoreReturn=false;}
                 state="permission_blocked";return;
             }
             executionStage="interaction_update";interaction.update();
             executionStage="inventory_update";inventory.updateItems();
             executionStage="hunger_update";hunger.update(body);
             if(age%40==0)rejected.entrySet().removeIf(x->x.getValue()<=age);
+            if(age%5==0&&shoreBudget(l,age)){executionStage="shore_return";returnToShore(l,age);}
             if(recovering){
                 executionStage="escape";
                 if(recoveryFinished||age>=recoveryUntil)finishRecovery(l,age);

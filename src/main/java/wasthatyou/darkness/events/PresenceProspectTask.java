@@ -3,7 +3,6 @@ package wasthatyou.darkness.events;
 import com.player2.playerengine.tasks.base.Task;
 import com.player2.playerengine.tasks.construction.PlaceBlockTask;
 import com.player2.playerengine.tasks.movement.GetToBlockTask;
-import com.player2.playerengine.tasks.movement.TimeoutWanderTask;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Items;
@@ -16,6 +15,7 @@ public final class PresenceProspectTask extends Task {
     private BlockPos destination,lightTarget;
     private long deadline,lightDeadline,nextLight;
     private int legs;
+    private long nextSurvey;
     private double heading=Double.NaN;
     private final java.util.ArrayDeque<BlockPos> visited=new java.util.ArrayDeque<>();
     BlockPos currentWorksite(){return lightTarget!=null?lightTarget:destination;}
@@ -30,7 +30,7 @@ public final class PresenceProspectTask extends Task {
         int count=0;for(var stack:controller.getInventory().main)if(stack.is(Items.TORCH))count+=stack.getCount();
         return count;
     }
-    @Override protected void onStart(){destination=lightTarget=null;deadline=lightDeadline=nextLight=0;}
+    @Override protected void onStart(){destination=lightTarget=null;deadline=lightDeadline=nextLight=nextSurvey=0;}
     @Override protected Task onTick(){
         var l=controller.getWorld();var body=controller.getEntity();var pos=body.blockPosition();long now=l.getGameTime();
         OtherPresenceEntity presence=body instanceof OtherPresenceEntity p?p:null;
@@ -43,7 +43,7 @@ public final class PresenceProspectTask extends Task {
             }
             lightTarget=null;nextLight=now+20;
         }
-        if(now>=nextLight&&torches()>0&&l.getMaxLocalRawBrightness(pos)<7){
+        if(now>=nextLight&&!body.isInWater()&&torches()>0&&l.getMaxLocalRawBrightness(pos)<7){
             nextLight=now+80;
             for(var d:Direction.Plane.HORIZONTAL){
                 var q=pos.relative(d);var floor=q.below();
@@ -53,8 +53,9 @@ public final class PresenceProspectTask extends Task {
                 }
             }
         }
-        // Start with surface surveying if light is unavailable, especially for coal.
-        if(torches()==0){setDebugState("Survey for exposed resources without light");return new TimeoutWanderTask(24,true);}
+        // Unlit prospecting still uses land-biased waypoints, not unrestricted wandering.
+        boolean unlit=torches()==0;
+        if(now<nextSurvey)return null;
         if(destination==null||pos.distSqr(destination)<=4||now>=deadline||(presence!=null&&presence.externalRejectedWorksite(destination))){
             boolean failed=destination!=null&&pos.distSqr(destination)>4;
             if(destination!=null){
@@ -66,7 +67,7 @@ public final class PresenceProspectTask extends Task {
             int depth=diamond()?-48:coal()?48:32;
             depth=Math.max(l.getMinBuildHeight()+8,Math.min(l.getMaxBuildHeight()-8,depth));
             // Shallow diagonal legs; avoid asking the pathfinder to dig a deep pit.
-            int dy=Math.max(-2,Math.min(2,depth-pos.getY()));
+            int dy=unlit?0:Math.max(-2,Math.min(2,depth-pos.getY()));
             destination=null;
             // Keep a general direction instead of walking around a four-sided loop.
             // Candidate positions are geometric only, not selected from hidden ores.
@@ -74,14 +75,14 @@ public final class PresenceProspectTask extends Task {
                 double angle=Math.toRadians(heading+turn);
                 int length=12+Math.floorMod(body.getId()+legs,5);
                 var q=pos.offset((int)Math.round(-Math.sin(angle)*length),dy,(int)Math.round(Math.cos(angle)*length));
-                if(!l.hasChunkAt(q)||(presence!=null&&presence.externalRejectedWorksite(q)))continue;
+                if(!l.hasChunkAt(q)||(presence!=null&&presence.externalRejectedWorksite(q))||!PresenceLandSurvey.accept(l,pos,q))continue;
                 if(visited.stream().anyMatch(old->old.distSqr(q)<36))continue;
                 destination=q.immutable();heading+=turn;break;
             }
             deadline=now+400;
             if(destination!=null)OtherPresenceConfig.log("EXTERNAL PROSPECT waypoint="+destination+" depth="+depth+" observed target=false");
         }
-        if(destination==null)return new TimeoutWanderTask(20,true);
+        if(destination==null){nextSurvey=now+20;setDebugState("Surveying for a dry route");return null;}
         setDebugState("Exploring region for new visible ores");
         return new GetToBlockTask(destination,true);
     }
