@@ -1,0 +1,46 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.19-SNAPSHOT'
+}
+repositories {
+    mavenCentral()
+    exclusiveContent {
+        forRepository {
+            maven { url = 'https://api.modrinth.com/maven' }
+        }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+def engine = providers.gradleProperty('engine').orElse('aipal').get()
+if (!(engine in ['aipal', 'mineagent'])) {
+    throw new GradleException('Use -Pengine=aipal or -Pengine=mineagent')
+}
+def localMineAgent = file('local-mods/mineagent-fabric-1.0.1.jar')
+if (engine == 'mineagent' && !localMineAgent.isFile()) {
+    throw new GradleException('Download the official Fabric v1.0.1 jar and verify its checksum: https://github.com/bingdongni/MineAgent/releases/tag/v1.0.1 . Place it in autonomy-lab/local-mods/')
+}
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.1'
+    mappings loom.officialMojangMappings()
+    modImplementation 'net.fabricmc:fabric-loader:0.20.1'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.116.19+1.21.1'
+    if (engine == 'aipal') {
+        // Official exact-version artifact; independent evaluation only. ARR:
+        // no source incorporation, modification or redistribution is authorized.
+        modRuntimeOnly 'maven.modrinth:VCyNuXxo:XbUKPUV0'
+    } else {
+        modRuntimeOnly files(localMineAgent)
+    }
+}
+loom {
+    runs {
+        client {
+            runDirectory = file('run-' + engine)
+            programArguments.addAll(['--username', 'WTYLab'])
+        }
+    }
+}
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+tasks.withType(JavaCompile).configureEach { options.release = 21 }
