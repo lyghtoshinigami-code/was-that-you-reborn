@@ -22,6 +22,9 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     com.player2.playerengine.automaton.api.entity.IHungerManagerProvider {
     private final PresenceExternalSurvival external=new PresenceExternalSurvival(this);
     boolean externalEnabled(){return external!=null&&external.active();}
+    public java.util.Map<BlockPos,net.minecraft.world.level.block.state.BlockState> externalObservedBlocks(){return externalEnabled()?playerVision.externalSnapshot():java.util.Map.of();}
+    public boolean externalObserveNearby(BlockPos pos){return externalEnabled()&&level() instanceof ServerLevel l&&playerVision.observeNearby(this,l,pos,age);}
+    public boolean externalPerceivesDrop(net.minecraft.world.entity.item.ItemEntity drop){return externalEnabled()&&distanceToSqr(drop)<=256d*256d&&perceives(drop);}
     @Override public com.player2.playerengine.automaton.api.entity.LivingEntityInventory getLivingInventory(){return external.inventory;}
     @Override public com.player2.playerengine.automaton.api.entity.LivingEntityInteractionManager getInteractionManager(){return external.interaction;}
     @Override public com.player2.playerengine.automaton.api.entity.LivingEntityHungerManager getHungerManager(){return external.hunger;}
@@ -49,7 +52,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         if(!externalEnabled())return;
         external.halt();
         if(save)flushCarried();
-        external.release();
+        external.release();playerVision.clearExternal();
         if(save)PresenceMemory.get(l).restoreInventory(inventory,this);
     }
     private void externalTick(ServerLevel l){
@@ -69,10 +72,10 @@ public final class OtherPresenceEntity extends PathfinderMob implements
                 if(acquired>0){take(item,acquired);if(stack.isEmpty())item.discard();else item.setItem(stack);}
             }
         }
-        playerVision.tick(this,l,age,PresenceVisualAttention.rays(age,true,false));
+        playerVision.externalTick(this,l,age);
         external.tick(l,age);planPhase="external_engine";
         flushCarried();
-        if(age%100==0)OtherPresenceConfig.log("EXTERNAL STATE "+external.status()+" "+inventorySummary().replace('\n',' '));
+        if(age%100==0)OtherPresenceConfig.log("EXTERNAL STATE "+external.status()+" observed="+externalObservedBlocks().size()+" "+inventorySummary().replace('\n',' '));
     }
 
     // Unlike Monster and Player, the PathfinderMob base does not advance

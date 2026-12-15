@@ -16,7 +16,11 @@ final class PresencePlayerVision {
     private final LinkedHashMap<BlockPos,Seen> seen=new LinkedHashMap<>();
     private final Map<BlockPos,Integer> rejected=new HashMap<>();
     private static final float[] PITCH={0,-5,5,-12,12,-23,23,-38,38,-57,57,-75,75};
-    private int cursor;
+    private int cursor,externalCursor;
+    private record Observation(net.minecraft.world.level.block.state.BlockState state,int tick){}
+    private final LinkedHashMap<BlockPos,Observation> observations=new LinkedHashMap<>();
+    private volatile Map<BlockPos,net.minecraft.world.level.block.state.BlockState> published=Map.of();
+    private String externalDimension="";
     private String dimension="";
     static double radiusSquared(){return (double)RANGE*RANGE;}
 
@@ -83,6 +87,69 @@ final class PresencePlayerVision {
             if(count>cap){var it=seen.entrySet().iterator();while(it.hasNext())if(it.next().getValue().kind()==kind){it.remove();break;}}
         }
     }
+    // External catalogue uses the same visual horizon, but remembers exact block
+    // types including workstations, crops and terrain, not just five broad categories.
+    private void remember(BlockPos pos,net.minecraft.world.level.block.state.BlockState state,int age){
+        if(state.isAir())return;
+        var key=pos.immutable();
+        observations.remove(key);observations.put(key,new Observation(state,age));
+        int count=0;
+        for(var value:observations.values())if(value.state().getBlock()==state.getBlock())count++;
+        if(count>48){
+            var it=observations.entrySet().iterator();
+            while(it.hasNext())if(it.next().getValue().state().getBlock()==state.getBlock()){it.remove();break;}
+        }
+        while(observations.size()>2048){var it=observations.keySet().iterator();it.next();it.remove();}
+    }
+    private void publish(){
+        var copy=new HashMap<BlockPos,net.minecraft.world.level.block.state.BlockState>();
+        observations.forEach((pos,entry)->copy.put(pos,entry.state()));
+        published=Map.copyOf(copy);
+    }
+    private boolean ready(OtherPresenceEntity b,ServerLevel l){
+        String dim=l.dimension().location().toString();
+        if(!dim.equals(externalDimension)){externalDimension=dim;observations.clear();published=Map.of();externalCursor=0;}
+        return l.hasChunkAt(b.blockPosition());
+    }
+    void externalTick(OtherPresenceEntity b,ServerLevel l,int age){
+        if(!ready(b,l))return;
+        if(age%20==0){
+            observations.entrySet().removeIf(e->age-e.getValue().tick()>1200||
+                b.blockPosition().distSqr(e.getKey())>radiusSquared()||!l.hasChunkAt(e.getKey()));
+        }
+        if(age%2!=0)return;
+        Vec3 eye=b.getEyePosition();
+        // One actual look ray, four near-field rays, three long-range rays.
+        // Never enumerate candidate ore positions or read an occluded block's type.
+        for(int i=0;i<8;i++){
+            int sample=externalCursor++&0x7fffffff;
+            double yaw=i==0?b.getYRot():(sample*137.50776405)%360;
+            double pitch=i==0?b.getXRot():PITCH[(sample/3)%PITCH.length];
+            double a=Math.toRadians(yaw),e=Math.toRadians(pitch);
+            Vec3 delta=new Vec3(-Math.sin(a)*Math.cos(e),-Math.sin(e),Math.cos(a)*Math.cos(e)).scale(i>=1&&i<=4?12:RANGE);
+            Vec3 end=loadedEnd(l,eye,delta);
+            if(end.distanceToSqr(eye)<.01)continue;
+            var hit=l.clip(new ClipContext(eye,end,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,b));
+            if(hit.getType()!=HitResult.Type.BLOCK)continue;
+            var pos=hit.getBlockPos();
+            if(l.hasChunkAt(pos)&&b.perceptionLit(l,pos))remember(pos,l.getBlockState(pos),age);
+        }
+        publish();
+    }
+    // Placement events are not a source of omniscience. Only accept a nearby
+    // block after an actual unobstructed ray from the entity's own eyes.
+    boolean observeNearby(OtherPresenceEntity b,ServerLevel l,BlockPos pos,int age){
+        if(!l.getServer().isSameThread()||!ready(b,l)||!l.hasChunkAt(pos))return false;
+        Vec3 eye=b.getEyePosition(),delta=Vec3.atCenterOf(pos).subtract(eye);
+        if(delta.lengthSqr()>36||!b.perceptionLit(l,pos))return false;
+        Vec3 end=loadedEnd(l,eye,delta);
+        if(end.distanceToSqr(eye.add(delta))>.000001)return false;
+        var hit=l.clip(new ClipContext(eye,end,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,b));
+        if(hit.getType()!=HitResult.Type.BLOCK||!hit.getBlockPos().equals(pos))return false;
+        remember(pos,l.getBlockState(pos),age);publish();return true;
+    }
+    Map<BlockPos,net.minecraft.world.level.block.state.BlockState> externalSnapshot(){return published;}
+    void clearExternal(){observations.clear();published=Map.of();externalDimension="";}
     BlockPos nearest(OtherPresenceEntity b,ServerLevel l,Kind kind,int age){
         BlockPos best=null;double score=Double.MAX_VALUE;
         for(var e:seen.entrySet()){

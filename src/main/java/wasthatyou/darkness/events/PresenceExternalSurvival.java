@@ -22,6 +22,7 @@ final class PresenceExternalSurvival {
     private boolean active,finished;
     private int nextStart,deadline,retryAt;
     private Item target;
+    private int targetCount=1;
     private String state="inactive";
     PresenceExternalSurvival(OtherPresenceEntity body){
         this.body=body;inventory=new LivingEntityInventory(body);interaction=new LivingEntityInteractionManager(body);
@@ -51,8 +52,13 @@ final class PresenceExternalSurvival {
             ConversationManager.despwnCompanion(body.getUUID());
             PlayerEngineController.staticAPIServices.remove(body.getUUID());
             controller.getBaritoneSettings().allowParkourPlace.set(false);
+            controller.getBaritoneSettings().legitMine.set(true);
+            controller.getBaritoneSettings().legitMineIncludeDiagonals.set(false);
+            controller.getBaritoneSettings().forceInternalMining.set(false);
+            controller.getBaritoneSettings().mineGoalUpdateInterval.set(0);
+            controller.getBaritoneSettings().mineScanDroppedItems.set(false);
             state="ready";target=null;retryAt=age;
-            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2");
+            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3");
             return true;
         }catch(RuntimeException|LinkageError e){
             halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();
@@ -65,22 +71,26 @@ final class PresenceExternalSurvival {
         // WTY persists selected hand separately, preventing a duplicate on reload.
         return copy;
     }
-    boolean has(Item item){
-        for(var stack:inventory.main)if(stack.is(item))return true;
-        for(var stack:inventory.armor)if(stack.is(item))return true;
-        return inventory.offHand.get(0).is(item);
+    int count(Item item){
+        int count=0;
+        for(var stack:inventory.main)if(stack.is(item))count+=stack.getCount();
+        for(var stack:inventory.armor)if(stack.is(item))count+=stack.getCount();
+        var off=inventory.offHand.get(0);if(off.is(item))count+=off.getCount();
+        return count;
     }
+    boolean has(Item item){return count(item)>0;}
     private boolean betterPick(){return has(Items.DIAMOND_PICKAXE)||has(Items.NETHERITE_PICKAXE);}
     private Item next(){
         if(!betterPick()&&!has(Items.IRON_PICKAXE)){
             if(!has(Items.STONE_PICKAXE)&&!has(Items.WOODEN_PICKAXE))return Items.WOODEN_PICKAXE;
             if(!has(Items.STONE_PICKAXE))return Items.STONE_PICKAXE;
+            if(count(Items.TORCH)<4)return Items.TORCH;
             return Items.IRON_PICKAXE;
         }
         if(!has(Items.IRON_AXE)&&!has(Items.DIAMOND_AXE)&&!has(Items.NETHERITE_AXE))return Items.IRON_AXE;
         if(!has(Items.IRON_CHESTPLATE)&&!has(Items.DIAMOND_CHESTPLATE)&&!has(Items.NETHERITE_CHESTPLATE))return Items.IRON_CHESTPLATE;
         if(!has(Items.IRON_LEGGINGS)&&!has(Items.DIAMOND_LEGGINGS)&&!has(Items.NETHERITE_LEGGINGS))return Items.IRON_LEGGINGS;
-        if(!betterPick())return Items.DIAMOND_PICKAXE;
+        if(!betterPick()){if(count(Items.TORCH)<4)return Items.TORCH;return Items.DIAMOND_PICKAXE;}
         return null;
     }
     // The upstream motor writes inputs directly to LivingEntity. PathfinderMob's
@@ -112,19 +122,20 @@ final class PresenceExternalSurvival {
         }
         try{
             interaction.update();inventory.updateItems();hunger.update(body);
-            if(target!=null&&(has(target)||finished||age>=deadline)){
-                boolean ok=has(target);
+            if(target!=null&&(count(target)>=targetCount||finished||age>=deadline)){
+                boolean ok=count(target)>=targetCount;
                 OtherPresenceConfig.log("EXTERNAL RESULT item="+target+" success="+ok);
                 controller.stop();target=null;finished=false;retryAt=age+(ok?20:200);
             }
             if(target==null&&age>=retryAt){
                 var wanted=next();
                 if(wanted==null){state="milestones_complete";return;}
-                var task=TaskCatalogue.getItemTask(wanted,1);
+                targetCount=wanted==Items.TORCH?16:1;
+                var task=TaskCatalogue.getItemTask(wanted,targetCount);
                 if(task==null){state="unavailable_"+wanted;retryAt=age+200;return;}
                 target=wanted;deadline=age+12000;finished=false;state="task_"+wanted;
                 controller.runUserTask(task,()->finished=true);
-                OtherPresenceConfig.log("EXTERNAL PLAN "+wanted);
+                OtherPresenceConfig.log("EXTERNAL PLAN "+wanted+" count="+targetCount);
             }
             if(target!=null)controller.serverTick();
         }catch(RuntimeException|LinkageError e){

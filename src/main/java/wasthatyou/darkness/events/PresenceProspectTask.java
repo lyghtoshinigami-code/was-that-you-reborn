@@ -1,0 +1,71 @@
+package wasthatyou.darkness.events;
+
+import com.player2.playerengine.tasks.base.Task;
+import com.player2.playerengine.tasks.construction.PlaceBlockTask;
+import com.player2.playerengine.tasks.movement.GetToBlockTask;
+import com.player2.playerengine.tasks.movement.TimeoutWanderTask;
+import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.*;
+import java.util.Arrays;
+
+/** Choose a generic prospecting region, not a coordinate derived from hidden ore. */
+public final class PresenceProspectTask extends Task {
+    private final Block[] blocks;
+    private BlockPos destination,lightTarget;
+    private long deadline,lightDeadline,nextLight;
+    private int legs;
+    public PresenceProspectTask(Block[] blocks){this.blocks=blocks.clone();}
+    public static boolean supports(Block[] blocks){
+        for(var block:blocks)if(BuiltInRegistries.BLOCK.getKey(block).getPath().endsWith("_ore")||block==Blocks.ANCIENT_DEBRIS)return true;
+        return false;
+    }
+    private boolean diamond(){return Arrays.asList(blocks).contains(Blocks.DIAMOND_ORE)||Arrays.asList(blocks).contains(Blocks.DEEPSLATE_DIAMOND_ORE);}
+    private boolean coal(){return Arrays.asList(blocks).contains(Blocks.COAL_ORE)||Arrays.asList(blocks).contains(Blocks.DEEPSLATE_COAL_ORE);}
+    private int torches(){
+        int count=0;for(var stack:controller.getInventory().main)if(stack.is(Items.TORCH))count+=stack.getCount();
+        return count;
+    }
+    @Override protected void onStart(){destination=lightTarget=null;legs=0;deadline=lightDeadline=nextLight=0;}
+    @Override protected Task onTick(){
+        var l=controller.getWorld();var body=controller.getEntity();var pos=body.blockPosition();long now=l.getGameTime();
+        if(lightTarget!=null){
+            if(now<lightDeadline&&l.hasChunkAt(lightTarget)&&l.isEmptyBlock(lightTarget)&&torches()>0)
+                return new PlaceBlockTask(lightTarget,Blocks.TORCH);
+            lightTarget=null;
+        }
+        if(now>=nextLight&&torches()>0&&l.getMaxLocalRawBrightness(pos)<7){
+            nextLight=now+80;
+            for(var d:Direction.Plane.HORIZONTAL){
+                var q=pos.relative(d);var floor=q.below();
+                if(l.hasChunkAt(q)&&l.hasChunkAt(floor)&&l.isEmptyBlock(q)&&l.getBlockState(floor).isFaceSturdy(l,floor,Direction.UP)){
+                    lightTarget=q.immutable();lightDeadline=now+100;
+                    return new PlaceBlockTask(lightTarget,Blocks.TORCH);
+                }
+            }
+        }
+        // Start with surface surveying if light is unavailable, especially for coal.
+        if(torches()==0){setDebugState("Survey for exposed resources without light");return new TimeoutWanderTask(24,true);}
+        if(destination==null||pos.distSqr(destination)<=4||now>=deadline){
+            int depth=diamond()?-48:coal()?48:32;
+            depth=Math.max(l.getMinBuildHeight()+8,Math.min(l.getMaxBuildHeight()-8,depth));
+            int dy=Math.max(-5,Math.min(5,depth-pos.getY()));
+            var dirs=new Direction[]{Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST};
+            destination=null;
+            int first=Math.floorMod(body.getUUID().hashCode()+legs++,4);
+            for(int i=0;i<4;i++){
+                var q=pos.relative(dirs[(first+i)%4],10).offset(0,dy,0);
+                if(l.hasChunkAt(q)){destination=q.immutable();break;}
+            }
+            deadline=now+400;
+            if(destination!=null)OtherPresenceConfig.log("EXTERNAL PROSPECT waypoint="+destination+" depth="+depth+" observed target=false");
+        }
+        if(destination==null)return new TimeoutWanderTask(20,true);
+        setDebugState("Exploring region for new visible ores");
+        return new GetToBlockTask(destination,true);
+    }
+    @Override protected void onStop(Task interruptTask){}
+    @Override protected boolean isEqual(Task other){return other instanceof PresenceProspectTask task&&Arrays.equals(blocks,task.blocks);}
+    @Override protected String toDebugString(){return "WTY visual ore prospecting";}
+}

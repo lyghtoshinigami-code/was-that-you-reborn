@@ -3,7 +3,13 @@
   "package": "wasthatyou.darkness.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "WtyPlayerEngineOfflineMixin"
+    "WtyPlayerEngineOfflineMixin",
+    "WtyObservedBlockScannerMixin",
+    "WtyObservedWorldScannerMixin",
+    "WtyObservedMineMixin",
+    "WtyMineOrCollectAccessor",
+    "WtyOreProspectingMixin",
+    "WtyVisibleMiningDropMixin"
   ],
   "injectors": {
     "defaultRequire": 1
