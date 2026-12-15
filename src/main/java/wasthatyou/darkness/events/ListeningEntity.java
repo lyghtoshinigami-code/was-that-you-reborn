@@ -85,7 +85,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers){
         controllers.add(new AnimationController<ListeningEntity>(this,"presence",3,state->{
             state.getController().transitionLength(repelling()||v9Preview()&&attackPoseTicks()>0?0:3);
-            if(comparisonPreview())return state.setAndContinue(IDLE);
+            if(comparisonPreview())return state.setAndContinue(v10Preview()?V10_MANIFESTATION:IDLE);
             if(transforming())return state.setAndContinue(v9Preview()?V9_MORPH:MORPH);
             if(repelling())return state.setAndContinue(v9DarkRepel()?V9_REPEL_DARK:REPEL);
             if(lightRoaring()||silenceIntro())return state.setAndContinue(ROAR);
@@ -107,6 +107,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(investigating())return state.setAndContinue(v9Preview()?IDLE:INVESTIGATE);
             return state.setAndContinue(v9Preview()?IDLE:tickCount%164<68?LISTEN:IDLE);
         }));
+    }
+    private static final RawAnimation V10_MANIFESTATION=RawAnimation.begin().thenPlay("animation.pursuer.manifestation").thenLoop("animation.pursuer.idle");
+    private static final EntityDataAccessor<Boolean> V10_PREVIEW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
+    public boolean v10Preview(){return entityData.get(V10_PREVIEW);}
+    void prepareV10Comparison(float yaw){
+        prepareComparison(false,yaw);
+        entityData.set(V10_PREVIEW,true);
+        refreshDimensions();
     }
     private static final EntityDataAccessor<Boolean> COMPARISON_PREVIEW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     public boolean comparisonPreview(){return entityData.get(COMPARISON_PREVIEW);}
@@ -158,13 +166,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         refreshDimensions();
     }
     @Override protected net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose){
+        if(entityData!=null&&v10Preview())
+            return net.minecraft.world.entity.EntityDimensions.scalable(2.0f,5.0f).withEyeHeight(3.9f);
         if(entityData!=null&&v9Preview())
             return net.minecraft.world.entity.EntityDimensions.scalable(1.6f,uprightStage()==0?3.5f:4.35f).withEyeHeight(uprightStage()==0?2.85f:3.65f);
         return super.getDefaultDimensions(pose);
     }
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key){
         super.onSyncedDataUpdated(key);
-        if(key.equals(V9_PREVIEW)||key.equals(UPRIGHT_STAGE))refreshDimensions();
+        if(key.equals(V9_PREVIEW)||key.equals(V10_PREVIEW)||key.equals(UPRIGHT_STAGE))refreshDimensions();
     }
     private static final EntityDataAccessor<Boolean> INVESTIGATING=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> REPEL_AGE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
@@ -247,7 +257,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0).add(Attributes.STEP_HEIGHT,0.6);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(ADVANCED_ATTACK,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V10_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(ADVANCED_ATTACK,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     public boolean restingPose(){
         return entityData.get(LOCOMOTION)==0&&entityData.get(LIGHT_BEHAVIOR)==0

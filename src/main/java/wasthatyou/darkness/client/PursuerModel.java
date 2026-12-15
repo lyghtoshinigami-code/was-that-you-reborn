@@ -13,13 +13,13 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
     PursuerModel(){super(ResourceLocation.fromNamespaceAndPath("was-that-you","pursuer"));}
     private static ResourceLocation resource(String path){return ResourceLocation.fromNamespaceAndPath("was-that-you",path);}
     @Override public ResourceLocation getModelResource(ListeningEntity entity){
-        return entity.v9Preview()?resource("geo/entity/pursuer_v9.geo.json"):super.getModelResource(entity);
+        return entity.v10Preview()?resource("geo/entity/pursuer_v10.geo.json"):entity.v9Preview()?resource("geo/entity/pursuer_v9.geo.json"):super.getModelResource(entity);
     }
     @Override public ResourceLocation getAnimationResource(ListeningEntity entity){
-        return entity.v9Preview()?resource("animations/entity/pursuer_v9.animation.json"):super.getAnimationResource(entity);
+        return entity.v10Preview()?resource("animations/entity/pursuer_v10.animation.json"):entity.v9Preview()?resource("animations/entity/pursuer_v9.animation.json"):super.getAnimationResource(entity);
     }
     @Override public ResourceLocation getTextureResource(ListeningEntity entity){
-        ResourceLocation base=entity.v9Preview()?resource("textures/entity/pursuer_v9.png"):super.getTextureResource(entity);
+        ResourceLocation base=entity.v10Preview()?resource("textures/entity/pursuer_v10.png"):entity.v9Preview()?resource("textures/entity/pursuer_v9.png"):super.getTextureResource(entity);
         if(!entity.repelling())return base;
         return PursuerDissolveTextures.texture(base,entity.presentationRepelAge());
     }

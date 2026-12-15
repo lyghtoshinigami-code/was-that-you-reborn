@@ -15,7 +15,7 @@ public final class ManifestationController {
         ServerEntityEvents.ENTITY_LOAD.register((entity,world)->{
             if(!(entity instanceof ListeningEntity)&&!(entity instanceof OtherPresenceEntity))return;
             if(entity instanceof ListeningEntity mob&&mob.comparisonPreview()){
-                if(form()!=Form.NONE||BlackoutEvents.eventActive()||comparisons.size()>=2){mob.discard();return;}
+                if(form()!=Form.NONE||BlackoutEvents.eventActive()||comparisons.size()>=3){mob.discard();return;}
                 comparisons.add(mob);return;
             }
             if(!comparisons.isEmpty()){entity.discard();return;}
