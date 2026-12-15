@@ -16,6 +16,8 @@ public final class PresenceProspectTask extends Task {
     private BlockPos destination,lightTarget;
     private long deadline,lightDeadline,nextLight;
     private int legs;
+    private double heading=Double.NaN;
+    private final java.util.ArrayDeque<BlockPos> visited=new java.util.ArrayDeque<>();
     BlockPos currentWorksite(){return lightTarget!=null?lightTarget:destination;}
     public PresenceProspectTask(Block[] blocks){this.blocks=blocks.clone();}
     public static boolean supports(Block[] blocks){
@@ -28,7 +30,7 @@ public final class PresenceProspectTask extends Task {
         int count=0;for(var stack:controller.getInventory().main)if(stack.is(Items.TORCH))count+=stack.getCount();
         return count;
     }
-    @Override protected void onStart(){destination=lightTarget=null;legs=0;deadline=lightDeadline=nextLight=0;}
+    @Override protected void onStart(){destination=lightTarget=null;deadline=lightDeadline=nextLight=0;}
     @Override protected Task onTick(){
         var l=controller.getWorld();var body=controller.getEntity();var pos=body.blockPosition();long now=l.getGameTime();
         OtherPresenceEntity presence=body instanceof OtherPresenceEntity p?p:null;
@@ -54,17 +56,27 @@ public final class PresenceProspectTask extends Task {
         // Start with surface surveying if light is unavailable, especially for coal.
         if(torches()==0){setDebugState("Survey for exposed resources without light");return new TimeoutWanderTask(24,true);}
         if(destination==null||pos.distSqr(destination)<=4||now>=deadline||(presence!=null&&presence.externalRejectedWorksite(destination))){
-            if(destination!=null&&now>=deadline&&pos.distSqr(destination)>4&&presence!=null)presence.externalRejectWorksite(destination);
+            boolean failed=destination!=null&&pos.distSqr(destination)>4;
+            if(destination!=null){
+                if(failed&&presence!=null)presence.externalRejectWorksite(destination);
+                visited.addLast(destination);while(visited.size()>12)visited.removeFirst();
+            }
+            if(Double.isNaN(heading))heading=body.getYRot();
+            heading=PresenceTravelRhythm.nextHeading(heading,legs++,failed,body.getId());
             int depth=diamond()?-48:coal()?48:32;
             depth=Math.max(l.getMinBuildHeight()+8,Math.min(l.getMaxBuildHeight()-8,depth));
             // Shallow diagonal legs; avoid asking the pathfinder to dig a deep pit.
             int dy=Math.max(-2,Math.min(2,depth-pos.getY()));
-            var dirs=new Direction[]{Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST};
             destination=null;
-            int first=Math.floorMod(body.getUUID().hashCode()+legs++,4);
-            for(int i=0;i<4;i++){
-                var q=pos.relative(dirs[(first+i)%4],12).offset(0,dy,0);
-                if(l.hasChunkAt(q)&&(presence==null||!presence.externalRejectedWorksite(q))){destination=q.immutable();break;}
+            // Keep a general direction instead of walking around a four-sided loop.
+            // Candidate positions are geometric only, not selected from hidden ores.
+            for(double turn:new double[]{0,30,-30,65,-65,110,-110,180}){
+                double angle=Math.toRadians(heading+turn);
+                int length=12+Math.floorMod(body.getId()+legs,5);
+                var q=pos.offset((int)Math.round(-Math.sin(angle)*length),dy,(int)Math.round(Math.cos(angle)*length));
+                if(!l.hasChunkAt(q)||(presence!=null&&presence.externalRejectedWorksite(q)))continue;
+                if(visited.stream().anyMatch(old->old.distSqr(q)<36))continue;
+                destination=q.immutable();heading+=turn;break;
             }
             deadline=now+400;
             if(destination!=null)OtherPresenceConfig.log("EXTERNAL PROSPECT waypoint="+destination+" depth="+depth+" observed target=false");

@@ -45,6 +45,17 @@ final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,Humano
             float partial=age-(float)Math.floor(age);
             float bodyYaw=net.minecraft.util.Mth.rotLerp(partial,mob.yBodyRotO,mob.yBodyRot);
             float desired=bodyYaw+yaw;
+            // Short, irregular-looking peripheral glances while walking only.
+            // The synced safe-travel flag excludes work, ledges and jumps.
+            float glance=0;
+            if(mob.externalRelaxed()&&limbSwingAmount>.08f){
+                float cycle=(age+Math.floorMod(mob.getId()*17,103))%103f;
+                if(cycle>=62&&cycle<=83){
+                    float t=(cycle-62)/21f;
+                    glance=(float)(Math.sin(Math.PI*t)*12*(Math.floorMod((int)((age+Math.floorMod(mob.getId()*17,103))/103),2)==0?1:-1));
+                }
+            }
+            desired+=glance;
             var pose=poses.get(mob);
             if(pose==null||age<pose.age||age-pose.age>8){pose=new HeadPose(desired,pitch,age);poses.put(mob,pose);}
             float dt=Math.max(0,Math.min(2,age-pose.age));
@@ -58,7 +69,7 @@ final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,Humano
             float phase=age*.075f+mob.getId()*.31f;
             head.yRot=(float)Math.toRadians(relative);
             head.xRot=(float)Math.toRadians(net.minecraft.util.Mth.clamp(pose.pitch,-85,85));
-            head.zRot=(float)Math.toRadians(still*(1.4*Math.sin(phase)+.7*Math.sin(phase*.37)));
+            head.zRot=(float)Math.toRadians(still*(1.4*Math.sin(phase)+.7*Math.sin(phase*.37))+(mob.externalRelaxed()?1.1*Math.sin(limbSwing*.6662):0));
             hat.copyFrom(head);
         }
     }

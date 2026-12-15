@@ -23,12 +23,25 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     private final PresenceExternalSurvival external=new PresenceExternalSurvival(this);
     boolean externalEnabled(){return external!=null&&external.active();}
     public boolean externalPresentation(){return getEntityData().get(EXTERNAL_PRESENTATION);}
+    public boolean externalRelaxed(){return getEntityData().get(EXTERNAL_RELAXED);}
+    void setExternalRelaxed(boolean value){if(getEntityData().get(EXTERNAL_RELAXED)!=value)getEntityData().set(EXTERNAL_RELAXED,value);}
     boolean externalRejectedWorksite(BlockPos pos){return externalEnabled()&&external.rejected(pos,age);}
     void externalRejectWorksite(BlockPos pos){if(externalEnabled())external.reject(pos,age);}
     void externalOutcome(boolean success){temperament.result(success);}
     private void alignExternalBody(){
-        float diff=net.minecraft.util.Mth.wrapDegrees(getYRot()-yBodyRot);
-        setYBodyRot(yBodyRot+net.minecraft.util.Mth.clamp(diff,-13f,13f));
+        // Physical view yaw remains untouched; torso follows actual displacement
+        // on relaxed travel and otherwise turns toward the interaction.
+        float desired=getYRot();
+        if(externalRelaxed()){
+            double dx=getX()-xo,dz=getZ()-zo;
+            if(dx*dx+dz*dz>.0016){
+                float travel=(float)Math.toDegrees(Math.atan2(-dx,dz));
+                desired+=net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(travel-desired),-40f,40f);
+            }
+        }
+        float diff=net.minecraft.util.Mth.wrapDegrees(desired-yBodyRot);
+        float limit=externalRelaxed()?9f:15f;
+        setYBodyRot(yBodyRot+net.minecraft.util.Mth.clamp(diff*.42f,-limit,limit));
         setYHeadRot(getYRot());
     }
     public java.util.Map<BlockPos,net.minecraft.world.level.block.state.BlockState> externalObservedBlocks(){return externalEnabled()?playerVision.externalSnapshot():java.util.Map.of();}
@@ -61,7 +74,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         if(!externalEnabled())return;
         external.halt();
         if(save)flushCarried();
-        external.release();playerVision.clearExternal();getEntityData().set(EXTERNAL_PRESENTATION,false);
+        external.release();playerVision.clearExternal();getEntityData().set(EXTERNAL_PRESENTATION,false);setExternalRelaxed(false);
         if(save)PresenceMemory.get(l).restoreInventory(inventory,this);
     }
     private void externalTick(ServerLevel l,ServerPlayer p){
@@ -106,8 +119,10 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
     private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> EXTERNAL_PRESENTATION =
         net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
+    private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> EXTERNAL_RELAXED =
+        net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
     @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder){
-        super.defineSynchedData(builder);builder.define(PLAYER_TURN,false);builder.define(EXTERNAL_PRESENTATION,false);
+        super.defineSynchedData(builder);builder.define(PLAYER_TURN,false);builder.define(EXTERNAL_PRESENTATION,false);builder.define(EXTERNAL_RELAXED,false);
     }
     private boolean playerTurn(){return getEntityData().get(PLAYER_TURN);}
     @Override protected net.minecraft.world.entity.ai.control.BodyRotationControl createBodyControl(){
@@ -2468,6 +2483,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
             if(training&&solo&&instruction==PresenceTraining.Intent.FREE){
                 if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);
                 temperament.tick(this,level,p,age,!lit(level,BlockPos.containing(getEyePosition())));
+                if(p!=null)observePlayerGait(level,p);
                 externalTick(level,p);return;
             }
             if(externalEnabled())stopExternal(level,true);

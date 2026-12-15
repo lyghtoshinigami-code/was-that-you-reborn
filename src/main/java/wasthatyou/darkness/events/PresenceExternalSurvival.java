@@ -33,6 +33,7 @@ final class PresenceExternalSurvival {
     private Item target;
     private int targetCount=1;
     private final PresenceProgressGuard guard=new PresenceProgressGuard();
+    private final PresenceTravelRhythm rhythm=new PresenceTravelRhythm();
     private final Map<BlockPos,Integer> rejected=new HashMap<>();
     private Vec3 progressOrigin;
     private BlockPos lastMining;
@@ -100,6 +101,7 @@ final class PresenceExternalSurvival {
     }
     private void clearPhysicalInputs(){
         if(controller!=null)controller.getBaritone().getInputOverrideHandler().clearAllKeys();
+        rhythm.reset();body.setExternalRelaxed(false);
         body.setShiftKeyDown(false);body.setSprinting(false);body.setJumping(false);
         body.setXxa(0);body.setZza(0);body.setSpeed(0);
         body.setXRot(net.minecraft.util.Mth.clamp(body.getXRot(),-25f,25f));
@@ -296,7 +298,7 @@ final class PresenceExternalSurvival {
             controller.getBaritoneSettings().mineGoalUpdateInterval.set(0);
             controller.getBaritoneSettings().mineScanDroppedItems.set(false);
             state="ready";target=null;retryAt=age;recovering=false;recoveryAttempts=0;rejected.clear();trail.clear();escapingPit=false;fault.reset();faultSuspended=false;resetEvidence(age);
-            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6 / entity-placement-v7");
+            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6 / entity-placement-v7 / organic-travel-v8");
             return true;
         }catch(RuntimeException|LinkageError e){
             reportFault("start",e);halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();
@@ -333,8 +335,44 @@ final class PresenceExternalSurvival {
     }
     // The upstream motor writes inputs directly to LivingEntity. PathfinderMob's
     // native MoveControl must not reset them on the next AI step.
+    // Only modulate speed on ordinary, loaded, supported, flat walking segments.
+    // Keep exact upstream inputs on jumps, ledges, swimming, mining, bridging,
+    // sprinting, tight turns and recovery. Never insert another navigator.
+    private boolean relaxedTravel(float forward,float strafe,boolean precise){
+        if(precise||recovering||forward<=0||strafe!=0||!body.onGround()||
+            body.isInWater()||body.isInLava()||body.isSprinting()||
+            !(body.level() instanceof ServerLevel l))return false;
+        var executor=controller.getBaritone().getPathingBehavior().getCurrent();
+        if(executor==null)return false;
+        var positions=executor.getPath().positions();
+        int i=executor.getPosition();
+        if(i<0||i+1>=positions.size())return false;
+        var from=positions.get(i);var to=positions.get(i+1);
+        if(from.getY()!=to.getY())return false;
+        var delta=Vec3.atBottomCenterOf(to).subtract(body.position());
+        if(Math.abs(delta.y)>.22||delta.horizontalDistanceSqr()<.36)return false;
+        var direction=delta.multiply(1,0,1).normalize();
+        double yaw=Math.toRadians(body.getYRot());
+        if(direction.dot(new Vec3(-Math.sin(yaw),0,Math.cos(yaw)))<.94)return false;
+        if(i+2<positions.size()){
+            var after=positions.get(i+2);
+            if(after.getY()!=to.getY())return false;
+            var next=Vec3.atBottomCenterOf(after).subtract(Vec3.atBottomCenterOf(to)).normalize();
+            if(next.dot(direction)<.90)return false;
+        }
+        for(double d:new double[]{.4,.8}){
+            var offset=direction.scale(d);
+            var q=BlockPos.containing(body.position().add(offset));
+            if(!l.hasChunkAt(q)||!l.hasChunkAt(q.below())||
+                !l.noCollision(body,body.getBoundingBox().move(offset))||
+                l.noCollision(body,body.getBoundingBox().move(offset.x,-.22,offset.z))||
+                !l.getFluidState(q).isEmpty())return false;
+        }
+        return true;
+    }
     void applyMovement(){
         if(controller==null||faultSuspended||(target==null&&!recovering)){
+            rhythm.reset();body.setExternalRelaxed(false);
             body.setSpeed(0);body.setZza(0);body.setXxa(0);body.setJumping(false);body.setShiftKeyDown(false);body.setSprinting(false);return;
         }
         var input=controller.getBaritone().getInputOverrideHandler();
@@ -344,13 +382,18 @@ final class PresenceExternalSurvival {
         var right=com.player2.playerengine.automaton.api.utils.input.Input.MOVE_RIGHT;
         var jump=com.player2.playerengine.automaton.api.utils.input.Input.JUMP;
         var sneak=com.player2.playerengine.automaton.api.utils.input.Input.SNEAK;
-        boolean sneaking=input.isInputForcedDown(sneak);
-        float scale=sneaking?.09f:.3f;
+        boolean sneaking=input.isInputForcedDown(sneak),jumping=input.isInputForcedDown(jump);
+        float f=(input.isInputForcedDown(forward)?1:0)-(input.isInputForcedDown(back)?1:0);
+        float s=(input.isInputForcedDown(left)?1:0)-(input.isInputForcedDown(right)?1:0);
+        boolean precise=sneaking||jumping||input.isInputForcedDown(Input.SPRINT)||
+            input.isInputForcedDown(Input.CLICK_LEFT)||input.isInputForcedDown(Input.CLICK_RIGHT)||interaction.isMining()||body.isUsingItem();
+        boolean relaxed=relaxedTravel(f,s,precise);
+        float scale=(sneaking?.09f:.3f)*rhythm.sample(relaxed,f!=0||s!=0,body.tickCount,body.getId());
+        body.setExternalRelaxed(relaxed);
         body.setSpeed((float)body.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
-        body.setZza(scale*((input.isInputForcedDown(forward)?1:0)-(input.isInputForcedDown(back)?1:0)));
-        body.setXxa(scale*((input.isInputForcedDown(left)?1:0)-(input.isInputForcedDown(right)?1:0)));
+        body.setZza(scale*f);body.setXxa(scale*s);
         body.setShiftKeyDown(sneaking);
-        body.setJumping(input.isInputForcedDown(jump));
+        body.setJumping(jumping);
     }
     void tick(ServerLevel l,int age,ServerPlayer player){
         if(!active||controller==null||faultSuspended)return;
