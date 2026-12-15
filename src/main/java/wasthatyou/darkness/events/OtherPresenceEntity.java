@@ -71,21 +71,56 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         return externalEnabled()?java.util.List.of(getMainHandItem(),getOffhandItem()):super.getHandSlots();
     }
     private void stopExternal(ServerLevel l,boolean save){
-        if(!externalEnabled())return;
-        external.halt();
+        if(!externalEnabled()){if(external.hasController())external.halt();return;}
+        int food=external.hunger.getFoodLevel();external.halt();
         if(save)flushCarried();
         external.release();playerVision.clearExternal();getEntityData().set(EXTERNAL_PRESENTATION,false);setExternalRelaxed(false);
-        if(save)PresenceMemory.get(l).restoreInventory(inventory,this);
+        if(save){PresenceMemory.get(l).restoreInventory(inventory,this);survival.acceptExternalHunger(food);}
+    }
+    private int nextExternalLease;
+    private BlockPos hybridBrush;
+    private int hybridBrushUntil;
+    private boolean tryExternalLease(ServerLevel l,PresenceKnowledge step){
+        if(age<nextExternalLease||!external.mayStart(age)||externalEnabled()||mineReturning||returningHome||
+            survival.portable.busy()||isUsingItem()||isInWater()||isInLava()||isOnFire()||visionDark||
+            !l.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING))return false;
+        var request=PresenceHybridRequest.forStep(step,playerBrain.failureCount(playerBrain.goal()),mineTargetStock-mineStock());
+        if(request==null)return false;
+        interruptMotion(l);cancelWood(l);
+        if(!external.start(inventory,survival.hunger(),age)){nextExternalLease=age+200;return false;}
+        external.assign(request.item(),request.additional(),age);
+        getEntityData().set(EXTERNAL_PRESENTATION,true);
+        inventory.clearContent();
+        for(var slot:new net.minecraft.world.entity.EquipmentSlot[]{net.minecraft.world.entity.EquipmentSlot.MAINHAND,net.minecraft.world.entity.EquipmentSlot.OFFHAND,net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET})super.setItemSlot(slot,net.minecraft.world.item.ItemStack.EMPTY);
+        OtherPresenceConfig.log("HYBRID DELEGATE goal="+playerBrain.goal()+" step="+step+" item="+request.item());
+        return true;
+    }
+    private void yieldExternal(ServerLevel l,boolean success,String reason){
+        BlockPos brush=external.obstruction();
+        int food=external.hunger.getFoodLevel();
+        external.pauseForNative();flushCarried();external.release();
+        playerVision.clearExternal();getEntityData().set(EXTERNAL_PRESENTATION,false);setExternalRelaxed(false);
+        PresenceMemory.get(l).restoreInventory(inventory,this);survival.acceptExternalHunger(food);
+        stopInputs();progressWatch.reset();nextExternalLease=age+(success?40:600);
+        OtherPresenceConfig.log("HYBRID NATIVE goal="+playerBrain.goal()+" success="+success+" reason="+reason);
+        if(success){
+            lastResult="external_receipt";endPlayerGoal(l,true);
+        }else{
+            progressOrigin=position();progressAge=age;woodProbeAt=age;
+            if(brush!=null){hybridBrush=brush;hybridBrushUntil=age+100;}
+            if(reason.equals("route_stalled")||reason.equals("lease_timeout")){lastRouteFailure=age;recovery.requestProbe(this,age);}
+        }
+    }
+    private boolean hybridNativePriority(ServerLevel l,ServerPlayer p){
+        if(isOnFire()||isInLava()||getHealth()<getMaxHealth()*.5f||external.hunger.getFoodLevel()<=6||
+            temperament.anger().target(age)!=null||temperament.wantsGesture(age))return true;
+        if(isInWater()&&getAirSupply()<100)return true;
+        if(age%10!=0)return false;
+        for(var mob:l.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,getBoundingBox().inflate(5)))
+            if(mob instanceof net.minecraft.world.entity.monster.Enemy&&mob.isAlive()&&perceives(mob))return true;
+        return false;
     }
     private void externalTick(ServerLevel l,ServerPlayer p){
-        if(!externalEnabled()){
-            if(!external.mayStart(age)){planPhase="external_start_failed";return;}
-            interruptMotion(l);cancelWood(l);playerBrain.interrupt();
-            if(!external.start(inventory,survival.hunger(),age)){planPhase="external_start_failed";return;}
-            getEntityData().set(EXTERNAL_PRESENTATION,true);
-            inventory.clearContent();
-            for(var slot:new net.minecraft.world.entity.EquipmentSlot[]{net.minecraft.world.entity.EquipmentSlot.MAINHAND,net.minecraft.world.entity.EquipmentSlot.OFFHAND,net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET})super.setItemSlot(slot,net.minecraft.world.item.ItemStack.EMPTY);
-        }
         if(l.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)){
             for(var item:l.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,getBoundingBox().inflate(.8))){
                 if(item.isRemoved()||item.hasPickUpDelay())continue;
@@ -97,6 +132,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         }
         playerVision.externalTick(this,l,age);
         external.tick(l,age,p);planPhase="external_engine";
+        if(external.leaseDone()){boolean ok=external.leaseSuccess();String reason=external.leaseReason();yieldExternal(l,ok,reason);return;}
         flushCarried();
         if(age%100==0)OtherPresenceConfig.log("EXTERNAL STATE "+external.status()+" observed="+externalObservedBlocks().size()+" "+inventorySummary().replace('\n',' '));
     }
@@ -1150,8 +1186,10 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     private boolean clearResourceBrush(ServerLevel level,BlockPos target){
         var hit=resourceRay(level,getEyePosition(),target);
         if(hit.getType()==net.minecraft.world.phys.HitResult.Type.MISS||hit.getBlockPos().equals(target))return false;
-        var pos=hit.getBlockPos();
-        if(!lit(level,pos)||!removableBrush(level,pos,target)||brushCleared>=5||getEyePosition().distanceToSqr(Vec3.atCenterOf(pos))>16)return false;
+        return clearBrushAt(level,hit.getBlockPos(),target);
+    }
+    private boolean clearBrushAt(ServerLevel level,BlockPos pos,BlockPos target){
+        if(!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)||!lit(level,pos)||!removableBrush(level,pos,target)||brushCleared>=5||getEyePosition().distanceToSqr(Vec3.atCenterOf(pos))>16)return false;
         if(!pos.equals(brushTarget)){if(brushTarget!=null)level.destroyBlockProgress(getId(),brushTarget,-1);brushTarget=pos.immutable();brushTicks=0;}
         getNavigation().stop();planPhase="clear_obstruction";lastBreakContact=age;
         if(!aimBlock(level,pos)){if(brushTicks>0){level.destroyBlockProgress(getId(),pos,-1);brushTicks=0;}return aimPending;}
@@ -2087,6 +2125,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
                 if(solo&&choice.plan()!=null&&choice.plan().next()==PresenceKnowledge.SCOUT)visualApproachAt=age+200;
             }
             OtherPresenceConfig.log("PLAYER PLAN "+goal+" logs="+logs+" planks="+planks+" sticks="+sticks+" stone="+stone+" pick="+pick+" policy=worksite-focus-v8 step="+choice.step()+" chain="+(choice.plan()==null?"guided":choice.plan().steps())+" rawIron="+stock.rawIron()+" iron="+stock.iron()+" torches="+torchSupply());
+            if(solo&&instruction==PresenceTraining.Intent.FREE&&tryExternalLease(level,choice.step()))return;
         }
         switch(playerBrain.goal()){
             case COLLECT -> {
@@ -2339,7 +2378,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         if(inventoryRestored&&level() instanceof ServerLevel l)PresenceMemory.get(l).storeInventory(externalEnabled()?external.snapshot():inventory,this);
     }
     @Override public void die(net.minecraft.world.damagesource.DamageSource source){
-        if(externalEnabled()&&level() instanceof ServerLevel l)stopExternal(l,true);
+        if((externalEnabled()||external.hasController())&&level() instanceof ServerLevel l)stopExternal(l,true);
         if(inventoryRestored&&level() instanceof ServerLevel l){
             // Death is different from a manifestation ending; do not resurrect dropped equipment.
             if(l.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBLOOT)){
@@ -2350,7 +2389,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         super.die(source);
     }
     void configure(ServerPlayer p,PresenceRules.Mode m,int ticks,Path path){subject=p.getUUID();mode=m;lifetime=ticks;passingPath=path;}
-    public void requestExit(){if(!exiting){if(externalEnabled()&&level() instanceof ServerLevel l)stopExternal(l,true);expedition.reset();exiting=true;setSprinting(false);setShiftKeyDown(false);getNavigation().stop();if(level() instanceof ServerLevel l)cancelWood(l);}}
+    public void requestExit(){if(!exiting){if((externalEnabled()||external.hasController())&&level() instanceof ServerLevel l)stopExternal(l,true);expedition.reset();exiting=true;setSprinting(false);setShiftKeyDown(false);getNavigation().stop();if(level() instanceof ServerLevel l)cancelWood(l);}}
     private boolean visibleTo(ServerPlayer p){return p.hasLineOfSight(this)&&p.getEyePosition().distanceToSqr(getEyePosition())<=64*64;}
     private boolean directlySeen(ServerPlayer p){return visibleTo(p)&&PresenceRules.direct(getEyePosition().subtract(p.getEyePosition()).normalize().dot(p.getLookAngle()));}
     private boolean anySees(ServerLevel level){
@@ -2441,6 +2480,11 @@ public final class OtherPresenceEntity extends PathfinderMob implements
             case RETURN -> {if(!returnFromMine(l)&&mineReturning)planPhase="mine_exit_blocked";}
             case WORK -> {
                 resumeWork();
+                if(hybridBrush!=null){
+                    if(age<hybridBrushUntil&&l.hasChunkAt(hybridBrush)&&!l.isEmptyBlock(hybridBrush)&&clearBrushAt(l,hybridBrush,hybridBrush))return;
+                    if(brushTarget!=null)l.destroyBlockProgress(getId(),brushTarget,-1);
+                    brushTarget=null;brushTicks=0;hybridBrush=null;
+                }
                 if(!solo&&p!=null&&distanceToSqr(p)>48*48&&!regrouping){
                     regrouping=true;playerBrain.interrupt();autonomousMining=false;resourceTarget=null;
                     cancelWood(l);exploreTarget=null;stopInputs();
@@ -2469,7 +2513,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
             if(level().isClientSide){yBodyRotO=yRotO;yHeadRotO=yRotO;}
         }
         if(!(level() instanceof ServerLevel level))return;
-        if(!ManifestationController.owns(this)){if(externalEnabled())stopExternal(level,false);discard();return;}
+        if(!ManifestationController.owns(this)){if(externalEnabled()||external.hasController())stopExternal(level,false);discard();return;}
         ServerPlayer p=subject==null?null:level.getServer().getPlayerList().getPlayer(subject);
         spectatorExperiment=training&&p!=null&&p.isSpectator()&&p.level()==level;
         if(p!=null&&(!p.isAlive()||p.level()!=level||p.isSpectator()))p=null;
@@ -2480,13 +2524,15 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         age++;aimPending=false;
         if(mode==PresenceRules.Mode.CURIOSITY&&!exiting){
             if(!inventoryRestored){PresenceMemory.get(level).restoreInventory(inventory,this);inventoryRestored=true;}
-            if(training&&solo&&instruction==PresenceTraining.Intent.FREE){
-                if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);
-                temperament.tick(this,level,p,age,!lit(level,BlockPos.containing(getEyePosition())));
-                if(p!=null)observePlayerGait(level,p);
-                externalTick(level,p);return;
+            if(externalEnabled()){
+                if(training&&solo&&instruction==PresenceTraining.Intent.FREE){
+                    if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);
+                    temperament.tick(this,level,p,age,!lit(level,BlockPos.containing(getEyePosition())));
+                    if(p!=null)observePlayerGait(level,p);
+                    if(!hybridNativePriority(level,p)){externalTick(level,p);return;}
+                    yieldExternal(level,false,"native_priority");
+                }else yieldExternal(level,false,"native_instruction");
             }
-            if(externalEnabled())stopExternal(level,true);
             if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);
             if(age%100==0)failedDrops.entrySet().removeIf(x->x.getValue()<=age);
             if(age%10==0&&instruction!=PresenceTraining.Intent.OBSERVE&&dropOrigin==null&&playerBrain.goal()!=PresencePlayerBrain.Goal.COLLECT)pickupNearby(level);
@@ -2499,6 +2545,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
                 if(!survival.autonomous(this,level,inventory,p,age,false))curiosityTick(level,p);
                 if(age%10==0)equipObservedTorch(level,p);
             }
+            if(externalEnabled()){flushCarried();return;}
             if(p!=null)observePlayerGait(level,p);
             updateLocomotion(level,p);
             if(training&&control.owner()==PresenceControl.Owner.GESTURE)setShiftKeyDown(temperament.crouching(age));

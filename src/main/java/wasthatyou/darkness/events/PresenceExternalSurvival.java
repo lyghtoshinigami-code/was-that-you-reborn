@@ -29,6 +29,11 @@ final class PresenceExternalSurvival {
     final LivingEntityHungerManager hunger=new LivingEntityHungerManager();
     private PlayerEngineController controller;
     private boolean active,finished;
+    private boolean leaseDone,leaseSuccess,leaseDisabled;
+    private Item leaseItem;
+    private int leaseCount,leaseUntil;
+    private BlockPos obstruction;
+    private String leaseReason="";
     private int nextStart,deadline,retryAt;
     private Item target;
     private int targetCount=1;
@@ -162,7 +167,7 @@ final class PresenceExternalSurvival {
         if(!java.util.Objects.equals(mining,lastMining)){lastMining=mining;bestBreakStage=stage;}
         boolean moving=movementRequested();
         boolean planning=controller.getBaritone().getPathingBehavior().getInProgress().isPresent();
-        boolean slowWork=lastTaskTree.toLowerCase(java.util.Locale.ROOT).contains("smelt");
+        boolean slowWork=lastTaskTree.substring(lastTaskTree.lastIndexOf(">")+1).toLowerCase(java.util.Locale.ROOT).contains("smelt");
         boolean progress=moved||inventoryChanged||miningProgress;
         boolean crouchedDown=body.isShiftKeyDown()&&body.getXRot()>45;
         if(progress||!crouchedDown)crouchedSince=-1;
@@ -171,7 +176,21 @@ final class PresenceExternalSurvival {
         var decision=guard.sample(age,progress,moving,planning||slowWork||body.isUsingItem());
         if(decision==PresenceProgressGuard.Decision.RECOVER||
             (crouchedSince>=0&&age-crouchedSince>=(trapped?60:100)&&!body.isUsingItem()&&!slowWork))
-            beginRecovery(l,age,trapped||crouchedDown);
+            {obstruction=findObstruction(l);finishLease(false,obstruction!=null?"vegetation_blocked":"route_stalled");}
+    }
+    private BlockPos findObstruction(ServerLevel l){
+        var origin=body.blockPosition();
+        BlockPos best=null;double distance=Double.MAX_VALUE;
+        for(var q:BlockPos.betweenClosed(origin.offset(-1,0,-1),origin.offset(1,2,1))){
+            if(!l.hasChunkAt(q))continue;
+            var state=l.getBlockState(q);
+            if(!state.is(net.minecraft.world.level.block.Blocks.VINE)&&!state.is(net.minecraft.tags.BlockTags.LEAVES)&&
+                !state.is(net.minecraft.world.level.block.Blocks.TALL_GRASS)&&!state.is(net.minecraft.world.level.block.Blocks.SHORT_GRASS))continue;
+            if(!body.visibleBlock(l,q)||!PresenceEngineering.removable(body,l,q))continue;
+            double d=body.getEyePosition().distanceToSqr(Vec3.atCenterOf(q));
+            if(d<distance){best=q.immutable();distance=d;}
+        }
+        return best;
     }
     private BlockPos recoveryWaypoint(ServerLevel l,int age){
         BlockPos origin=body.blockPosition();
@@ -300,7 +319,22 @@ final class PresenceExternalSurvival {
         this.body=body;inventory=new LivingEntityInventory(body);interaction=new PresencePlacementInteraction(body);
     }
     boolean active(){return active;}
-    boolean mayStart(int age){return age>=nextStart;}
+    boolean mayStart(int age){return !leaseDisabled&&age>=nextStart;}
+    boolean hasController(){return controller!=null;}
+    boolean leaseDone(){return leaseDone;}
+    boolean leaseSuccess(){return leaseSuccess;}
+    String leaseReason(){return leaseReason;}
+    BlockPos obstruction(){return obstruction;}
+    void assign(Item item,int additional,int age){leaseItem=item;leaseCount=count(item)+additional;leaseUntil=age+2400;leaseDone=false;leaseSuccess=false;leaseReason="";obstruction=null;}
+    private void finishLease(boolean success,String reason){leaseDone=true;leaseSuccess=success;leaseReason=reason;}
+    void pauseForNative(){
+        if(controller!=null){
+            try{controller.stop();}catch(RuntimeException|LinkageError error){leaseDisabled=true;reportFault("handoff_stop",error);}
+            try{controller.getBaritone().getPathingBehavior().forceCancel();clearPhysicalInputs();}catch(RuntimeException|LinkageError error){leaseDisabled=true;reportFault("handoff_input",error);}
+        }
+        target=null;finished=false;recovering=false;escapingPit=false;shoreReturn=false;recoverySite=null;glanceUntil=0;
+        leaseItem=null;leaseDone=false;fault.reset();
+    }
     boolean start(SimpleContainer old,int food,int age){
         // Stage the transfer before changing authority; if the extra native hand cannot fit,
         // leave the original inventory untouched rather than lose or duplicate items.
@@ -318,7 +352,7 @@ final class PresenceExternalSurvival {
         active=true;
         try{
             var identity=new Character("The Other Presence","Presence","","Local survival experiment","",new String[0]);
-            controller=new PlayerEngineController(IBaritone.KEY.get(body),identity,"wty-local");
+            if(controller==null)controller=new PlayerEngineController(IBaritone.KEY.get(body),identity,"wty-local");
             // Disable the conversational queue before the first tick and never send a greeting.
             ConversationManager.getOrCreateEventQueueData(controller).setEnabled(false);
             ConversationManager.despwnCompanion(body.getUUID());
@@ -331,10 +365,10 @@ final class PresenceExternalSurvival {
             controller.getBaritoneSettings().mineGoalUpdateInterval.set(0);
             controller.getBaritoneSettings().mineScanDroppedItems.set(false);
             state="ready";target=null;retryAt=age;recovering=false;recoveryAttempts=0;rejected.clear();trail.clear();escapingPit=false;lastDryFooting=waterEntry=null;wetSince=-1;shoreRetryAt=0;shoreReturn=false;fault.reset();faultSuspended=false;resetEvidence(age);
-            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6 / entity-placement-v7 / organic-travel-v8 / shore-awareness-v9");
+            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6 / entity-placement-v7 / organic-travel-v8 / shore-awareness-v9 / native-authority-v10");
             return true;
         }catch(RuntimeException|LinkageError e){
-            reportFault("start",e);halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();
+            reportFault("start",e);leaseDisabled=true;halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();
             OtherPresenceConfig.log("EXTERNAL "+state+" "+e);return false;
         }
     }
@@ -352,20 +386,6 @@ final class PresenceExternalSurvival {
         return count;
     }
     boolean has(Item item){return count(item)>0;}
-    private boolean betterPick(){return has(Items.DIAMOND_PICKAXE)||has(Items.NETHERITE_PICKAXE);}
-    private Item next(){
-        if(!betterPick()&&!has(Items.IRON_PICKAXE)){
-            if(!has(Items.STONE_PICKAXE)&&!has(Items.WOODEN_PICKAXE))return Items.WOODEN_PICKAXE;
-            if(!has(Items.STONE_PICKAXE))return Items.STONE_PICKAXE;
-            if(count(Items.TORCH)<4)return Items.TORCH;
-            return Items.IRON_PICKAXE;
-        }
-        if(!has(Items.IRON_AXE)&&!has(Items.DIAMOND_AXE)&&!has(Items.NETHERITE_AXE))return Items.IRON_AXE;
-        if(!has(Items.IRON_CHESTPLATE)&&!has(Items.DIAMOND_CHESTPLATE)&&!has(Items.NETHERITE_CHESTPLATE))return Items.IRON_CHESTPLATE;
-        if(!has(Items.IRON_LEGGINGS)&&!has(Items.DIAMOND_LEGGINGS)&&!has(Items.NETHERITE_LEGGINGS))return Items.IRON_LEGGINGS;
-        if(!betterPick()){if(count(Items.TORCH)<4)return Items.TORCH;return Items.DIAMOND_PICKAXE;}
-        return null;
-    }
     // The upstream motor writes inputs directly to LivingEntity. PathfinderMob's
     // native MoveControl must not reset them on the next AI step.
     // Only modulate speed on ordinary, loaded, supported, flat walking segments.
@@ -429,19 +449,20 @@ final class PresenceExternalSurvival {
         body.setJumping(jumping);
     }
     void tick(ServerLevel l,int age,ServerPlayer player){
-        if(!active||controller==null||faultSuspended)return;
-        if(!fault.ready(age))return;
+        if(!active||leaseDone)return;
+        if(controller==null||faultSuspended){finishLease(false,"controller_unavailable");return;}
+        if(age>=leaseUntil){finishLease(false,"lease_timeout");return;}
         try{
             executionStage="permission";
             if(!l.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)){
                 if(target!=null||recovering){controller.stop();clearPhysicalInputs();target=null;recovering=false;escapingPit=false;shoreReturn=false;}
-                state="permission_blocked";return;
+                state="permission_blocked";finishLease(false,"permission_blocked");return;
             }
             executionStage="interaction_update";interaction.update();
             executionStage="inventory_update";inventory.updateItems();
             executionStage="hunger_update";hunger.update(body);
             if(age%40==0)rejected.entrySet().removeIf(x->x.getValue()<=age);
-            if(age%5==0&&shoreBudget(l,age)){executionStage="shore_return";returnToShore(l,age);}
+            if(age%5==0&&shoreBudget(l,age)){finishLease(false,"water_return");return;}
             if(recovering){
                 executionStage="escape";
                 if(recoveryFinished||age>=recoveryUntil)finishRecovery(l,age);
@@ -452,28 +473,17 @@ final class PresenceExternalSurvival {
                 executionStage="complete_task";
                 boolean ok=count(target)>=targetCount;
                 OtherPresenceConfig.log("EXTERNAL RESULT item="+target+" success="+ok);
-                controller.stop();clearPhysicalInputs();target=null;finished=false;retryAt=age+(ok?20:200);
-                body.externalOutcome(ok);if(ok){recoveryAttempts=0;fault.reset();}resetEvidence(age);
+                finishLease(ok,ok?"item_received":"task_incomplete");return;
             }
             if(target==null&&age>=retryAt){
                 executionStage="select_task";
-                if(fault.pending()){
-                    fault.consumeRetry();
-                    OtherPresenceConfig.log("EXTERNAL RETRY resuming with existing inventory at "+body.blockPosition());
-                    // On alternating repeated faults in an enclosed pocket, try
-                    // an exit before restarting the same resource task.
-                    if(fault.failures()%2==0&&inPocket(l,age)){
-                        escapingPit=true;trappedOrigin=body.blockPosition();escapeFailures=0;
-                        startEscapeLeg(l,age);
-                        if(recovering)return;
-                    }
-                }
-                var wanted=next();
-                if(wanted==null){state="milestones_complete";idleAttention(player,age);return;}
-                targetCount=wanted==Items.TORCH?16:1;
+                var wanted=leaseItem;
+                if(wanted==null){finishLease(false,"missing_request");return;}
+                targetCount=leaseCount;
+                if(count(wanted)>=targetCount){finishLease(true,"already_received");return;}
                 executionStage="create_catalogue_task";
                 var task=TaskCatalogue.getItemTask(wanted,targetCount);
-                if(task==null){state="unavailable_"+wanted;retryAt=age+200;return;}
+                if(task==null){finishLease(false,"unavailable_catalogue");return;}
                 target=wanted;deadline=age+12000;finished=false;state="task_"+wanted;
                 resetEvidence(age);glanceUntil=0;
                 executionStage="submit_task";
@@ -487,7 +497,9 @@ final class PresenceExternalSurvival {
                 executionStage="idle_attention";idleAttention(player,age);
             }
         }catch(RuntimeException|LinkageError error){
-            suspendAfterFault(age,error);
+            reportFault(executionStage,error);
+            if(error instanceof LinkageError)leaseDisabled=true;
+            finishLease(false,"runtime_"+error.getClass().getSimpleName());
         }
     }
     void halt(){
@@ -500,5 +512,5 @@ final class PresenceExternalSurvival {
         target=null;finished=false;recovering=false;escapingPit=false;recoverySite=null;glanceUntil=0;fault.reset();faultSuspended=false;
     }
     void release(){active=false;inventory.clearContent();}
-    String status(){return state+" stage="+executionStage+" faults="+fault.failures()+" retry="+fault.retryAt()+" recovery="+recoveryAttempts+" rejected="+rejected.size()+" idle="+guard.idleTicks()+(controller==null?"":(" "+controller.getTaskRunner().statusReport))+" tasks="+lastTaskTree;}
+    String status(){return state+" lease="+leaseItem+"/"+leaseCount+" stage="+executionStage+" faults="+fault.failures()+" retry="+fault.retryAt()+" recovery="+recoveryAttempts+" rejected="+rejected.size()+" idle="+guard.idleTicks()+(controller==null?"":(" "+controller.getTaskRunner().statusReport))+" tasks="+lastTaskTree;}
 }

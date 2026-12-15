@@ -106,6 +106,7 @@ final class PresenceSurvival {
         if(exertion>=2400){exertion-=2400;hunger=Math.max(0,hunger-1);}
     }
     int hunger(){return hunger;}
+    void acceptExternalHunger(int value){hunger=Math.max(0,Math.min(20,value));}
     String status(){return "stations="+portable.status()+",hunger="+hunger+",last="+last+",furnace="+furnace+",combat="+combat.status(age)+",attackReady="+Math.max(0,nextHit-age);}
     private static boolean permitted(ServerLevel level){return level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);}
     private static int find(SimpleContainer inventory,Predicate<ItemStack> test){
