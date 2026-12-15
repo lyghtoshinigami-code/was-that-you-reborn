@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "wasthatyou.lab.smartnpc.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "NpcMemoryMixin",
+    "CautiousThreatMixin",
+    "BlockPlaceMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

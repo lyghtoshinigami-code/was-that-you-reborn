@@ -11,8 +11,8 @@ repositories {
     }
 }
 def engine = providers.gradleProperty('engine').orElse('mineagent').get()
-if (!(engine in ['aipal', 'mineagent', 'smartnpc', 'smartnpc-wty'])) {
-    throw new GradleException('Use -Pengine=aipal, -Pengine=mineagent, -Pengine=smartnpc or -Pengine=smartnpc-wty')
+if (!(engine in ['aipal', 'mineagent', 'smartnpc', 'smartnpc-wty', 'smartnpc-wty-v2'])) {
+    throw new GradleException('Use -Pengine=aipal, -Pengine=mineagent, -Pengine=smartnpc or -Pengine=smartnpc-wty-v2 (phase 1: smartnpc-wty)')
 }
 def localMineAgent = file('local-mods/mineagent-fabric-1.0.1.jar')
 // Prepare the exact official release before Loom resolves/remaps the runtime mod.
@@ -81,7 +81,7 @@ dependencies {
         // Official exact-version artifact; independent evaluation only. ARR:
         // no source incorporation, modification or redistribution is authorized.
         modRuntimeOnly 'maven.modrinth:VCyNuXxo:XbUKPUV0'
-    } else if (engine in ['smartnpc', 'smartnpc-wty']) {
+    } else if (engine in ['smartnpc', 'smartnpc-wty', 'smartnpc-wty-v2']) {
         // Explicit runtime dependencies: Loom development runs do not expose
         // the upstream nested jars as expected by Fabric Loader.
         modRuntimeOnly 'maven.modrinth:architectury-api:Pzc2FP5K'
@@ -90,7 +90,11 @@ dependencies {
         runtimeOnly 'com.electronwill.night-config:core:3.8.0'
         runtimeOnly 'com.electronwill.night-config:toml:3.8.0'
         // No WTY patches or competing AI controllers in this baseline.
-        modRuntimeOnly 'maven.modrinth:TDrjCMDo:vcWXOzhc'
+        if (engine == 'smartnpc-wty-v2') {
+            modImplementation 'maven.modrinth:TDrjCMDo:vcWXOzhc'
+        } else {
+            modRuntimeOnly 'maven.modrinth:TDrjCMDo:vcWXOzhc'
+        }
     } else {
         modImplementation files(localMineAgent)
     }
@@ -192,4 +196,28 @@ if (engine == 'smartnpc-wty') {
         }
     }
     tasks.named('runClient') { dependsOn 'prepareWtyNpcLab' }
+}
+
+if (engine == 'smartnpc-wty-v2') {
+    sourceSets.main.java.srcDir 'src/smartnpc/java'
+    sourceSets.main.resources.srcDir 'src/smartnpc/resources'
+    sourceSets.test.java.srcDir 'src/smartnpc/test'
+    tasks.register('prepareWtyNpcV2') {
+        doLast {
+            def configDir = file('run-smartnpc-wty-v2/config')
+            configDir.mkdirs()
+            ['smart_npc-server.toml', 'smart_npc-names.toml'].each { name ->
+                def target = new File(configDir, name)
+                if (!target.exists()) {
+                    java.nio.file.Files.copy(file('smartnpc-wty-v2-config/' + name).toPath(), target.toPath())
+                }
+            }
+        }
+    }
+    tasks.register('verifyPersonaMemory', JavaExec) {
+        dependsOn tasks.named('testClasses')
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = 'wasthatyou.lab.smartnpc.PersonaMemoryCheck'
+    }
+    tasks.named('runClient') { dependsOn 'prepareWtyNpcV2', 'verifyPersonaMemory' }
 }

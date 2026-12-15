@@ -1,0 +1,7 @@
+# Phase 2 controlled two-body experiment.
+maxNaturalPlayerNpcs = 0
+spawnPlayerNpc = [0, 1, 1]
+turnOnNpcChat = false
+forceTickManage = 0
+[aiScheduler]
+processingNpcLimit = 2

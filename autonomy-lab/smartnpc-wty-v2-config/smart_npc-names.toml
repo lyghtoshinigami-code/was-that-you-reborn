@@ -1,0 +1,3 @@
+[playerNpcNames]
+"WTYOther:The Other Presence" = ["EXPLORING", "MINING", "FARMING", "CAUTIOUS", "LOOTING"]
+"WTYMimic:The Mimic" = ["BUILDING", "MINING", "FARMING", "EXPLORING", "CHEST_PROTECT"]

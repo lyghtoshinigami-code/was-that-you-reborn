@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "wty_smartnpc_lab",
+  "version": "0.2.0",
+  "name": "WTY Smart NPC Persona Lab",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "wasthatyou.lab.smartnpc.PersonaLab"
+    ]
+  },
+  "mixins": [
+    "wty-smartnpc-lab.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "smart_npc": "2.0.8"
+  }
+}
