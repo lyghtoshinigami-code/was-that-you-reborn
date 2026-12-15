@@ -82,8 +82,11 @@ dependencies {
         // no source incorporation, modification or redistribution is authorized.
         modRuntimeOnly 'maven.modrinth:VCyNuXxo:XbUKPUV0'
     } else if (engine == 'smartnpc') {
-        // Official 2.0.8 Fabric 1.21.1 release; upstream nests required dependencies.
-        // No WTY patches, custom goals or competing AI controllers in this baseline.
+        // Explicit runtime dependencies: Loom development runs do not expose
+        // the upstream nested jars as expected by Fabric Loader.
+        modRuntimeOnly 'maven.modrinth:architectury-api:Pzc2FP5K'
+        modRuntimeOnly 'maven.modrinth:forge-config-api-port:N5qzq0XV'
+        // No WTY patches or competing AI controllers in this baseline.
         modRuntimeOnly 'maven.modrinth:TDrjCMDo:vcWXOzhc'
     } else {
         modImplementation files(localMineAgent)

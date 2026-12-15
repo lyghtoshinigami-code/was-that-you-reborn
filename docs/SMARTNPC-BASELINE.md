@@ -7,7 +7,7 @@ https://github.com/PlaIsMe/SmartNpc/tree/1.21.1
 Run from repository root:
     .\gradlew -p autonomy-lab -Pengine=smartnpc runClient
 
-Separate instance autonomy-lab/run-smartnpc. MineAgent and AI Pal remain available and unchanged; no WTY cognitive controller or mixins are loaded with Smart NPC. The upstream Fabric build includes Architectury and Forge Config API Port as nested mods. Upstream chat LLM is opt-in, not required for this baseline. First-run configuration disables natural spawning and legacy chat, limits routine work to one NPC and disables remote force ticking. Existing lab configuration is preserved. Stay within simulation distance.
+Separate instance autonomy-lab/run-smartnpc. MineAgent and AI Pal remain available and unchanged; no WTY cognitive controller or mixins are loaded with Smart NPC. Architectury API 13.0.11 (Pzc2FP5K) and Forge Config API Port (N5qzq0XV, the version pinned in upstream Fabric build) are explicit runtime dependencies, because the first development launch reported both missing. Upstream chat LLM is opt-in, not required for this baseline. First-run configuration disables natural spawning and legacy chat, limits routine work to one NPC and disables remote force ticking. Existing lab configuration is preserved. Stay within simulation distance.
 
 Create a fresh world, cheats enabled, preferably forest/plains beside exposed stone. Run:
     /summon smart_npc:player_npc ~2 ~ ~
