@@ -56,12 +56,8 @@ final class PresencePlayerVision {
         return null;
     }
     void tick(OtherPresenceEntity b,ServerLevel l,int age,int rays){
-        String dim=l.dimension().location().toString();
-        if(!dim.equals(dimension)){dimension=dim;seen.clear();rejected.clear();cursor=0;}
-        if(age%20==0){
-            seen.entrySet().removeIf(e->age-e.getValue().tick()>1200||b.blockPosition().distSqr(e.getKey())>radiusSquared());
-            rejected.entrySet().removeIf(e->e.getValue()<=age);
-        }
+        if(!ready(b,l))return;
+        ageObservations(b,l,age);
         if(rays<=0)return;
         Vec3 eye=b.getEyePosition();
         for(int i=0;i<rays;i++){
@@ -77,15 +73,29 @@ final class PresencePlayerVision {
             if(hit.getType()!=HitResult.Type.BLOCK)continue;
             var q=hit.getBlockPos();
             if(!l.hasChunkAt(q)||!b.perceptionLit(l,q))continue;
-            Kind kind=classify(l.getBlockState(q));if(kind==null)continue;
+            var state=l.getBlockState(q);
+            remember(q,state,age);
+            Kind kind=classify(state);if(kind==null)continue;
             if(kind==Kind.ROCK&&hit.getDirection().getAxis()==net.minecraft.core.Direction.Axis.Y)continue;
             if(kind==Kind.TIMBER&&!b.perceptionNaturalWood(l,q))continue;
-            seen.remove(q);seen.put(q.immutable(),new Seen(kind,age));
-            // Rocks are lower-value context and cannot evict all resource observations.
-            int cap=kind==Kind.ROCK?16:24;
-            int count=0;for(var e:seen.values())if(e.kind()==kind)count++;
-            if(count>cap){var it=seen.entrySet().iterator();while(it.hasNext())if(it.next().getValue().kind()==kind){it.remove();break;}}
+            rememberKind(q,kind,age);
         }
+        publish();
+    }
+    private void rememberKind(BlockPos q,Kind kind,int age){
+        seen.remove(q);seen.put(q.immutable(),new Seen(kind,age));
+        int cap=kind==Kind.ROCK?16:24;
+        int count=0;for(var e:seen.values())if(e.kind()==kind)count++;
+        if(count>cap){var it=seen.entrySet().iterator();while(it.hasNext())if(it.next().getValue().kind()==kind){it.remove();break;}}
+    }
+    private void ageObservations(OtherPresenceEntity b,ServerLevel l,int age){
+        if(age%20!=0)return;
+        observations.entrySet().removeIf(e->age-e.getValue().tick()>1200||
+            b.blockPosition().distSqr(e.getKey())>radiusSquared()||!l.hasChunkAt(e.getKey()));
+        seen.entrySet().removeIf(e->age-e.getValue().tick()>1200||
+            b.blockPosition().distSqr(e.getKey())>radiusSquared()||!l.hasChunkAt(e.getKey()));
+        rejected.entrySet().removeIf(e->e.getValue()<=age);
+        publish();
     }
     // External catalogue uses the same visual horizon, but remembers exact block
     // types including workstations, crops and terrain, not just five broad categories.
@@ -108,15 +118,12 @@ final class PresencePlayerVision {
     }
     private boolean ready(OtherPresenceEntity b,ServerLevel l){
         String dim=l.dimension().location().toString();
-        if(!dim.equals(externalDimension)){externalDimension=dim;observations.clear();published=Map.of();externalCursor=0;}
+        if(!dim.equals(externalDimension)){externalDimension=dimension=dim;observations.clear();seen.clear();rejected.clear();published=Map.of();externalCursor=cursor=0;}
         return l.hasChunkAt(b.blockPosition());
     }
     void externalTick(OtherPresenceEntity b,ServerLevel l,int age){
         if(!ready(b,l))return;
-        if(age%20==0){
-            observations.entrySet().removeIf(e->age-e.getValue().tick()>1200||
-                b.blockPosition().distSqr(e.getKey())>radiusSquared()||!l.hasChunkAt(e.getKey()));
-        }
+        ageObservations(b,l,age);
         if(age%2!=0)return;
         Vec3 eye=b.getEyePosition();
         // One actual look ray, four near-field rays, three long-range rays.
@@ -132,7 +139,12 @@ final class PresencePlayerVision {
             var hit=l.clip(new ClipContext(eye,end,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,b));
             if(hit.getType()!=HitResult.Type.BLOCK)continue;
             var pos=hit.getBlockPos();
-            if(l.hasChunkAt(pos)&&b.perceptionLit(l,pos))remember(pos,l.getBlockState(pos),age);
+            if(l.hasChunkAt(pos)&&b.perceptionLit(l,pos)){
+                var state=l.getBlockState(pos);remember(pos,state,age);
+                var kind=classify(state);
+                if(kind!=null&&(kind!=Kind.TIMBER||b.perceptionNaturalWood(l,pos))&&
+                    (kind!=Kind.ROCK||hit.getDirection().getAxis()!=net.minecraft.core.Direction.Axis.Y))rememberKind(pos,kind,age);
+            }
         }
         publish();
     }
@@ -149,7 +161,8 @@ final class PresencePlayerVision {
         remember(pos,l.getBlockState(pos),age);publish();return true;
     }
     Map<BlockPos,net.minecraft.world.level.block.state.BlockState> externalSnapshot(){return published;}
-    void clearExternal(){observations.clear();published=Map.of();externalDimension="";}
+    void clearExternal(){observations.clear();seen.clear();rejected.clear();published=Map.of();externalDimension=dimension="";}
+    boolean rejected(BlockPos pos,int age){return rejected.getOrDefault(pos,0)>age;}
     BlockPos nearest(OtherPresenceEntity b,ServerLevel l,Kind kind,int age){
         BlockPos best=null;double score=Double.MAX_VALUE;
         for(var e:seen.entrySet()){

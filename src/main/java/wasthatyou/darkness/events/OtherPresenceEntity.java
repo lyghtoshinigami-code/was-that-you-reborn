@@ -78,43 +78,75 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         if(save){PresenceMemory.get(l).restoreInventory(inventory,this);survival.acceptExternalHunger(food);}
     }
     private int nextExternalLease;
+    private final PresenceHybridPolicy hybridPolicy=new PresenceHybridPolicy();
+    private String hybridLeaseKey="";
+    boolean hybridRejected(BlockPos pos){return playerVision.rejected(pos,age)||rejectedRoutes.getOrDefault(pos,0)>age;}
+    void hybridReject(BlockPos pos){playerVision.reject(pos,age);}
     private BlockPos hybridBrush;
     private int hybridBrushUntil;
     private boolean tryExternalLease(ServerLevel l,PresenceKnowledge step){
         if(age<nextExternalLease||!external.mayStart(age)||externalEnabled()||mineReturning||returningHome||
             survival.portable.busy()||isUsingItem()||isInWater()||isInLava()||isOnFire()||visionDark||
             !l.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING))return false;
-        var request=PresenceHybridRequest.forStep(step,playerBrain.failureCount(playerBrain.goal()),mineTargetStock-mineStock());
+        var key=step==null?"":step.name();
+        if(!hybridPolicy.available(key,age))return false;
+        var request=PresenceHybridRequest.forStep(step,Math.max(playerBrain.failureCount(playerBrain.goal()),hybridPolicy.nativeFailures(key)),mineTargetStock-mineStock());
         if(request==null)return false;
-        interruptMotion(l);cancelWood(l);
-        if(!external.start(inventory,survival.hunger(),age)){nextExternalLease=age+200;return false;}
+        if(!startHybridLease(l,key))return false;
         external.assign(request.item(),request.additional(),age);
+        OtherPresenceConfig.log("HYBRID DELEGATE goal="+playerBrain.goal()+" step="+step+" item="+request.item());
+        return true;
+    }
+    private boolean startHybridLease(ServerLevel l,String key){
+        interruptMotion(l);woodPath=null;
+        if(!external.start(inventory,survival.hunger(),age)){nextExternalLease=age+200;return false;}
+        hybridLeaseKey=key;playerBrain.suspend(age);
         getEntityData().set(EXTERNAL_PRESENTATION,true);
         inventory.clearContent();
         for(var slot:new net.minecraft.world.entity.EquipmentSlot[]{net.minecraft.world.entity.EquipmentSlot.MAINHAND,net.minecraft.world.entity.EquipmentSlot.OFFHAND,net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET})super.setItemSlot(slot,net.minecraft.world.item.ItemStack.EMPTY);
-        OtherPresenceConfig.log("HYBRID DELEGATE goal="+playerBrain.goal()+" step="+step+" item="+request.item());
+        return true;
+    }
+    private boolean tryRouteAssist(ServerLevel l,BlockPos waypoint){
+        var goal=playerBrain.goal();
+        if(goal!=PresencePlayerBrain.Goal.EXPLORE&&goal!=PresencePlayerBrain.Goal.WOOD&&
+            goal!=PresencePlayerBrain.Goal.COLLECT&&goal!=PresencePlayerBrain.Goal.OBSERVE_MOB)return false;
+        if(waypoint==null||age<nextExternalLease||externalEnabled()||!external.mayStart(age)||
+            mineReturning||returningHome||visionDark||isUsingItem()||isInWater()||isInLava()||
+            !l.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)||
+            !l.hasChunkAt(waypoint)||!OtherPresenceEvents.validGround(l,waypoint)||
+            blockPosition().distSqr(waypoint)<4||blockPosition().distSqr(waypoint)>48*48||hybridRejected(waypoint))return false;
+        String key="route:"+goal.name();
+        if(!hybridPolicy.available(key,age)||!startHybridLease(l,key))return false;
+        external.assignRoute(waypoint,age);
+        OtherPresenceConfig.log("HYBRID ROUTE ASSIST goal="+goal+" waypoint="+waypoint);
         return true;
     }
     private void yieldExternal(ServerLevel l,boolean success,String reason){
         BlockPos brush=external.obstruction();
+        boolean route=external.routeLease();BlockPos waypoint=external.routeDestination();
         int food=external.hunger.getFoodLevel();
         external.pauseForNative();flushCarried();external.release();
-        playerVision.clearExternal();getEntityData().set(EXTERNAL_PRESENTATION,false);setExternalRelaxed(false);
+        getEntityData().set(EXTERNAL_PRESENTATION,false);setExternalRelaxed(false);
         PresenceMemory.get(l).restoreInventory(inventory,this);survival.acceptExternalHunger(food);
-        stopInputs();progressWatch.reset();nextExternalLease=age+(success?40:600);
+        stopInputs();progressWatch.reset();resumeWork();nextExternalLease=age+20;
+        boolean preempted=reason.startsWith("native_");
+        hybridPolicy.externalResult(hybridLeaseKey,age,success,preempted);hybridLeaseKey="";
         OtherPresenceConfig.log("HYBRID NATIVE goal="+playerBrain.goal()+" success="+success+" reason="+reason);
-        if(success){
+        if(success&&!route&&(playerBrain.goal()!=PresencePlayerBrain.Goal.MINE||mineStock()>=mineTargetStock)){
             lastResult="external_receipt";endPlayerGoal(l,true);
         }else{
-            progressOrigin=position();progressAge=age;woodProbeAt=age;
-            if(brush!=null){hybridBrush=brush;hybridBrushUntil=age+100;}
-            if(reason.equals("route_stalled")||reason.equals("lease_timeout")){lastRouteFailure=age;recovery.requestProbe(this,age);}
+            progressOrigin=position();progressAge=age;woodProbeAt=age;nextRoute=age;woodPath=null;
+            if(route&&success){lastResult="route_assisted";return;}
+            if(route&&!preempted&&brush==null&&waypoint!=null){rejectedRoutes.put(waypoint,age+200);hybridReject(waypoint);}
+            if(brush!=null){hybridBrush=brush;hybridBrushUntil=age+100;brushCleared=0;}
+            if(reason.equals("route_stalled")||reason.equals("lease_timeout")||reason.equals("water_return")){lastRouteFailure=age;recovery.requestProbe(this,age);}
         }
     }
     private boolean hybridNativePriority(ServerLevel l,ServerPlayer p){
         if(isOnFire()||isInLava()||getHealth()<getMaxHealth()*.5f||external.hunger.getFoodLevel()<=6||
             temperament.anger().target(age)!=null||temperament.wantsGesture(age))return true;
         if(isInWater()&&getAirSupply()<100)return true;
+        if(external.routeLease()&&!lit(l,BlockPos.containing(getEyePosition())))return true;
         if(age%10!=0)return false;
         for(var mob:l.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,getBoundingBox().inflate(5)))
             if(mob instanceof net.minecraft.world.entity.monster.Enemy&&mob.isAlive()&&perceives(mob))return true;
@@ -328,6 +360,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         if(!trainingFor(p)||p.level()!=level())return false;
         // The independent experiment can begin without a predefined home.
         spectatorExperiment=false;
+        if(externalEnabled())yieldExternal(p.serverLevel(),false,"native_mode");
         interruptMotion(p.serverLevel());
         solo=enabled;++requestSerial;instruction=PresenceTraining.Intent.FREE;regrouping=false;returningHome=false;
         if(autonomousMining)queueMineReturn();
@@ -413,6 +446,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         if(intent==PresenceTraining.Intent.UNKNOWN){p.sendSystemMessage(net.minecraft.network.chat.Component.literal("WTY: intenção não reconhecida (Qwen indisponível ou resposta inválida)."));return;}
         if(intent==PresenceTraining.Intent.PRAISE){curiosity.result(true);return;}
         if(intent==PresenceTraining.Intent.RETRY)intent=previousInstruction;
+        if(externalEnabled())yieldExternal(p.serverLevel(),false,"native_instruction");
         if(instruction!=PresenceTraining.Intent.FREE)previousInstruction=instruction;
         if(autonomousMining)queueMineReturn();
         resetMinePlan();caveTarget=null;dropOrigin=null;
@@ -1690,6 +1724,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         traversal.cancel(this);
         var goal=playerBrain.goal();
         if(goal!=PresencePlayerBrain.Goal.NONE){
+            if(!lastResult.equals("external_receipt"))hybridPolicy.nativeResult(cognition.step()==null?"":cognition.step().name(),success);
             temperament.result(success);
             if(solo){
                 var memory=PresenceMemory.get(level);
@@ -1797,6 +1832,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
             stopInputs();lastLitPosition=null;recovery.requestProbe(this,age);return;
         }
         if(recovering){recovery.cancel(this,l);recovery.requestProbe(this,age);return;}
+        if(solo&&path!=null&&tryRouteAssist(l,path.getTarget()))return;
         if(destination!=null&&replanStreak>=2)noticeBlockingAnimal(l,destination);
         if(destination!=null)rejectedRoutes.put(destination.immutable(),age+600);
         if(woodTarget!=null)failedWood.put(woodTarget.immutable(),age+600);
@@ -2356,8 +2392,8 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         if(getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav){
             nav.setCanOpenDoors(true);
             goalSelector.addGoal(1,new net.minecraft.world.entity.ai.goal.OpenDoorGoal(this,true){
-                @Override public boolean canUse(){return soloActive()&&super.canUse();}
-                @Override public boolean canContinueToUse(){return soloActive()&&super.canContinueToUse();}
+                @Override public boolean canUse(){return !externalEnabled()&&soloActive()&&super.canUse();}
+                @Override public boolean canContinueToUse(){return !externalEnabled()&&soloActive()&&super.canContinueToUse();}
             });
         }
     }
@@ -2499,6 +2535,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         if(age%10==0&&!isUsingItem()&&(next==PresenceControl.Owner.WORK||next==PresenceControl.Owner.RETURN)){
             equipObservedTorch(l,p);survival.equipArmor(this,l,inventory);
         }
+        if(externalEnabled())return; // Lease acquired by WORK; no native watchdog or movement this tick.
         if(next==PresenceControl.Owner.WORK||next==PresenceControl.Owner.RETURN||next==PresenceControl.Owner.RECOVERY
                 ||next==PresenceControl.Owner.SURVIVAL||next==PresenceControl.Owner.LIGHT)
             superviseProgress(l,next==PresenceControl.Owner.SURVIVAL,next==PresenceControl.Owner.RECOVERY);
