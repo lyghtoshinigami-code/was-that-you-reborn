@@ -418,7 +418,9 @@ final class PresenceSurvival {
         return bestTier(body,inventory,PresenceSurvival::pickTier)==0||wantsUpgrade(body,inventory)||furnace||chest||basicCraftNeeded(body,inventory);
     }
     boolean placeCraftingTable(OtherPresenceEntity body,ServerLevel level,SimpleContainer inventory){
-        if(!permitted(level)||knowsCraftingTable(body,level))return false;
+        if(!permitted(level))return false;
+        // An already available station satisfies the intention without placing a duplicate.
+        if(knowsCraftingTable(body,level))return true;
         putHeldAway(body,inventory);int slot=find(inventory,s->s.is(Items.CRAFTING_TABLE));if(slot<0)return false;
         for(var pos:stationPositions(body,level)){
             if(!body.aimPlacement(level,pos)){if(body.aimPending())return false;continue;}

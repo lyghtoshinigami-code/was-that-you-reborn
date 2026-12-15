@@ -95,6 +95,7 @@ final class PresenceCognition {
         }
         var selected=dps.rank(brain.goal(),temperament);
         if(selected==Goal.NONE)selected=Goal.REST;
+        if(v.permitted&&available(next.goal,now)&&PresenceWorksitePolicy.localWorkWins(next.name(),selected.name(),v.hurt,v.hungry))selected=next.goal;
         boolean planned=next!=OTHER&&next.goal==selected&&v.permitted;
         return new Choice(selected,planned?next:ordinary(selected),planned?v.plan.task():PresenceIronPlan.Task.NONE);
     }

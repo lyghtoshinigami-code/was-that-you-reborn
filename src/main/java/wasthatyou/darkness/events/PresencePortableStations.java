@@ -62,6 +62,13 @@ final class PresencePortableStations {
     private boolean fail(OtherPresenceEntity b,ServerLevel l,int age,String why){
         pause(b,l);target=null;retryAt=age+160;status=why;b.getNavigation().stop();return false;
     }
+    // Settle any old recovery without starting a new break. Packing must be an explicit future relocation action.
+    void settle(OtherPresenceEntity b,ServerLevel l,int age){
+        if(target!=null){pause(b,l);target=null;b.getNavigation().stop();}
+        if(pending!=null){status=count(b,pending)>countBefore?"recovered":"pickup_not_confirmed";pending=null;}
+        else status="worksite_retained";
+        retryAt=age;
+    }
     boolean beforeDeparture(OtherPresenceEntity b,ServerLevel l,int age,String goal){
         return beforeDeparture(b,l,age,goal,false);
     }

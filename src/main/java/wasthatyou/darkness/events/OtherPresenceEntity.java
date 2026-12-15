@@ -1933,7 +1933,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             nextPriorityReview=age+40;
             var current=playerBrain.goal();
             boolean interruptible=current==PresencePlayerBrain.Goal.EXPLORE||current==PresencePlayerBrain.Goal.REST||
-                current==PresencePlayerBrain.Goal.OBSERVE_MOB||current==PresencePlayerBrain.Goal.WOOD&&!awaitingLogs&&woodTarget==null&&breakTicks==0;
+                current==PresencePlayerBrain.Goal.OBSERVE_MOB;
             if(interruptible){
                 var choice=priorityChoice(level,current);
                 if(priorities.shouldSwitch(current,choice.goal(),age,true)){
@@ -1948,7 +1948,8 @@ public final class OtherPresenceEntity extends PathfinderMob {
         if(playerBrain.goal()==PresencePlayerBrain.Goal.NONE){
             if(!playerBrain.ready(age)){planPhase="reflect";return;}
             var choice=selected==null?priorityChoice(level,PresencePlayerBrain.Goal.NONE):selected;
-            if(solo&&survival.portable.beforeDeparture(this,level,age,choice.goal().name(),survival.retainFurnaceForFood(this,inventory))){planPhase="recover_portable_station";return;}
+            // Stations are worksite infrastructure. Never break them between choosing and dispatching a dependency.
+            if(solo)survival.portable.settle(this,level,age);
             var stock=choice.stock();
             int logs=stock.logs(),planks=stock.planks(),sticks=stock.sticks(),stone=stock.stone();
             boolean pick=choice.pick();
@@ -1992,7 +1993,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(goal==PresencePlayerBrain.Goal.EXPLORE){curiosity.nextDecision=age;lastResult="explore_planning";
                 if(solo&&choice.plan()!=null&&choice.plan().next()==PresenceKnowledge.SCOUT)visualApproachAt=age+200;
             }
-            OtherPresenceConfig.log("PLAYER PLAN "+goal+" logs="+logs+" planks="+planks+" sticks="+sticks+" stone="+stone+" pick="+pick+" policy=visual-focus-v7 step="+choice.step()+" chain="+(choice.plan()==null?"guided":choice.plan().steps())+" rawIron="+stock.rawIron()+" iron="+stock.iron()+" torches="+torchSupply());
+            OtherPresenceConfig.log("PLAYER PLAN "+goal+" logs="+logs+" planks="+planks+" sticks="+sticks+" stone="+stone+" pick="+pick+" policy=worksite-focus-v8 step="+choice.step()+" chain="+(choice.plan()==null?"guided":choice.plan().steps())+" rawIron="+stock.rawIron()+" iron="+stock.iron()+" torches="+torchSupply());
         }
         switch(playerBrain.goal()){
             case COLLECT -> {
@@ -2112,11 +2113,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
                 planPhase="craft";
                 var step=solo?cognition.step():PresenceKnowledge.OTHER;
                 boolean bench=step.bench()||step==PresenceKnowledge.OTHER&&survival.needsTableForCraft(this,level,inventory);
-                if(bench&&survival.knowsCraftingTable(this,level)&&!survival.hasCraftingTable(this,level)){
+                if(bench&&!survival.hasCraftingTable(this,level)&&survival.knowsCraftingTable(this,level)){
                     planPhase="return_to_crafting_table";
                     if(age%15==0||getNavigation().isDone()){if(!survival.approachCraftingTable(this,level)){lastResult="table_route_unavailable";endPlayerGoal(level,false);}}
                     return;
                 }
+                if(bench&&!survival.hasCraftingTable(this,level)){lastResult="craft_station_lost";endPlayerGoal(level,false);return;}
                 boolean ok=survival.craftStep(this,level,inventory,step);
                 if(!ok&&aimPending)return;lastResult=ok?"crafted":"craft_unavailable";endPlayerGoal(level,ok);
             }

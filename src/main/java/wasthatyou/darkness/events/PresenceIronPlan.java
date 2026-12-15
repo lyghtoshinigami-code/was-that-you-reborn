@@ -91,7 +91,7 @@ final class PresenceIronPlan {
             if(!supply.furnaceReady() && fuel==0) return visibleCoal?COAL:LOG;
             if(!supply.furnaceKnown()) return supply.furnaceCarried()?SET_KILN:KILN;
         }
-        if(skill.bench()&&!supply.tableKnown()) return supply.tableCarried()?SET_TABLE:TABLE;
+        // Prepare recipe ingredients before erecting the station.
         int sticks=switch(skill) {
             case TORCH, IRON_SWORD -> 1;
             case WOOD_PICK, STONE_PICK, IRON_PICK, IRON_AXE -> 2;
@@ -105,6 +105,11 @@ final class PresenceIronPlan {
             default -> 0;
         };
         if(supply.planks()<planks) return supply.logs()>0?BOARDS:LOG;
+        if(skill.bench()&&!supply.tableKnown()){
+            if(supply.tableCarried())return SET_TABLE;
+            if(supply.planks()<4+planks)return supply.logs()>0?BOARDS:LOG;
+            return TABLE;
+        }
         return null;
     }
 }
