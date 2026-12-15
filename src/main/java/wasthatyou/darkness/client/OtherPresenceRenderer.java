@@ -31,12 +31,35 @@ final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,Humano
         Minecraft.getInstance().getTextureManager().register(TEXTURE,new DynamicTexture(img));
     }
     private static final class PresencePlayerModel extends PlayerModel<OtherPresenceEntity>{
+        private final java.util.Map<OtherPresenceEntity,HeadPose> poses=new java.util.WeakHashMap<>();
+        private static final class HeadPose{float yaw,pitch,age;HeadPose(float y,float p,float a){yaw=y;pitch=p;age=a;}}
         PresencePlayerModel(net.minecraft.client.model.geom.ModelPart root){super(root,false);}
         @Override public void setupAnim(OtherPresenceEntity mob,float limbSwing,float limbSwingAmount,float age,float yaw,float pitch){
             crouching=mob.isShiftKeyDown();
             // LivingEntityRenderer supplies the interpolated vanilla attackTime.
             // Do not synthesize a second swing or modify the player's arm geometry.
             super.setupAnim(mob,limbSwing,limbSwingAmount,age,yaw,pitch);
+            // Render-only damped gaze. Never feed this pose back into aiming,
+            // block interaction, raycasts, or the movement engine.
+            if(!mob.externalPresentation()){poses.remove(mob);head.zRot=0;hat.copyFrom(head);return;}
+            float partial=age-(float)Math.floor(age);
+            float bodyYaw=net.minecraft.util.Mth.rotLerp(partial,mob.yBodyRotO,mob.yBodyRot);
+            float desired=bodyYaw+yaw;
+            var pose=poses.get(mob);
+            if(pose==null||age<pose.age||age-pose.age>8){pose=new HeadPose(desired,pitch,age);poses.put(mob,pose);}
+            float dt=Math.max(0,Math.min(2,age-pose.age));
+            float blend=(float)(1-Math.exp(-.38*dt));
+            float dy=net.minecraft.util.Mth.wrapDegrees(desired-pose.yaw);
+            pose.yaw+=net.minecraft.util.Mth.clamp(dy*blend,-22*dt,22*dt);
+            pose.pitch+=net.minecraft.util.Mth.clamp((pitch-pose.pitch)*blend,-15*dt,15*dt);
+            pose.age=age;
+            float relative=net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(pose.yaw-bodyYaw),-65,65);
+            float still=1-net.minecraft.util.Mth.clamp(limbSwingAmount*3,0,1);
+            float phase=age*.075f+mob.getId()*.31f;
+            head.yRot=(float)Math.toRadians(relative);
+            head.xRot=(float)Math.toRadians(net.minecraft.util.Mth.clamp(pose.pitch,-85,85));
+            head.zRot=(float)Math.toRadians(still*(1.4*Math.sin(phase)+.7*Math.sin(phase*.37)));
+            hat.copyFrom(head);
         }
     }
     @Override public ResourceLocation getTextureLocation(OtherPresenceEntity mob){return TEXTURE;}

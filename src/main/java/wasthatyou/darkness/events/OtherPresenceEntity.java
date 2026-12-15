@@ -22,6 +22,15 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     com.player2.playerengine.automaton.api.entity.IHungerManagerProvider {
     private final PresenceExternalSurvival external=new PresenceExternalSurvival(this);
     boolean externalEnabled(){return external!=null&&external.active();}
+    public boolean externalPresentation(){return getEntityData().get(EXTERNAL_PRESENTATION);}
+    boolean externalRejectedWorksite(BlockPos pos){return externalEnabled()&&external.rejected(pos,age);}
+    void externalRejectWorksite(BlockPos pos){if(externalEnabled())external.reject(pos,age);}
+    void externalOutcome(boolean success){temperament.result(success);}
+    private void alignExternalBody(){
+        float diff=net.minecraft.util.Mth.wrapDegrees(getYRot()-yBodyRot);
+        setYBodyRot(yBodyRot+net.minecraft.util.Mth.clamp(diff,-13f,13f));
+        setYHeadRot(getYRot());
+    }
     public java.util.Map<BlockPos,net.minecraft.world.level.block.state.BlockState> externalObservedBlocks(){return externalEnabled()?playerVision.externalSnapshot():java.util.Map.of();}
     public boolean externalObserveNearby(BlockPos pos){return externalEnabled()&&level() instanceof ServerLevel l&&playerVision.observeNearby(this,l,pos,age);}
     public boolean externalPerceivesDrop(net.minecraft.world.entity.item.ItemEntity drop){return externalEnabled()&&distanceToSqr(drop)<=256d*256d&&perceives(drop);}
@@ -52,14 +61,15 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         if(!externalEnabled())return;
         external.halt();
         if(save)flushCarried();
-        external.release();playerVision.clearExternal();
+        external.release();playerVision.clearExternal();getEntityData().set(EXTERNAL_PRESENTATION,false);
         if(save)PresenceMemory.get(l).restoreInventory(inventory,this);
     }
-    private void externalTick(ServerLevel l){
+    private void externalTick(ServerLevel l,ServerPlayer p){
         if(!externalEnabled()){
             if(!external.mayStart(age)){planPhase="external_start_failed";return;}
             interruptMotion(l);cancelWood(l);playerBrain.interrupt();
             if(!external.start(inventory,survival.hunger(),age)){planPhase="external_start_failed";return;}
+            getEntityData().set(EXTERNAL_PRESENTATION,true);
             inventory.clearContent();
             for(var slot:new net.minecraft.world.entity.EquipmentSlot[]{net.minecraft.world.entity.EquipmentSlot.MAINHAND,net.minecraft.world.entity.EquipmentSlot.OFFHAND,net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET})super.setItemSlot(slot,net.minecraft.world.item.ItemStack.EMPTY);
         }
@@ -73,7 +83,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
             }
         }
         playerVision.externalTick(this,l,age);
-        external.tick(l,age);planPhase="external_engine";
+        external.tick(l,age,p);planPhase="external_engine";
         flushCarried();
         if(age%100==0)OtherPresenceConfig.log("EXTERNAL STATE "+external.status()+" observed="+externalObservedBlocks().size()+" "+inventorySummary().replace('\n',' '));
     }
@@ -94,13 +104,16 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     private boolean training;
     private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> PLAYER_TURN =
         net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
+    private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> EXTERNAL_PRESENTATION =
+        net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
     @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder){
-        super.defineSynchedData(builder);builder.define(PLAYER_TURN,false);
+        super.defineSynchedData(builder);builder.define(PLAYER_TURN,false);builder.define(EXTERNAL_PRESENTATION,false);
     }
     private boolean playerTurn(){return getEntityData().get(PLAYER_TURN);}
     @Override protected net.minecraft.world.entity.ai.control.BodyRotationControl createBodyControl(){
         return new net.minecraft.world.entity.ai.control.BodyRotationControl(this){
             @Override public void clientTick(){
+                if(externalPresentation())return;
                 if(!playerTurn()){super.clientTick();return;}
                 setYBodyRot(getYRot());setYHeadRot(getYRot());
             }
@@ -2435,7 +2448,8 @@ public final class OtherPresenceEntity extends PathfinderMob implements
 
     @Override public void tick(){
         super.tick();
-        if(playerTurn()){
+        if(externalPresentation())alignExternalBody();
+        else if(playerTurn()){
             alignPlayerYaw();
             if(level().isClientSide){yBodyRotO=yRotO;yHeadRotO=yRotO;}
         }
@@ -2454,7 +2468,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
             if(training&&solo&&instruction==PresenceTraining.Intent.FREE){
                 if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);
                 temperament.tick(this,level,p,age,!lit(level,BlockPos.containing(getEyePosition())));
-                externalTick(level);return;
+                externalTick(level,p);return;
             }
             if(externalEnabled())stopExternal(level,true);
             if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);

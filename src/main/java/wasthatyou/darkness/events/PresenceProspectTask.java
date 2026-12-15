@@ -16,6 +16,7 @@ public final class PresenceProspectTask extends Task {
     private BlockPos destination,lightTarget;
     private long deadline,lightDeadline,nextLight;
     private int legs;
+    BlockPos currentWorksite(){return lightTarget!=null?lightTarget:destination;}
     public PresenceProspectTask(Block[] blocks){this.blocks=blocks.clone();}
     public static boolean supports(Block[] blocks){
         for(var block:blocks)if(BuiltInRegistries.BLOCK.getKey(block).getPath().endsWith("_ore")||block==Blocks.ANCIENT_DEBRIS)return true;
@@ -30,24 +31,30 @@ public final class PresenceProspectTask extends Task {
     @Override protected void onStart(){destination=lightTarget=null;legs=0;deadline=lightDeadline=nextLight=0;}
     @Override protected Task onTick(){
         var l=controller.getWorld();var body=controller.getEntity();var pos=body.blockPosition();long now=l.getGameTime();
+        OtherPresenceEntity presence=body instanceof OtherPresenceEntity p?p:null;
         if(lightTarget!=null){
-            if(now<lightDeadline&&l.hasChunkAt(lightTarget)&&l.isEmptyBlock(lightTarget)&&torches()>0)
+            if(now<lightDeadline&&l.hasChunkAt(lightTarget)&&l.isEmptyBlock(lightTarget)&&torches()>0&&(presence==null||!presence.externalRejectedWorksite(lightTarget)))
                 return new PlaceBlockTask(lightTarget,Blocks.TORCH);
-            lightTarget=null;
+            if(presence!=null&&l.hasChunkAt(lightTarget)&&!l.getBlockState(lightTarget).is(Blocks.TORCH)){
+                presence.externalRejectWorksite(lightTarget);
+                OtherPresenceConfig.log("EXTERNAL LIGHT REPLAN "+lightTarget);
+            }
+            lightTarget=null;nextLight=now+20;
         }
         if(now>=nextLight&&torches()>0&&l.getMaxLocalRawBrightness(pos)<7){
             nextLight=now+80;
             for(var d:Direction.Plane.HORIZONTAL){
                 var q=pos.relative(d);var floor=q.below();
-                if(l.hasChunkAt(q)&&l.hasChunkAt(floor)&&l.isEmptyBlock(q)&&l.getBlockState(floor).isFaceSturdy(l,floor,Direction.UP)){
-                    lightTarget=q.immutable();lightDeadline=now+100;
+                if(l.hasChunkAt(q)&&l.hasChunkAt(floor)&&l.isEmptyBlock(q)&&l.getBlockState(floor).isFaceSturdy(l,floor,Direction.UP)&&(presence==null||!presence.externalRejectedWorksite(q))){
+                    lightTarget=q.immutable();lightDeadline=now+70;
                     return new PlaceBlockTask(lightTarget,Blocks.TORCH);
                 }
             }
         }
         // Start with surface surveying if light is unavailable, especially for coal.
         if(torches()==0){setDebugState("Survey for exposed resources without light");return new TimeoutWanderTask(24,true);}
-        if(destination==null||pos.distSqr(destination)<=4||now>=deadline){
+        if(destination==null||pos.distSqr(destination)<=4||now>=deadline||(presence!=null&&presence.externalRejectedWorksite(destination))){
+            if(destination!=null&&now>=deadline&&pos.distSqr(destination)>4&&presence!=null)presence.externalRejectWorksite(destination);
             int depth=diamond()?-48:coal()?48:32;
             depth=Math.max(l.getMinBuildHeight()+8,Math.min(l.getMaxBuildHeight()-8,depth));
             int dy=Math.max(-5,Math.min(5,depth-pos.getY()));
@@ -56,7 +63,7 @@ public final class PresenceProspectTask extends Task {
             int first=Math.floorMod(body.getUUID().hashCode()+legs++,4);
             for(int i=0;i<4;i++){
                 var q=pos.relative(dirs[(first+i)%4],10).offset(0,dy,0);
-                if(l.hasChunkAt(q)){destination=q.immutable();break;}
+                if(l.hasChunkAt(q)&&(presence==null||!presence.externalRejectedWorksite(q))){destination=q.immutable();break;}
             }
             deadline=now+400;
             if(destination!=null)OtherPresenceConfig.log("EXTERNAL PROSPECT waypoint="+destination+" depth="+depth+" observed target=false");
