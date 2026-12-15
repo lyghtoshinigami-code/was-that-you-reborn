@@ -75,7 +75,8 @@ public final class AutonomyLab implements ModInitializer {
             });
             if (session.stopped || ticks < session.spawnAfter) continue;
             if (ticks < session.nextReview) continue;
-            session.nextReview = ticks + 20;
+            // Fast native review; LLM remains independently rate limited.
+            session.nextReview = ticks + (session.bootstrapDone ? 20 : 4);
             var state = MineAgentEngine.getCompanionByName(p.getUUID(), NAME).orElse(null);
             if (state == null && !session.spawnAttempted) {
                 session.spawnAttempted = true;
@@ -138,7 +139,7 @@ public final class AutonomyLab implements ModInitializer {
                     System.out.println("[WTY LAB] Bootstrap verified: stone-or-better pickaxe acquired. Handing strategic goals to local model.");
                 } else {
                     if (state.loop.isInProgress()) { state.loop.pause(); continue; }
-                    if (!state.loop.hasActiveExecutor()) session.bootstrap.tick(state, ticks);
+                    session.bootstrap.tick(state, ticks);
                     continue;
                 }
             }

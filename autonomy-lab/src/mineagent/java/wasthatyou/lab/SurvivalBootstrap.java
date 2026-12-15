@@ -4,6 +4,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mineagent.api.agent.tool.ToolRegistry;
 import com.mineagent.engine.MineAgentEngine;
+import com.mineagent.api.task.TaskState;
+import com.mineagent.tools.management.TaskStatusTool;
+import com.google.gson.JsonParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -18,13 +21,14 @@ import java.util.UUID;
 
 /** Deterministic, inventory-verified early survival. Upstream owns movement and tools. */
 final class SurvivalBootstrap {
-    private long nextAction;
+    private long nextAction, submittedAt;
+    private String pendingId, pendingTool;
     private String previousStock="";
     private String previousAction="";
     private int repeats, heading, explorationMisses;
     private final ArrayDeque<BlockPos> visits = new ArrayDeque<>();
     void reset() {
-        nextAction=0; previousStock=""; previousAction=""; repeats=0; heading=0; explorationMisses=0; visits.clear();
+        nextAction=0; submittedAt=0; pendingId=null; pendingTool=null; previousStock=""; previousAction=""; repeats=0; heading=0; explorationMisses=0; visits.clear();
     }
     private static int count(ServerPlayer p, Item item) {
         int n=0;
@@ -55,7 +59,25 @@ final class SurvivalBootstrap {
         return null;
     }
     void tick(MineAgentEngine.CompanionState state,long ticks) {
-        if(ticks<nextAction)return;
+        // One outstanding async command at a time; wait for the scheduler's
+        // terminal receipt, not the arbitrary original 80-tick dispatch delay.
+        if(pendingId!=null){
+            var info=TaskStatusTool.getTaskInfo(state.companion.companionId(),pendingId);
+            if(info==null){
+                if(ticks-submittedAt<60 || state.loop.hasActiveExecutor())return;
+                System.err.println("[WTY LAB] Missing scheduler receipt "+pendingId);
+                nextAction=ticks+20;
+            }else if(info.state==TaskState.SUCCESS||info.state==TaskState.FAILED||info.state==TaskState.CANCELLED){
+                // Brief pickup window after mining; other successful actions
+                // can transition on the next review. Failed work backs off.
+                nextAction=ticks+(info.state==TaskState.SUCCESS?("auto_mine".equals(pendingTool)?8:4):12);
+                if(info.state==TaskState.SUCCESS && !"auto_mine".equals(pendingTool)) {
+                    repeats=0; previousAction="";
+                }
+            }else return;
+            pendingId=null;pendingTool=null;
+        }
+        if(state.loop.hasActiveExecutor()||ticks<nextAction)return;
         var body=state.companion.serverPlayer();
         // Native survival chains retain priority. Do not initiate a mining
         // excursion when an immediate threat, drowning or critical health exists.
@@ -71,6 +93,21 @@ final class SurvivalBootstrap {
         if(!stock.equals(previousStock)){previousStock=stock;repeats=0;previousAction="";}
         // Reserve enough wood for tools, crafting table and sticks. Use real
         // registered recipes and the upstream inventory transaction.
+        // Pick up visible dropped resources before issuing another mining
+        // command. The mining counter measures broken blocks, not possession.
+        if((!wood&&logs<3)||(wood&&cobble<3)){
+            var drop=body.serverLevel().getEntitiesOfClass(
+                net.minecraft.world.entity.item.ItemEntity.class,body.getBoundingBox().inflate(6),
+                e->e.isAlive() && body.hasLineOfSight(e) &&
+                    (wood?e.getItem().is(Items.COBBLESTONE):e.getItem().is(ItemTags.LOGS)))
+                .stream().min(java.util.Comparator.comparingDouble(e->body.distanceToSqr(e))).orElse(null);
+            if(drop!=null && !("pickup".equals(previousAction)&&repeats>=2)){
+                var args=new JsonObject();
+                args.addProperty("item_id",BuiltInRegistries.ITEM.getKey(drop.getItem().getItem()).toString());
+                args.addProperty("radius",6);args.addProperty("count",Math.min(64,drop.getItem().getCount()));
+                dispatch(state,ticks,"collect_items",args,"pickup");return;
+            }
+        }
         if(wood && cobble<3){
             mine(state,ticks,"minecraft:stone",3-cobble);return;
         }
@@ -115,14 +152,26 @@ final class SurvivalBootstrap {
         dispatch(s,ticks,"auto_mine",a,key);
     }
     private void dispatch(MineAgentEngine.CompanionState state,long ticks,String tool,JsonObject a,String key){
-        nextAction=ticks+80;
+        nextAction=ticks+12;
         if(key.equals(previousAction))repeats++;else{previousAction=key;repeats=1;}
         String call="wty_bootstrap_"+UUID.randomUUID();
         System.out.println("[WTY LAB] DIRECT "+tool+" "+a+" attempt="+repeats);
         try {
-            ToolRegistry.get(tool).orElseThrow().onServerCall(call,a,state.companion,
-                reply->System.out.println("[WTY LAB] DIRECT RECEIPT "+tool+" "+reply));
+            var registered=ToolRegistry.get(tool).orElseThrow();
+            if(registered.dispatchesAsyncTask()){
+                pendingId=call;pendingTool=tool;submittedAt=ticks;
+            }
+            registered.onServerCall(call,a,state.companion,reply->{
+                System.out.println("[WTY LAB] DIRECT RECEIPT "+tool+" "+reply);
+                var result=JsonParser.parseString(reply).getAsJsonObject();
+                if(result.has("error")||(result.has("success")&&!result.get("success").getAsBoolean())){
+                    pendingId=null;pendingTool=null;nextAction=ticks+20;
+                }else if(!registered.dispatchesAsyncTask()){
+                    nextAction=ticks+4;
+                }
+            });
         }catch(RuntimeException e){
+            pendingId=null;pendingTool=null;nextAction=ticks+20;
             System.err.println("[WTY LAB] DIRECT FAILED "+tool+": "+e);
         }
     }
@@ -176,7 +225,7 @@ final class SurvivalBootstrap {
         // Keep exclusions, but after a prolonged dead end gradually age out
         // one old entry instead of forgetting the entire history at once.
         if(++explorationMisses%4==0&&!visits.isEmpty())visits.removeFirst();
-        previousAction="";repeats=0;nextAction=ticks+100;
+        previousAction="";repeats=0;nextAction=ticks+40;
         System.out.println("[WTY LAB] Bootstrap: no new visible safe destination; visited="+visits.size()+" misses="+explorationMisses);
     }
 }
