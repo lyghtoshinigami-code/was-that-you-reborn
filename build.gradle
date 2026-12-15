@@ -5,6 +5,8 @@ plugins {
 
 repositories {
 	mavenCentral()
+	maven { url = "https://cursemaven.com"; content { includeGroup "curse.maven" } }
+	maven { url = "https://maven.architectury.dev" }
 	maven {
 		name = "Gegy"
 		url = uri("https://maven.gegy.dev")
@@ -86,6 +88,10 @@ dependencies {
 	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
+
+	// Experimental external survival engine: exact Fabric 1.21.1 release matching inspected upstream source.
+	modImplementation "curse.maven:playerengine-1322604:7542788"
+	modImplementation "dev.architectury:architectury-fabric:13.0.8"
 
 	// Pursuer V5.1: pinned GeckoLib 4.9.2, Fabric 1.21.1
 	modImplementation "maven.modrinth:8BmcQJ2H:dnJdtm0u"

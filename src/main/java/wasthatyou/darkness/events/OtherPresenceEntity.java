@@ -15,7 +15,66 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.pathfinder.Path;
 
 /** Embodied curiosity experiment; shared memory records only witnessed actions. */
-public final class OtherPresenceEntity extends PathfinderMob {
+public final class OtherPresenceEntity extends PathfinderMob implements
+    com.player2.playerengine.automaton.api.entity.IAutomatone,
+    com.player2.playerengine.automaton.api.entity.IInventoryProvider,
+    com.player2.playerengine.automaton.api.entity.IInteractionManagerProvider,
+    com.player2.playerengine.automaton.api.entity.IHungerManagerProvider {
+    private final PresenceExternalSurvival external=new PresenceExternalSurvival(this);
+    private boolean externalEnabled(){return external!=null&&external.active();}
+    @Override public com.player2.playerengine.automaton.api.entity.LivingEntityInventory getLivingInventory(){return external.inventory;}
+    @Override public com.player2.playerengine.automaton.api.entity.LivingEntityInteractionManager getInteractionManager(){return external.interaction;}
+    @Override public com.player2.playerengine.automaton.api.entity.LivingEntityHungerManager getHungerManager(){return external.hunger;}
+    @Override public net.minecraft.world.item.ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot slot){
+        if(!externalEnabled())return super.getItemBySlot(slot);
+        if(slot==net.minecraft.world.entity.EquipmentSlot.MAINHAND)return external.inventory.getMainHandStack();
+        if(slot==net.minecraft.world.entity.EquipmentSlot.OFFHAND)return external.inventory.offHand.get(0);
+        if(slot.getType()==net.minecraft.world.entity.EquipmentSlot.Type.HUMANOID_ARMOR)return external.inventory.armor.get(slot.getIndex());
+        return super.getItemBySlot(slot);
+    }
+    @Override public void setItemSlot(net.minecraft.world.entity.EquipmentSlot slot,net.minecraft.world.item.ItemStack stack){
+        if(!externalEnabled()){super.setItemSlot(slot,stack);return;}
+        if(slot==net.minecraft.world.entity.EquipmentSlot.MAINHAND)external.inventory.setItem(external.inventory.selectedSlot,stack);
+        else if(slot==net.minecraft.world.entity.EquipmentSlot.OFFHAND)external.inventory.offHand.set(0,stack);
+        else if(slot.getType()==net.minecraft.world.entity.EquipmentSlot.Type.HUMANOID_ARMOR)external.inventory.armor.set(slot.getIndex(),stack);
+        else super.setItemSlot(slot,stack);
+    }
+    @Override public Iterable<net.minecraft.world.item.ItemStack> getArmorSlots(){
+        return externalEnabled()?external.inventory.armor:super.getArmorSlots();
+    }
+    @Override public Iterable<net.minecraft.world.item.ItemStack> getHandSlots(){
+        return externalEnabled()?java.util.List.of(getMainHandItem(),getOffhandItem()):super.getHandSlots();
+    }
+    private void stopExternal(ServerLevel l,boolean save){
+        if(!externalEnabled())return;
+        external.halt();
+        if(save)flushCarried();
+        external.release();
+        if(save)PresenceMemory.get(l).restoreInventory(inventory,this);
+    }
+    private void externalTick(ServerLevel l){
+        if(!externalEnabled()){
+            if(!external.mayStart(age)){planPhase="external_start_failed";return;}
+            interruptMotion(l);cancelWood(l);playerBrain.interrupt();
+            if(!external.start(inventory,survival.hunger(),age)){planPhase="external_start_failed";return;}
+            inventory.clearContent();
+            for(var slot:new net.minecraft.world.entity.EquipmentSlot[]{net.minecraft.world.entity.EquipmentSlot.MAINHAND,net.minecraft.world.entity.EquipmentSlot.OFFHAND,net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET})super.setItemSlot(slot,net.minecraft.world.item.ItemStack.EMPTY);
+        }
+        if(l.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)){
+            for(var item:l.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,getBoundingBox().inflate(.8))){
+                if(item.isRemoved()||item.hasPickUpDelay())continue;
+                var stack=item.getItem();int before=stack.getCount();
+                external.inventory.insertStack(stack);
+                int acquired=before-stack.getCount();
+                if(acquired>0){take(item,acquired);if(stack.isEmpty())item.discard();else item.setItem(stack);}
+            }
+        }
+        playerVision.tick(this,l,age,PresenceVisualAttention.rays(age,true,false));
+        external.tick(l,age);planPhase="external_engine";
+        flushCarried();
+        if(age%100==0)OtherPresenceConfig.log("EXTERNAL STATE "+external.status()+" "+inventorySummary().replace('\n',' '));
+    }
+
     // Unlike Monster and Player, the PathfinderMob base does not advance
     // the vanilla hand-swing clock for this humanoid. Advance it on both sides.
     @Override public void aiStep(){
@@ -71,6 +130,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
     boolean openCarriedInventory(ServerPlayer player){
         if(!trainingFor(player)||!ManifestationController.owns(this)||!(level() instanceof ServerLevel server)||player.level()!=server)return false;
         if(!inventoryRestored){PresenceMemory.get(server).restoreInventory(inventory,this);inventoryRestored=true;}
+        if(externalEnabled()){player.sendSystemMessage(net.minecraft.network.chat.Component.literal(inventorySummary()));return true;}
         return player.openMenu(new net.minecraft.world.SimpleMenuProvider(
             (id,playerInventory,viewer)->inventory.stillValid(viewer)?
                 new net.minecraft.world.inventory.ChestMenu(net.minecraft.world.inventory.MenuType.GENERIC_9x4,id,playerInventory,inventory,4):null,
@@ -1454,10 +1514,11 @@ public final class OtherPresenceEntity extends PathfinderMob {
         }else {if(guide!=null)playerVision.reject(guide,age);curiosity.nextDecision=age+50;lastResult="explore_no_route";lastRouteFailure=age;}
     }
     String inventorySummary(){
+        var shown=externalEnabled()?external.snapshot():inventory;
         var out=new StringBuilder("WTY | inventário (somente leitura)");
         int used=0;
-        for(int i=0;i<inventory.getContainerSize();i++){
-            var stack=inventory.getItem(i);if(stack.isEmpty())continue;
+        for(int i=0;i<shown.getContainerSize();i++){
+            var stack=shown.getItem(i);if(stack.isEmpty())continue;
             used++;out.append("\n").append(i+1).append(": ").append(stack.getHoverName().getString()).append(" x").append(stack.getCount());
             if(stack.isDamageableItem())out.append(" [").append(stack.getMaxDamage()-stack.getDamageValue()).append("/").append(stack.getMaxDamage()).append("]");
         }
@@ -1466,7 +1527,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             var stack=getItemBySlot(slot);
             out.append("\n").append(slot.getName()).append(": ").append(stack.isEmpty()?"vazio":stack.getHoverName().getString()+" x"+stack.getCount());
         }
-        return out.append("\nVida: ").append(getHealth()).append("/").append(getMaxHealth()).append(" | Fome: ").append(survival.hunger()).append("/20 | Objetivo: ").append(playerBrain.goal()).toString();
+        return out.append("\nVida: ").append(getHealth()).append("/").append(getMaxHealth()).append(" | Fome: ").append(externalEnabled()?external.hunger.getFoodLevel():survival.hunger()).append("/20 | Objetivo: ").append(externalEnabled()?external.status():playerBrain.goal()).toString();
     }
     private int carriedCount(java.util.function.Predicate<net.minecraft.world.item.ItemStack> test){
         int count=test.test(getMainHandItem())?getMainHandItem().getCount():0;
@@ -2240,9 +2301,10 @@ public final class OtherPresenceEntity extends PathfinderMob {
     }
     @Override public boolean shouldBeSaved(){return false;}
     void flushCarried(){
-        if(inventoryRestored&&level() instanceof ServerLevel l)PresenceMemory.get(l).storeInventory(inventory,this);
+        if(inventoryRestored&&level() instanceof ServerLevel l)PresenceMemory.get(l).storeInventory(externalEnabled()?external.snapshot():inventory,this);
     }
     @Override public void die(net.minecraft.world.damagesource.DamageSource source){
+        if(externalEnabled()&&level() instanceof ServerLevel l)stopExternal(l,true);
         if(inventoryRestored&&level() instanceof ServerLevel l){
             // Death is different from a manifestation ending; do not resurrect dropped equipment.
             if(l.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBLOOT)){
@@ -2253,7 +2315,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
         super.die(source);
     }
     void configure(ServerPlayer p,PresenceRules.Mode m,int ticks,Path path){subject=p.getUUID();mode=m;lifetime=ticks;passingPath=path;}
-    public void requestExit(){if(!exiting){expedition.reset();exiting=true;setSprinting(false);setShiftKeyDown(false);getNavigation().stop();if(level() instanceof ServerLevel l)cancelWood(l);}}
+    public void requestExit(){if(!exiting){if(externalEnabled()&&level() instanceof ServerLevel l)stopExternal(l,true);expedition.reset();exiting=true;setSprinting(false);setShiftKeyDown(false);getNavigation().stop();if(level() instanceof ServerLevel l)cancelWood(l);}}
     private boolean visibleTo(ServerPlayer p){return p.hasLineOfSight(this)&&p.getEyePosition().distanceToSqr(getEyePosition())<=64*64;}
     private boolean directlySeen(ServerPlayer p){return visibleTo(p)&&PresenceRules.direct(getEyePosition().subtract(p.getEyePosition()).normalize().dot(p.getLookAngle()));}
     private boolean anySees(ServerLevel level){
@@ -2371,7 +2433,7 @@ public final class OtherPresenceEntity extends PathfinderMob {
             if(level().isClientSide){yBodyRotO=yRotO;yHeadRotO=yRotO;}
         }
         if(!(level() instanceof ServerLevel level))return;
-        if(!ManifestationController.owns(this)){discard();return;}
+        if(!ManifestationController.owns(this)){if(externalEnabled())stopExternal(level,false);discard();return;}
         ServerPlayer p=subject==null?null:level.getServer().getPlayerList().getPlayer(subject);
         spectatorExperiment=training&&p!=null&&p.isSpectator()&&p.level()==level;
         if(p!=null&&(!p.isAlive()||p.level()!=level||p.isSpectator()))p=null;
@@ -2382,6 +2444,12 @@ public final class OtherPresenceEntity extends PathfinderMob {
         age++;aimPending=false;
         if(mode==PresenceRules.Mode.CURIOSITY&&!exiting){
             if(!inventoryRestored){PresenceMemory.get(level).restoreInventory(inventory,this);inventoryRestored=true;}
+            if(training&&solo&&instruction==PresenceTraining.Intent.FREE){
+                if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);
+                temperament.tick(this,level,p,age,!lit(level,BlockPos.containing(getEyePosition())));
+                externalTick(level);return;
+            }
+            if(externalEnabled())stopExternal(level,true);
             if(p!=null&&age%20==0&&perceives(p))PresenceMemory.get(level).observe(this,p,true);
             if(age%100==0)failedDrops.entrySet().removeIf(x->x.getValue()<=age);
             if(age%10==0&&instruction!=PresenceTraining.Intent.OBSERVE&&dropOrigin==null&&playerBrain.goal()!=PresencePlayerBrain.Goal.COLLECT)pickupNearby(level);

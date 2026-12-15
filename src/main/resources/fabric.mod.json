@@ -34,7 +34,9 @@
     "java": ">=21",
     "fabric-api": "*",
     "voicechat": "*",
-    "geckolib": ">=4.9.2 <5"
+    "geckolib": ">=4.9.2 <5",
+    "playerengine": "*",
+    "architectury": ">=13.0.8"
   },
   "mixins": [
     {
@@ -43,6 +45,7 @@
     },
     "wty-fragile-light.mixins.json",
     "wty-darkness.common.mixins.json",
-    "wty-mind.mixins.json"
+    "wty-mind.mixins.json",
+    "wty-playerengine-experiment.mixins.json"
   ]
 }
