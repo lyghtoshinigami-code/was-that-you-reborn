@@ -262,7 +262,7 @@ final class PresenceExternalSurvival {
     }
     private String state="inactive";
     PresenceExternalSurvival(OtherPresenceEntity body){
-        this.body=body;inventory=new LivingEntityInventory(body);interaction=new LivingEntityInteractionManager(body);
+        this.body=body;inventory=new LivingEntityInventory(body);interaction=new PresencePlacementInteraction(body);
     }
     boolean active(){return active;}
     boolean mayStart(int age){return age>=nextStart;}
@@ -296,7 +296,7 @@ final class PresenceExternalSurvival {
             controller.getBaritoneSettings().mineGoalUpdateInterval.set(0);
             controller.getBaritoneSettings().mineScanDroppedItems.set(false);
             state="ready";target=null;retryAt=age;recovering=false;recoveryAttempts=0;rejected.clear();trail.clear();escapingPit=false;fault.reset();faultSuspended=false;resetEvidence(age);
-            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6");
+            OtherPresenceConfig.log("EXTERNAL READY PlayerEngine 1.1.11 / local catalogue / movement-owner-v2 / observed-resources-v3 / presence-polish-v4 / pocket-escape-v5 / runtime-recovery-v6 / entity-placement-v7");
             return true;
         }catch(RuntimeException|LinkageError e){
             reportFault("start",e);halt();release();nextStart=age+200;state="start_failure_"+e.getClass().getSimpleName();

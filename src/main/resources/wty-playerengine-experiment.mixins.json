@@ -9,7 +9,10 @@
     "WtyObservedMineMixin",
     "WtyMineOrCollectAccessor",
     "WtyOreProspectingMixin",
-    "WtyVisibleMiningDropMixin"
+    "WtyVisibleMiningDropMixin",
+    "WtyEntityItemUseMixin",
+    "WtyEntityUseContextMixin",
+    "WtyEntityPlacementContextMixin"
   ],
   "injectors": {
     "defaultRequire": 1
