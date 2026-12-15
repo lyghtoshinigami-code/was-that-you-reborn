@@ -11,8 +11,8 @@ repositories {
     }
 }
 def engine = providers.gradleProperty('engine').orElse('mineagent').get()
-if (!(engine in ['aipal', 'mineagent'])) {
-    throw new GradleException('Use -Pengine=aipal or -Pengine=mineagent')
+if (!(engine in ['aipal', 'mineagent', 'smartnpc'])) {
+    throw new GradleException('Use -Pengine=aipal, -Pengine=mineagent or -Pengine=smartnpc')
 }
 def localMineAgent = file('local-mods/mineagent-fabric-1.0.1.jar')
 // Prepare the exact official release before Loom resolves/remaps the runtime mod.
@@ -81,6 +81,10 @@ dependencies {
         // Official exact-version artifact; independent evaluation only. ARR:
         // no source incorporation, modification or redistribution is authorized.
         modRuntimeOnly 'maven.modrinth:VCyNuXxo:XbUKPUV0'
+    } else if (engine == 'smartnpc') {
+        // Official 2.0.8 Fabric 1.21.1 release; upstream nests required dependencies.
+        // No WTY patches, custom goals or competing AI controllers in this baseline.
+        modRuntimeOnly 'maven.modrinth:TDrjCMDo:vcWXOzhc'
     } else {
         modImplementation files(localMineAgent)
     }
@@ -88,7 +92,7 @@ dependencies {
 loom {
     runs {
         client {
-            runDirectory = file(engine == 'mineagent' ? 'run-mineagent-autonomous' : 'run-aipal')
+            runDirectory = file(engine == 'mineagent' ? 'run-mineagent-autonomous' : 'run-' + engine)
             programArguments.addAll(['--username', 'WTYLab'])
         }
     }
@@ -140,4 +144,26 @@ if (engine == 'mineagent') {
         mainClass = 'wasthatyou.lab.OllamaHistoryCheck'
     }
     tasks.named('runClient') { dependsOn 'verifyOllamaHistory' }
+}
+
+if (engine == 'smartnpc') {
+    tasks.register('prepareSmartNpcLab') {
+        doLast {
+            // Official common config registration uses this exact filename.
+            // First-run only; never erase subsequent user changes.
+            def config = file('run-smartnpc/config/smart_npc-server.toml')
+            config.parentFile.mkdirs()
+            if (!config.exists()) {
+                config.text = '''# Controlled single-NPC baseline; original behavior engine.
+maxNaturalPlayerNpcs = 0
+spawnPlayerNpc = [0, 1, 1]
+turnOnNpcChat = false
+forceTickManage = 0
+[aiScheduler]
+processingNpcLimit = 1
+'''
+            }
+        }
+    }
+    tasks.named('runClient') { dependsOn 'prepareSmartNpcLab' }
 }
