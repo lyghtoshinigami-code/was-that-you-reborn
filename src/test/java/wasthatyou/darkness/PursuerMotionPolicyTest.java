@@ -42,6 +42,12 @@ class PursuerMotionPolicyTest {
         assertFalse(keepVisualRoute(2,4.1));
         assertFalse(keepVisualRoute(0,2));
     }
+    @Test void directChaseBrakesWhenFacingAwayOrNearTarget(){
+        assertEquals(1.25,directSpeed(true,0,8),0.00001);
+        assertTrue(directSpeed(true,90,8)>0);
+        assertTrue(directSpeed(true,90,8)<directSpeed(true,0,8));
+        assertTrue(directSpeed(false,0,3.1)<directSpeed(false,0,6));
+    }
     @Test void headApproachesWithoutOvershoot(){
         assertEquals(8f,approach(0,65,8),0.001f);
         assertEquals(2f,approach(0,2,8),0.001f);

@@ -221,6 +221,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private int boundaryAge,ignoreUntil,previousBodyLight=-1,eyeGrace,lightMode,modeAge;
     private boolean runIntent;
+    private boolean directPursuit;
     private int routeFailures,stalledTicks,settledLight,edgeRetry,failedLightEscapes;
     private static final int CORNERED_ROAR_TICKS=64; // original authored duration plus transition
     private static final int V9_CORNERED_ROAR_TICKS=75; // V9.7: 3.6 seconds (72 ticks) plus transition
@@ -254,6 +255,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     /** Actual horizontal displacement, in blocks per second, replicated to the renderer. */
     public float motionSpeed(){return entityData.get(MOTION_SPEED);}
     private void setRunIntent(boolean value){runIntent=value;setSprinting(false);}
+    private void clearDirectPursuit(){
+        if(!directPursuit)return;
+        directPursuit=false;
+        // Retire the last direct MoveControl request before returning to paths or idle.
+        getMoveControl().setWantedPosition(getX(),getY(),getZ(),0);
+    }
     public boolean lightRoaring(){return entityData.get(LIGHT_BEHAVIOR)==3;}
     public boolean lightFleeing(){int mode=entityData.get(LIGHT_BEHAVIOR);return mode==1||mode==4;}
     private void lightMode(int mode){lightMode=mode;modeAge=0;entityData.set(LIGHT_BEHAVIOR,mode);}
@@ -358,6 +365,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(bounds==null){var pos=blockPosition();bounds=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),PursuerHuntRules.ROAM_RADIUS,PursuerHuntRules.ROAM_HEIGHT);}
     }
     private void lockBody(){
+        clearDirectPursuit();
         getNavigation().stop();setRunIntent(false);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);
         setDeltaMovement(0,getDeltaMovement().y,0);
     }
@@ -480,6 +488,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         attackPose=0;entityData.set(ATTACK_POSE,0);
     }
     private void clearHuntEvidence(){
+        clearDirectPursuit();
         targetMemory.clear();attention.clear();heard=null;heardPlayer=null;resetSearch();
         entityData.set(INVESTIGATING,false);
         entityData.set(TARGET_AGE,-1);acousticPriority=0;repath=0;nextHuntRoute=0;
@@ -497,6 +506,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             &&PursuerLightRules.canAttack(bodyLight(position()),bodyLight(source.position()),tolerance());
     }
     private boolean roam(Vec3 anchor){
+        clearDirectPursuit();
         setRunIntent(false);
         if(!getNavigation().isDone()&&roamGoal!=null&&(anchor==null||roamGoal.distanceToSqr(anchor)<=36)
                 &&roamStall<PursuerRoutePolicy.STALL_TICKS&&darkPath(getNavigation().getPath(),2))return true;
@@ -732,6 +742,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     /** Cap speed only. Vanilla MoveControl and navigation own direction and node arrival.
      * Never project onto body yaw or stop at an arbitrary distance from a path node. */
     private void tuneV10Navigation(){
+        if(directPursuit)return;
         var path=getNavigation().getPath();
         if(path==null||getNavigation().isDone()||path.getNextNodeIndex()>=path.getNodeCount())return;
         Vec3 delta=path.getEntityPosAtNode(this,path.getNextNodeIndex()).subtract(position());
@@ -894,6 +905,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         roam(searchAnchor);
     }
     private void holdPosition(){
+        clearDirectPursuit();
         getNavigation().stop();setRunIntent(false);runVisual=false;movingTicks=0;stationaryTicks=0;setSpeed(0);setDeltaMovement(0,getDeltaMovement().y,0);entityData.set(LOCOMOTION,0);
     }
     /** Prefer the lowest nonzero light on the reachable dark edge.
@@ -1069,7 +1081,40 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             }
         }
     }
+    /** Short, straight chase on supported, unobstructed ground. The oversized V10
+     * must not run toward successive offset block-node centers in open space. */
+    private boolean directVisiblePursuit(Vec3 destination,boolean running){
+        Vec3 delta=destination.subtract(position());
+        double distance=delta.horizontalDistance();
+        if(!v10Model()||!visualConfirmed()||acousticOnly()||!onGround()||isInWater()||isInLava()
+                ||Math.abs(delta.y)>0.20||distance<=3.0||distance>12.0)return false;
+        // Stop short of the target; normal reach/strike logic still owns contact.
+        double travel=distance-2.7;
+        Vec3 direction=new Vec3(delta.x/distance,0,delta.z/distance);
+        Vec3 goal=position().add(direction.scale(travel));
+        int samples=Math.max(1,(int)Math.ceil(travel/0.5));
+        int safe=tolerance(),startLight=bodyLight(position());
+        if(!permittedSegment(position(),goal,safe,startLight))return false;
+        for(int i=1;i<=samples;i++){
+            Vec3 offset=direction.scale(travel*i/samples);
+            var box=getBoundingBox().move(offset);
+            // Center support prevents crossing wide unsupported gaps with a large hitbox.
+            var feet=BlockPos.containing(position().add(offset).add(0,-0.08,0));
+            if(!level().hasChunkAt(feet)||level().getBlockState(feet).getCollisionShape(level(),feet).isEmpty()
+                    ||!level().noCollision(this,box)||level().noCollision(this,box.move(0,-0.12,0)))return false;
+        }
+        if(!directPursuit){
+            getNavigation().stop();roamGoal=null;plannedDestination=null;repath=0;
+        }
+        directPursuit=true;
+        float error=Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(-delta.x,delta.z))-getYRot());
+        double speed=PursuerMotionPolicy.directSpeed(running,error,distance);
+        getMoveControl().setWantedPosition(goal.x,goal.y,goal.z,speed);
+        setRunIntent(running);routeFailures=0;nextHuntRoute=0;
+        return true;
+    }
     private boolean navigate(Vec3 destination,double speed){
+        clearDirectPursuit();
         if(repath>0)repath--;
         var oldPath=getNavigation().getPath();
         boolean valid=roamGoal==null&&plannedDestination!=null
@@ -1111,6 +1156,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         boolean running=visiblePursuit&&(!v10Model()||PursuerRoutePolicy.pursuitRun(runIntent,
                 position().subtract(destination).horizontalDistance()));
+        if(visiblePursuit&&directVisiblePursuit(destination,running))return;
+        clearDirectPursuit();
         double speed=running?PursuerHuntRules.RUN_SPEED:PursuerHuntRules.PATROL_SPEED;
         if(navigate(destination,speed)){setRunIntent(running);return;}
         // A visible target is still a pursuit objective. Never replace it with a random sweep.
@@ -1130,7 +1177,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             +" evidence="+(evidence==null?"-":evidence.sense()+"@"+(tickCount-evidence.tick()))
             +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone()
             +" routeFailures="+routeFailures+" recovery="+(recoveryAnchor!=null&&tickCount<recoveryUntil)
-            +" failedNodes="+failedNodes.size(tickCount);
+            +" failedNodes="+failedNodes.size(tickCount)+" direct="+directPursuit;
     }
     // Operator probes use the normal checks and never read microphone data.
     boolean diagnose(ServerPlayer player,String action){
@@ -1239,6 +1286,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         if(server&&!transforming()&&!repelling()){
+            if(directPursuit&&(lightMode!=0||!visualConfirmed()||targeting()||attackPose>0||uprightStage()>0||silenceIntro()))clearDirectPursuit();
             if(lightMode==2||lightMode==3||uprightStage()>0||silenceIntro())holdPosition();
             else if(targeting())lockBody();
             else if(attackPose>0){lockBody();holdPosition();}

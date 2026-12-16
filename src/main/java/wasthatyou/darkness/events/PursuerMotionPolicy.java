@@ -14,6 +14,12 @@ public final class PursuerMotionPolicy {
         double corner=1-0.45*Math.min(1,Math.abs(wrap(yawError))/90.0);
         return base*corner;
     }
+    /** Use a lower native speed while facing away or approaching the stop radius. */
+    public static double directSpeed(boolean running,float yawError,double distance){
+        double alignment=1-0.70*Math.min(1,Math.abs(wrap(yawError))/90.0);
+        double approach=Math.max(0.35,Math.min(1,(distance-2.7)/2.5));
+        return (running?1.25:0.48)*alignment*approach;
+    }
     public static final float TURN_ENTRY_SPEED=3.5f, TURN_PLANT_SPEED=1.5f;
     public static final int TURN_ENTRY_WINDOW=6;
     private PursuerMotionPolicy(){}
