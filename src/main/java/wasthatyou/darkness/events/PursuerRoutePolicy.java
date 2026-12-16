@@ -1,0 +1,48 @@
+package wasthatyou.darkness.events;
+
+import java.util.LinkedHashMap;
+
+/** Timing and progress policy for Minecraft entity navigation, independent of world access. */
+public final class PursuerRoutePolicy {
+    public static final int STALL_TICKS=30, REPLAN_TICKS=15, RETRY_TICKS=16,
+            ROAM_RETRY_TICKS=12, RECOVERY_TICKS=40, FAILED_NODE_TICKS=600;
+    private PursuerRoutePolicy(){}
+
+    public static boolean keepRoute(int remaining,double destinationShiftSquared){
+        return remaining>0||destinationShiftSquared<=2.25;
+    }
+
+    /** Measure meaningful progress toward a path node, not tiny per-tick movements. */
+    public static final class Progress {
+        private int lastTick=-1,lastProgress;
+        private long node;
+        private double best;
+        public void reset(){lastTick=-1;}
+        public int sample(int tick,long nodeKey,double distance,boolean advanced){
+            if(lastTick<0||tick-lastTick>2||tick<=lastTick){
+                lastProgress=tick;node=nodeKey;best=distance;
+            }else if(advanced){
+                lastProgress=tick;node=nodeKey;best=distance;
+            }else if(node!=nodeKey){
+                // Replacing a route alone does not count as physical progress.
+                node=nodeKey;best=distance;
+            }else if(distance<=best-0.15){
+                best=distance;lastProgress=tick;
+            }
+            lastTick=tick;
+            return tick-lastProgress;
+        }
+    }
+
+    /** Bounded, expiring cache; no persistent blacklisting of the Minecraft world. */
+    public static final class FailedNodes {
+        private final LinkedHashMap<Long,Integer> nodes=new LinkedHashMap<>();
+        private void prune(int tick){nodes.entrySet().removeIf(e->e.getValue()<=tick);}
+        public void record(long key,int tick){
+            prune(tick);nodes.remove(key);nodes.put(key,tick+FAILED_NODE_TICKS);
+            if(nodes.size()>16)nodes.remove(nodes.keySet().iterator().next());
+        }
+        public boolean contains(long key,int tick){prune(tick);return nodes.containsKey(key);}
+        public int size(int tick){prune(tick);return nodes.size();}
+    }
+}

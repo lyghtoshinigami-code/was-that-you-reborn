@@ -164,8 +164,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private double nightOrbitAngle;
     private int nightOrbitStep,nextObservation,observeUntil;
     private Vec3 observationPoint;
-    private Vec3 failedWaypoint;
-    private int avoidUntil;
+    private final PursuerRoutePolicy.Progress routeProgress=new PursuerRoutePolicy.Progress();
+    private final PursuerRoutePolicy.FailedNodes failedNodes=new PursuerRoutePolicy.FailedNodes();
+    private Path monitoredPath;
+    private int monitoredNode=-1;
+    private Vec3 plannedDestination,recoveryAnchor;
+    private double plannedSpeed;
+    private int recoveryUntil;
     boolean observing(){return observationPoint!=null&&tickCount<observeUntil;}
     boolean observeNight(ServerPlayer owner){
         if(!nightPatrol()||!owner.getUUID().equals(nightOwner)||owner.level()!=level())return false;
@@ -318,7 +323,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private double acousticPriority;
     private int acousticSampleTick=-10000,strikeSampleTick=-10000,nextNoiseCheck;
     private int roamRetry,roamStall,acousticSearchSince=-1,roamIndex;
-    private Vec3 roamLastPosition,roamGoal;
+    private Vec3 roamGoal;
     private Vec3 strikeSoundPosition;
     private record AcousticSample(UUID id,Vec3 point,double priority,int tick){}
     private final java.util.Map<Object,AcousticSample> soundCandidates=new java.util.HashMap<>();
@@ -377,7 +382,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(previous!=null&&!same&&!DeadSilenceHearing.switchSource(acousticPriority,tickCount-acousticSampleTick,sample.priority()))continue;
             boolean moved=previous==null||previous.position().distanceToSqr(sample.point())>2.25;
             if(previous!=null&&sample.tick()<previous.tick())continue;
-            boolean checkRoute=!same||previous.position().distanceToSqr(sample.point())>0.01
+            boolean checkRoute=!same||previous.position().distanceToSqr(sample.point())>2.25
                 ||tickCount>=nextNoiseCheck;
             if(checkRoute&&!reachableNoise(sample.point())){
                 if(unreachableSounds.size()>=48)unreachableSounds.clear();
@@ -388,7 +393,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(!targetMemory.observe(sample.id(),sample.point(),sample.tick(),PursuerTargetMemory.Sense.SOUND))continue;
             acousticPriority=sample.priority();acousticSampleTick=sample.tick();
             heard=sample.point();heardPlayer=sample.id();everEngaged=true;
-            if(moved||!same){
+            if(!same||moved&&(acousticSearchSince>=0||roamGoal!=null)){
                 resetSearch();acousticSearchSince=-1;roamIndex=0;roamGoal=null;
                 roamRetry=0;roamStall=0;routeFailures=0;
                 getNavigation().stop();repath=0;nextHuntRoute=0;
@@ -426,6 +431,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(INVESTIGATING,false);
         entityData.set(TARGET_AGE,-1);acousticPriority=0;repath=0;nextHuntRoute=0;
         acousticSearchSince=-1;roamIndex=0;roamGoal=null;roamRetry=0;routeFailures=0;
+        plannedDestination=null;recoveryAnchor=null;recoveryUntil=0;
         getNavigation().stop();setRunIntent(false);
     }
     private boolean supportedAcousticStrike(LivingEntity source,Vec3 sample,int sampleAge){
@@ -439,15 +445,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private boolean roam(Vec3 anchor){
         setRunIntent(false);
-        if(!getNavigation().isDone()&&roamGoal!=null&&roamStall<8&&darkPath(getNavigation().getPath(),2))return true;
+        if(!getNavigation().isDone()&&roamGoal!=null&&roamStall<PursuerRoutePolicy.STALL_TICKS&&darkPath(getNavigation().getPath(),2))return true;
         getNavigation().stop();roamGoal=null;
         if(tickCount<roamRetry)return false;
-        roamRetry=tickCount+4;
+        roamRetry=tickCount+PursuerRoutePolicy.ROAM_RETRY_TICKS;
         // Keep walking to a succession of reachable waypoints. Near a sound, sweep
         // outward around its actual origin; otherwise roam through the encounter region.
         for(int attempt=0;attempt<8;attempt++){
             Vec3 destination;
-            if(anchor!=null&&attempt<6){
+            if(anchor!=null){
                 int index=roamIndex++;
                 double angle=index*2.399963229728653; // distribute successive search points
                 double radius=2+(index%3)*1.5;
@@ -478,19 +484,24 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(INVESTIGATING,true);roam(sample);
     }
     private void updateRoamMotion(){
-        if(roamLastPosition!=null&&!getNavigation().isDone()&&position().distanceToSqr(roamLastPosition)<0.0004)roamStall++;
-        else roamStall=0;
-        roamLastPosition=position();
-        if(roamStall>=8){
-            var path=getNavigation().getPath();
-            if(path!=null&&!path.isDone()){
-                failedWaypoint=path.getEntityPosAtNode(this,path.getNextNodeIndex());
-                avoidUntil=tickCount+40;
-                if(runIntent)nextHuntRoute=tickCount+10;
-            }
-            if(nightPatrol())nightOrbitAngle+=Math.PI/2;
-            getNavigation().stop();roamGoal=null;repath=0;roamRetry=0;
+        var path=getNavigation().getPath();
+        if(path==null||getNavigation().isDone()||path.getNextNodeIndex()>=path.getNodeCount()){
+            routeProgress.reset();monitoredPath=null;monitoredNode=-1;roamStall=0;return;
         }
+        int node=path.getNextNodeIndex();
+        Vec3 waypoint=path.getEntityPosAtNode(this,node);
+        boolean advanced=path==monitoredPath&&node>monitoredNode;
+        roamStall=routeProgress.sample(tickCount,BlockPos.containing(waypoint).asLong(),
+                position().distanceTo(waypoint),advanced);
+        monitoredPath=path;monitoredNode=node;
+        if(roamStall<PursuerRoutePolicy.STALL_TICKS)return;
+        failedNodes.record(BlockPos.containing(waypoint).asLong(),tickCount);
+        if(nightPatrol())nightOrbitAngle+=Math.PI/2;
+        getNavigation().stop();setRunIntent(false);roamGoal=null;plannedDestination=null;repath=0;
+        roamRetry=tickCount+PursuerRoutePolicy.ROAM_RETRY_TICKS;
+        nextHuntRoute=Math.max(nextHuntRoute,tickCount+PursuerRoutePolicy.RETRY_TICKS);
+        routeFailures++;
+        routeProgress.reset();monitoredPath=null;monitoredNode=-1;
     }
     private void tickAcousticHunt(){
         entityData.set(VISUAL_CONFIRMED,false);updateEyes(false);
@@ -521,11 +532,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         // During recovery or after a source vanishes, circle rather than swipe empty space.
         boolean atSound=position().subtract(sample).horizontalDistance()<=(v9Preview()?2.8:0.9)&&Math.abs(sample.y-getY())<=1.6&&clearStrikeRay(sample.add(0,0.5,0));
         if(atSound||acousticSearchSince>=0){acousticSearch(sample);return;}
-        if(tickCount<nextHuntRoute){roam(sample);return;}
-        if(navigate(sample,PursuerHuntRules.RUN_SPEED)){setRunIntent(true);routeFailures=0;return;}
-        // Failed routes should not leave the creature standing for the rest of the event.
-        if(++routeFailures>=3||roamStall>=8){acousticSearch(sample);return;}
-        roam(sample);
+        if(navigate(sample,PursuerHuntRules.RUN_SPEED)){setRunIntent(true);return;}
+        // A failed route is not a reason to sprint or pick a different waypoint every tick.
+        if(routeFailures>=3){acousticSearch(sample);return;}
+        holdPosition();
     }
     void hear(Vec3 source,ServerPlayer player){
         if(nightPatrol())return;
@@ -713,12 +723,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         observationPoint=null;
-        if(roamGoal!=null&&!getNavigation().isDone()&&roamStall<8
+        if(roamGoal!=null&&!getNavigation().isDone()&&roamStall<PursuerRoutePolicy.STALL_TICKS
                 &&roamGoal.subtract(anchor).horizontalDistance()<=20
                 &&(distance>=5||roamGoal.distanceToSqr(anchor)>position().distanceToSqr(anchor))&&darkPath(getNavigation().getPath(),2))return;
         getNavigation().stop();roamGoal=null;
         if(tickCount<roamRetry)return;
-        roamRetry=tickCount+4;
+        roamRetry=tickCount+PursuerRoutePolicy.ROAM_RETRY_TICKS;
         int attempts=0;
         orbit: for(int i=0;i<8;i++){
             double angle=nightOrbitAngle+(0.55+i*0.65);
@@ -748,7 +758,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private void abandon(){
         clearBoundary();targetMemory.clear();attention.clear();heard=null;heardPlayer=focusedPlayer=null;resetSearch();nextHuntRoute=0;
         entityData.set(VISUAL_CONFIRMED,false);entityData.set(INVESTIGATING,false);eyeGrace=0;entityData.set(EYE_LEVEL,0);
-        getNavigation().stop();setRunIntent(false);ignoreUntil=tickCount+(acousticOnly()?200:20);roamGoal=null;roamRetry=tickCount+4;
+        getNavigation().stop();setRunIntent(false);ignoreUntil=tickCount+(acousticOnly()?200:20);roamGoal=null;roamRetry=tickCount+PursuerRoutePolicy.ROAM_RETRY_TICKS;
         if(natural)discard();
     }
     private Path route(Vec3 target){
@@ -756,12 +766,16 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!nightPatrol()&&bodyLight(target)>tolerance())return null;
         var path=getNavigation().createPath(BlockPos.containing(target.x,target.y,target.z),0);
         if(path==null||!path.canReach())return null;
-        if(failedWaypoint!=null&&tickCount<avoidUntil){
-            for(int i=path.getNextNodeIndex();i<Math.min(path.getNodeCount(),path.getNextNodeIndex()+3);i++)
-                if(path.getEntityPosAtNode(this,i).distanceToSqr(failedWaypoint)<0.25)return null;
-        }
+        if(usesFailedNode(path))return null;
         if(!darkPath(path))return null;
         return path;
+    }
+    private boolean usesFailedNode(Path path){
+        for(int i=path.getNextNodeIndex();i<Math.min(path.getNodeCount(),path.getNextNodeIndex()+3);i++){
+            Vec3 point=path.getEntityPosAtNode(this,i);
+            if(point.distanceToSqr(position())>0.25&&failedNodes.contains(BlockPos.containing(point).asLong(),tickCount))return true;
+        }
+        return false;
     }
     /** A hunt may use a useful partial route or approach a bright/unreachable target
      * from a reachable edge. All actual movement still obeys the light and collision rules. */
@@ -793,7 +807,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return best;
     }
     private boolean usefulHuntPath(Path path,Vec3 target,double initial,int safe){
-        if(path==null||path.getNodeCount()<1)return false;
+        if(path==null||path.getNodeCount()<1||usesFailedNode(path))return false;
         Vec3 end=path.getEntityPosAtNode(this,path.getNodeCount()-1);
         return inside(end)&&bodyLight(end)<=safe&&end.distanceTo(target)<initial-0.35&&darkPath(path);
     }
@@ -982,26 +996,36 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
     }
     private boolean navigate(Vec3 destination,double speed){
-        if(--repath>0&&roamGoal==null&&!getNavigation().isDone()){
-            if(darkPath(getNavigation().getPath(),2))return true;
-            holdPosition();return false;
-        }
+        if(repath>0)repath--;
+        boolean valid=roamGoal==null&&plannedDestination!=null&&plannedSpeed==speed
+                &&!getNavigation().isDone()&&darkPath(getNavigation().getPath(),2);
+        if(valid&&PursuerRoutePolicy.keepRoute(repath,plannedDestination.distanceToSqr(destination)))return true;
         if(tickCount<nextHuntRoute)return false;
-        repath=PursuerHuntRules.REPATH_TICKS;
+        repath=PursuerRoutePolicy.REPLAN_TICKS;
         var path=huntRoute(destination);
         if(path==null||!getNavigation().moveTo(path,speed)){
-            nextHuntRoute=tickCount+8;holdPosition();return false;
+            nextHuntRoute=tickCount+PursuerRoutePolicy.RETRY_TICKS;
+            routeFailures++;plannedDestination=null;holdPosition();return false;
         }
-        roamGoal=null;routeFailures=0;return true;
+        plannedDestination=destination;plannedSpeed=speed;roamGoal=null;routeFailures=0;return true;
     }
-    private void pursueOrWait(Vec3 destination){
-        if(tickCount<nextHuntRoute){roam(destination);return;}
-        if(navigate(destination,PursuerHuntRules.RUN_SPEED)){setRunIntent(true);return;}
-        // On a blocked approach, walk around the last evidence instead of staring at a wall.
-        // The hunt is retried on its existing short cooldown.
-        nextHuntRoute=Math.max(nextHuntRoute,tickCount+8);
-        repath=0;entityData.set(INVESTIGATING,true);
-        roam(destination);
+    private void pursueOrWait(Vec3 destination,boolean running){
+        if(recoveryAnchor!=null&&recoveryAnchor.distanceToSqr(destination)>16){
+            recoveryAnchor=null;recoveryUntil=0;routeFailures=0;nextHuntRoute=0;
+        }
+        if(recoveryAnchor!=null&&tickCount<recoveryUntil){
+            roam(recoveryAnchor);return;
+        }
+        if(recoveryAnchor!=null){
+            recoveryAnchor=null;roamGoal=null;getNavigation().stop();routeFailures=0;
+        }
+        double speed=running?PursuerHuntRules.RUN_SPEED:PursuerHuntRules.PATROL_SPEED;
+        if(navigate(destination,speed)){setRunIntent(running);return;}
+        if(routeFailures>=3){
+            recoveryAnchor=destination;recoveryUntil=tickCount+PursuerRoutePolicy.RECOVERY_TICKS;
+            entityData.set(INVESTIGATING,true);roam(recoveryAnchor);return;
+        }
+        holdPosition();
     }
     String diagnostics(){
         var evidence=targetMemory.current(tickCount);
@@ -1011,7 +1035,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             targeting()?"TARGET":evidence==null?"PATROL":visualConfirmed()?"PURSUE":"INVESTIGATE";
         return state+" acoustic="+acousticOnly()+" stalk="+stalking()+" light="+bodyLight(position())+"/"+tolerance()
             +" evidence="+(evidence==null?"-":evidence.sense()+"@"+(tickCount-evidence.tick()))
-            +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone();
+            +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone()
+            +" routeFailures="+routeFailures+" recovery="+(recoveryAnchor!=null&&tickCount<recoveryUntil)
+            +" failedNodes="+failedNodes.size(tickCount);
     }
     // Operator probes use the normal checks and never read microphone data.
     boolean diagnose(ServerPlayer player,String action){
@@ -1148,7 +1174,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         safe=tolerance();
         if(lightMode!=0||ownLight>safe){boundary(boundaryAnchor!=null?boundaryAnchor:heard==null?position():heard);return;}
-        if(lightBlockedMovement){getNavigation().stop();setRunIntent(false);repath=0;}
+        if(lightBlockedMovement){getNavigation().stop();setRunIntent(false);plannedDestination=null;repath=0;
+            nextHuntRoute=Math.max(nextHuntRoute,tickCount+PursuerRoutePolicy.RETRY_TICKS);}
         if(attackDelay>0)attackDelay--;
         if(attackPose>0){
             attackPose--;entityData.set(ATTACK_POSE,attackPose);
@@ -1210,7 +1237,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                     startStrike(target);
                 }
             }else{
-                pursueOrWait(heard);
+                pursueOrWait(heard, true);
             }
             return;
         }
@@ -1218,6 +1245,6 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         double distance=position().distanceTo(heard);
         getLookControl().setLookAt(heard.x,heard.y,heard.z,25,25);
         if(distance<=1.1||searchAnchor!=null)searchAroundEvidence(heard);
-        else pursueOrWait(heard);
+        else pursueOrWait(heard, false);
     }
 }

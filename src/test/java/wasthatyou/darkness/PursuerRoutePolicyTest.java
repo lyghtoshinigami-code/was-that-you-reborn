@@ -1,0 +1,45 @@
+package wasthatyou.darkness;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import wasthatyou.darkness.events.PursuerRoutePolicy;
+import static wasthatyou.darkness.events.PursuerRoutePolicy.*;
+
+class PursuerRoutePolicyTest {
+    @Test void routeSurvivesSmallDestinationChanges(){
+        assertTrue(keepRoute(0,2.25));
+        assertTrue(keepRoute(1,100));
+        assertFalse(keepRoute(0,2.26));
+    }
+    @Test void slowMovementStillCountsAsProgress(){
+        var progress=new Progress();
+        for(int tick=0;tick<=100;tick++)
+            assertTrue(progress.sample(tick,1,10-tick*0.025,false)<STALL_TICKS);
+    }
+    @Test void jitterAndReplanningWithoutProgressDoNotResetStall(){
+        var progress=new Progress();
+        for(int tick=0;tick<=30;tick++){
+            int stall=progress.sample(tick,tick%2,3+(tick%2)*0.01,false);
+            assertEquals(tick,stall);
+        }
+    }
+    @Test void advancingNodesAndResumingAfterPauseResetProgress(){
+        var progress=new Progress();
+        assertEquals(0,progress.sample(0,1,3,false));
+        assertEquals(1,progress.sample(1,1,3,false));
+        assertEquals(0,progress.sample(2,2,5,true));
+        assertEquals(0,progress.sample(100,2,5,false));
+        progress.reset();
+        assertEquals(0,progress.sample(101,2,5,false));
+    }
+    @Test void failedNodesExpireAndCacheIsBounded(){
+        var failed=new FailedNodes();
+        failed.record(1,0);
+        assertTrue(failed.contains(1,599));
+        assertFalse(failed.contains(1,600));
+        for(int i=0;i<20;i++)failed.record(i,601);
+        assertEquals(16,failed.size(601));
+        assertFalse(failed.contains(0,601));
+        assertTrue(failed.contains(19,601));
+    }
+}
