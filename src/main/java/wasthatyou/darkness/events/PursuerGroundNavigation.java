@@ -31,7 +31,16 @@ final class PursuerGroundNavigation extends GroundPathNavigation {
         // A large body must actually arrive at the center of a passage before turning.
         // The native width-derived acceptance radius skips too early at tight corners.
         maxDistanceToWaypoint=(float)PursuerNavigationSize.NODE_TOLERANCE;
-        if(PursuerNavigationSize.arrived(delta.x,delta.y,delta.z))active.advance();
+        if(PursuerNavigationSize.arrived(delta.x,delta.y,delta.z)){
+            // Do not leave a corner until the next body-wide leg is actually clear.
+            boolean advance=true;
+            if(active.getNextNodeIndex()+1<active.getNodeCount()){
+                Vec3 following=PursuerTerrain.groundPoint(pursuer,active.getEntityPosAtNode(pursuer,active.getNextNodeIndex()+1));
+                if(Math.abs(following.y-current.y)<=0.05)
+                    advance=PursuerTerrain.flatClear(pursuer,current,following,false);
+            }
+            if(advance)active.advance();
+        }
         doStuckDetection(getTempMobPos());
     }
 }
