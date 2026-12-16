@@ -28,7 +28,8 @@ import static net.minecraft.world.level.block.Blocks.*;
 public final class PursuerLab implements FabricGameTest {
     public static final List<Long> nanos = new ArrayList<>();
     public static long started;
-    public static int nativePlans, localCalls, lightSamples, bodyChecks;
+    public static int nativePlans, localCalls, lightSamples, bodyChecks, blockQueries;
+    public static boolean ticking;
     private static final int LIMIT = 380;
     private enum Scene { PLAIN, JUNGLE, FOREST, VERTICAL, CAVERN, PLATFORM, MAZE, DETOUR, LIGHT, CROWD }
     private record Trial(Scene scene, int seed) {}
@@ -177,7 +178,7 @@ public final class PursuerLab implements FabricGameTest {
                     || mob.getBbHeight()!=PursuerNavigationSize.HEIGHT || !level.noCollision(mob)
                     || !level.addFreshEntity(mob) || !ManifestationController.owns(mob)) test.fail("Invalid V10 spawn "+row);
             nanos.clear();
-            nativePlans=localCalls=bodyChecks=lightSamples=0;
+            nativePlans=localCalls=bodyChecks=lightSamples=blockQueries=0;
             mob.hear(target,null); // exactly one sample, never refresh an expired objective
             return;
         }
@@ -206,10 +207,10 @@ public final class PursuerLab implements FabricGameTest {
         nanos.sort(Long::compare);
         if (!success) failed.add(row);
         System.out.printf(Locale.ROOT,
-            "WTY_LAB,%s,%d,%b,%d,%d,%d,%d,%d,%d,%d,%.2f,%d,%d,%d,%d,%.1f,%.1f,%d%n",
+            "WTY_LAB,%s,%d,%b,%d,%d,%d,%d,%d,%d,%d,%.2f,%d,%d,%d,%d,%.1f,%.1f,%d,%d%n",
             row.scene(),row.seed(),success,age,idle,worst,stalls,recovered,recoveryTicks,returns,distance,
             nativePlans,localCalls,bodyChecks,lightSamples,nanos.stream().mapToLong(Long::longValue).average().orElseThrow()/1000,
-            nanos.get((nanos.size()-1)*95/100)/1000.0,nanos.size());
+            nanos.get((nanos.size()-1)*95/100)/1000.0,nanos.size(),blockQueries);
         if (!success) System.out.println("WTY_FAILURE "+row+" "+at.subtract(Vec3.atLowerCornerOf(origin))+" "+mob.diagnostics());
         mob.discard();
         herd.forEach(Cow::discard);

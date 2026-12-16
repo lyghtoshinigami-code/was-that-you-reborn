@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 FIELDS = ("scene seed success ticks idle longest_idle stalls recovered recovery_ticks revisits "
-          "distance native_probes local_requests clear_calls light_samples mean_us p95_us entity_ticks").split()
+          "distance native_probes local_requests clear_calls light_samples mean_us p95_us entity_ticks block_queries").split()
 
 def read(log):
     rows = {}
@@ -13,6 +13,8 @@ def read(log):
         if "WTY_LAB," not in line:
             continue
         fields = line.split("WTY_LAB,", 1)[1].split(",")
+        if len(fields) == len(FIELDS) - 1:
+            fields.append("")  # initial harness did not count block iterators
         if len(fields) != len(FIELDS):
             raise SystemExit(f"Malformed result in {log}: {line}")
         row = dict(zip(FIELDS, fields))
@@ -38,7 +40,7 @@ def summarize(log, rows):
 if __name__ == "__main__":
     if len(sys.argv) not in (2,3):
         raise SystemExit("Usage: pursuer-metrics.py LOG [AFTER_LOG] > routes.csv")
-    writer = csv.DictWriter(sys.stdout, fieldnames=["run", *FIELDS])
+    writer = csv.DictWriter(sys.stdout, fieldnames=["run", *FIELDS], lineterminator="\n")
     writer.writeheader()
     expected = None
     for index, log in enumerate(sys.argv[1:], 1):

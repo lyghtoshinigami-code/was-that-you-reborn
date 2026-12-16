@@ -12,10 +12,10 @@ import wasthatyou.darkness.events.PursuerLab;
 @Mixin(value=ListeningEntity.class, remap=false)
 abstract class TickProbe {
     @Inject(method="tick", at=@At("HEAD"))
-    private void begin(CallbackInfo ci) { PursuerLab.started = System.nanoTime(); }
+    private void begin(CallbackInfo ci) { PursuerLab.ticking = true; PursuerLab.started = System.nanoTime(); }
 
     @Inject(method="tick", at=@At("RETURN"))
-    private void end(CallbackInfo ci) { PursuerLab.nanos.add(System.nanoTime() - PursuerLab.started); }
+    private void end(CallbackInfo ci) { PursuerLab.nanos.add(System.nanoTime() - PursuerLab.started); PursuerLab.ticking = false; }
 
     @Inject(method="createSizedPath", at=@At("HEAD"))
     private void nativePlan(CallbackInfoReturnable<?> cir) { PursuerLab.nativePlans++; }
@@ -37,4 +37,14 @@ abstract class LightProbe {
 abstract class BodyProbe {
     @Inject(method="clear", at=@At("HEAD"))
     private static void body(CallbackInfoReturnable<?> cir) { PursuerLab.bodyChecks++; }
+}
+
+// Count Minecraft block shape iterators opened synchronously during the entity tick.
+// This includes vanilla movement and planning, and excludes arena construction.
+@Mixin(value=net.minecraft.world.level.BlockCollisions.class, remap=false)
+abstract class CollisionProbe {
+    @Inject(method="<init>", at=@At("RETURN"))
+    private void query(CallbackInfo ci) {
+        if (PursuerLab.ticking) PursuerLab.blockQueries++;
+    }
 }
