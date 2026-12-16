@@ -1,5 +1,7 @@
 # PREDATORY INTELLIGENCE — DEFINITIVE OVERHAUL / pass 01
 
+[Relatório da revisão seguinte e testes em Minecraft](PURSUER-VALIDACAO.md)
+
 Baseline: 41d54fc792d0e52b5a74662397927a1d89362857. Backup: backup-pursuer-before-definitive-overhaul.
 
 ## Verified code findings
