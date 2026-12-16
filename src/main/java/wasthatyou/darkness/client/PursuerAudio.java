@@ -95,16 +95,16 @@ final class PursuerAudio {
         if(surface.isAir())surface=mc.level.getBlockState(mob.getOnPos());
         if(stoneSurface(surface)){
             if(mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("was-that-you",
-                    "sounds/darkness/pursuer/v10/stone_step_01.ogg")).isEmpty()){
+                    "sounds/darkness/pursuer/v10/pursuer_stone_step_v4_01.ogg")).isEmpty()){
                 if(!warnedMissingStoneStep){
                     warnedMissingStoneStep=true;
-                    System.err.println("[WTY PURSUER AUDIO] Missing original stone_step_01.ogg; install the V10 sound asset. Legacy stone steps disabled.");
+                    System.err.println("[WTY PURSUER AUDIO] Missing V4 stone footstep bank; verify the packaged resources. Legacy stone steps disabled.");
                 }
                 return;
             }
             if(!playedStoneStep){
                 playedStoneStep=true;
-                System.out.println("[WTY PURSUER AUDIO] Original V10 stone_step_01.ogg active");
+                System.out.println("[WTY PURSUER AUDIO] V10 V4 stone footstep bank active (four variants)");
             }
             float gain=running?0.82f:mob.stalking()?0.36f:0.72f;
             emit(mc,mob,ResourceLocation.fromNamespaceAndPath("was-that-you","pursuer.v10.stone_step"),gain,1.0f);
