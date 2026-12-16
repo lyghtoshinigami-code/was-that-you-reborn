@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "wasthatyou.lab.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["TickProbe", "LightProbe", "BodyProbe", "LocalProbe"],
+  "injectors": {"defaultRequire": 1}
+}

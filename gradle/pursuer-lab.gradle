@@ -1,0 +1,23 @@
+sourceSets {
+    gametest {
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
+}
+loom {
+    mods {
+        "wty-lab" { sourceSet sourceSets.gametest }
+    }
+    runs {
+        pursuerLab {
+            inherit server
+            source sourceSets.gametest
+            runDirectory = file("build/pursuer-lab")
+            vmArg "-Dfabric-api.gametest"
+            vmArg "-Dfabric-api.gametest.report-file=${layout.buildDirectory.get()}/pursuer-lab.xml"
+            vmArg "-Dlab.seeds=" + providers.gradleProperty("labSeeds").orElse("17,83").get()
+            vmArg "-Dlab.scenes=" + providers.gradleProperty("labScenes").orElse("").get()
+            vmArg "-Xmx2G"
+        }
+    }
+}
