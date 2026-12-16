@@ -28,8 +28,8 @@ final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
         }
         // Preserve the full silhouette scale; the texture erodes into smoke.
         float visible=entity.repelling()?PursuerPresentation.visibleScale(entity.presentationRepelAge()+partialTick):1.0f;
-        withScale(0.70f*(entity.repelling()?entity.getScale():1.0f));
-        shadowRadius=0.55f*visible*(entity.repelling()?entity.getScale():1.0f);
+        withScale((entity.v10Preview()?1.0f:0.70f)*(entity.repelling()?entity.getScale():1.0f));
+        shadowRadius=(entity.v10Preview()?0.9f:0.55f)*visible*(entity.repelling()?entity.getScale():1.0f);
         super.render(entity,yaw,partialTick,poses,buffers,light);
         if(entity.repelling())PursuerAudio.recoil(net.minecraft.client.Minecraft.getInstance(),entity,true);
     }

@@ -167,7 +167,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     @Override protected net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose){
         if(entityData!=null&&v10Preview())
-            return net.minecraft.world.entity.EntityDimensions.scalable(2.0f,5.0f).withEyeHeight(3.9f);
+            return net.minecraft.world.entity.EntityDimensions.scalable(3.3f,7.5f).withEyeHeight(5.9f);
         if(entityData!=null&&v9Preview())
             return net.minecraft.world.entity.EntityDimensions.scalable(1.6f,uprightStage()==0?3.5f:4.35f).withEyeHeight(uprightStage()==0?2.85f:3.65f);
         return super.getDefaultDimensions(pose);

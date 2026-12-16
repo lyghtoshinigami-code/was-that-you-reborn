@@ -8,7 +8,8 @@ final class PursuerV10Assets {
             "geo/entity/pursuer_v10.geo.json",
             "animations/entity/pursuer_v10.animation.json",
             "textures/entity/pursuer_v10.png",
-            "textures/entity/pursuer_v10_emissive.png"
+            "textures/entity/pursuer_v10_emissive.png",
+            "pursuer/v10_titan.marker"
         })if(PursuerV10Assets.class.getResource("/assets/was-that-you/"+path)==null)return false;
         return true;
     }

@@ -25,8 +25,8 @@ final class PursuerComparison {
         double angle=Math.toRadians(yaw);
         Vec3 forward=new Vec3(-Math.sin(angle),0,Math.cos(angle));
         Vec3 right=new Vec3(-forward.z,0,forward.x);
-        double[] offsets=v10?new double[]{-4.5,0,4.5}:new double[]{-2,2};
-        for(int distance:new int[]{8,10,12})for(int dy:new int[]{0,1,-1,2,-2}){
+        double[] offsets=v10?new double[]{-5,0,7}:new double[]{-2,2};
+        for(int distance:(v10?new int[]{12,15,18}:new int[]{8,10,12}))for(int dy:new int[]{0,1,-1,2,-2}){
             Vec3 center=p.position().add(forward.scale(distance)).add(0,dy,0);
             List<BlockPos> slots=new ArrayList<>();
             for(double offset:offsets)slots.add(BlockPos.containing(center.add(right.scale(offset))));
@@ -54,7 +54,7 @@ final class PursuerComparison {
                 }
             }
             p.sendSystemMessage(Component.literal(v10?
-                    "Original | V9.7 | V10 Manifestation. /wtydark stop para remover.":
+                    "Original | V9.7 | V10 Titan. /wtydark stop para remover.":
                     "Original | V9.7. Instale o pacote V10 para comparar os tres."));
             return true;
         }
