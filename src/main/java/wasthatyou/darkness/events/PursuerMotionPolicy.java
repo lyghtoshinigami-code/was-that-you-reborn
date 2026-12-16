@@ -1,0 +1,26 @@
+package wasthatyou.darkness.events;
+
+/** Pure locomotion controls for the V10 Minecraft rig. */
+public final class PursuerMotionPolicy {
+    public static final double WALK_STEP=3.5/20.0, RUN_STEP=6.8/20.0;
+    private PursuerMotionPolicy(){}
+    public static float approach(float current,float target,float step){
+        return current+Math.max(-step,Math.min(step,target-current));
+    }
+    public static float wrap(float degrees){
+        float v=degrees%360f;
+        return v>=180?v-360:v< -180?v+360:v;
+    }
+    public static float turn(float current,float target,float max){
+        return wrap(current+approach(0,wrap(target-current),max));
+    }
+    public static double cornerLimit(boolean running,float error){
+        double angle=Math.abs(wrap(error));
+        if(angle>=75)return 0;
+        double base=running?RUN_STEP:WALK_STEP;
+        return base*Math.max(0,Math.min(1,(75-angle)/55));
+    }
+    public static boolean runningVisual(boolean previous,boolean requested,double step){
+        return requested&&step>=(previous?0.16:0.23);
+    }
+}

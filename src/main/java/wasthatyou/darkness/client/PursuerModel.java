@@ -25,6 +25,20 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
     }
     @Override public void setCustomAnimations(ListeningEntity entity,long instanceId,AnimationState<ListeningEntity> state){
         super.setCustomAnimations(entity,instanceId,state);
+        if(entity.v10Model()){
+            if(entity.acousticOnly()||entity.repelling()||entity.transforming()||entity.comparisonPreview()
+                    ||entity.attackPoseTicks()>0||entity.silenceIntro()||entity.lightRoaring()||entity.lightFleeing())return;
+            var head=getAnimationProcessor().getBone("head");
+            if(head!=null){
+                float weight=entity.gazeWeight();
+                float yaw=(float)Math.toRadians(-entity.gazeYaw());
+                float pitch=(float)Math.toRadians(entity.gazePitch());
+                // Preserve authored roll and blend only the local look axes.
+                head.setRotY(Mth.lerp(weight,head.getRotY(),yaw));
+                head.setRotX(Mth.lerp(weight,head.getRotX(),pitch));
+            }
+            return;
+        }
         if(entity.v9Preview()&&!entity.repelling()&&!entity.transforming()&&!entity.comparisonPreview()){
             if(entity.attackPoseTicks()>0)return; // Authored attack_swipe owns the full rig.
             if(entity.restingPose()&&!entity.v10Model()){
