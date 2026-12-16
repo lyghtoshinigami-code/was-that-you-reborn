@@ -2,7 +2,18 @@ package wasthatyou.darkness.events;
 
 /** Pure locomotion controls for the V10 Minecraft rig. */
 public final class PursuerMotionPolicy {
-    public static final double WALK_STEP=3.5/20.0, RUN_STEP=6.8/20.0;
+    // Initial calibration from the installed V10 clips (walk 2.12s / run .72s).
+    public static final double WALK_STEP=2.1/20.0, RUN_STEP=5.8/20.0, STALK_STEP=1.25/20.0;
+    public static final double WALK_RATE=1.35, RUN_RATE=0.90, STALK_RATE=0.85;
+    public static final int VISUAL_REPLAN_TICKS=8;
+    public static boolean keepVisualRoute(int remaining,double shiftSquared){
+        return shiftSquared<=1.0||(remaining>0&&shiftSquared<=4.0);
+    }
+    public static double navigationSpeed(boolean running,boolean stalking,float yawError){
+        double base=running?1.25:stalking?0.30:0.48;
+        double corner=1-0.45*Math.min(1,Math.abs(wrap(yawError))/90.0);
+        return base*corner;
+    }
     public static final float TURN_ENTRY_SPEED=3.5f, TURN_PLANT_SPEED=1.5f;
     public static final int TURN_ENTRY_WINDOW=6;
     private PursuerMotionPolicy(){}
@@ -32,6 +43,6 @@ public final class PursuerMotionPolicy {
         return horizontal<=cap||horizontal<0.000001?1:cap/horizontal;
     }
     public static boolean runningVisual(boolean previous,boolean requested,double step){
-        return requested&&step>=(previous?0.09:0.12);
+        return requested&&step>=(previous?0.105:0.14);
     }
 }

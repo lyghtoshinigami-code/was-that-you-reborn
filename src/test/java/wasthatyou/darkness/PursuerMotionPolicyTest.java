@@ -9,12 +9,13 @@ class PursuerMotionPolicyTest {
     }
     @Test void brakesBeforeSharpCorners(){
         assertEquals(RUN_STEP,cornerLimit(true,0),0.0001);
-        assertTrue(cornerLimit(true,50)<WALK_STEP);
+        assertTrue(cornerLimit(true,60)<WALK_STEP);
         assertEquals(0,cornerLimit(true,90),0.0001);
     }
     @Test void animationHasSpeedHysteresis(){
         assertFalse(runningVisual(false,true,0.10));
-        assertTrue(runningVisual(true,true,0.10));
+        assertTrue(runningVisual(true,true,0.12));
+        assertFalse(runningVisual(false,true,0.12));
         assertFalse(runningVisual(true,false,0.34));
     }
     @Test void speedCapNeverAmplifiesOrCancelsLegalMotion(){
@@ -28,6 +29,18 @@ class PursuerMotionPolicyTest {
         assertFalse(predatoryTurn(0.2f,7,90));
         assertFalse(predatoryTurn(1.2f,3,30));
         assertTrue(predatoryTurn(0f,6,-75));
+    }
+    @Test void nativeNavigationSlowsButNeverCancelsSharpTurns(){
+        assertEquals(1.25,navigationSpeed(true,false,0),0.00001);
+        assertTrue(navigationSpeed(true,false,90)>0);
+        assertTrue(navigationSpeed(true,false,90)<navigationSpeed(true,false,0));
+        assertTrue(navigationSpeed(false,true,0)<navigationSpeed(false,false,0));
+    }
+    @Test void visibleRouteRefreshesIfTargetMovesFar(){
+        assertTrue(keepVisualRoute(0,1));
+        assertTrue(keepVisualRoute(2,4));
+        assertFalse(keepVisualRoute(2,4.1));
+        assertFalse(keepVisualRoute(0,2));
     }
     @Test void headApproachesWithoutOvershoot(){
         assertEquals(8f,approach(0,65,8),0.001f);

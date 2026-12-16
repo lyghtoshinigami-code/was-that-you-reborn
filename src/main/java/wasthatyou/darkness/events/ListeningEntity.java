@@ -55,22 +55,31 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers){
         controllers.add(new PursuerMobilityController(this,state->{
             var mobility=(PursuerMobilityController)state.getController();
+            // Fixed rate per clip avoids jumping the GeckoLib clock when speed fluctuates.
+            mobility.setAnimationSpeed(1.0);
             state.getController().transitionLength(repelling()||v9Preview()&&attackPoseTicks()>0?0:3);
             if(comparisonPreview())return state.setAndContinue(v10Model()?mobility.preview(IDLE):IDLE);
             if(transforming())return state.setAndContinue(v9Preview()?V9_MORPH:MORPH);
             if(repelling())return state.setAndContinue(v9DarkRepel()?V9_REPEL_DARK:REPEL);
             if(lightRoaring()||silenceIntro())return state.setAndContinue(ROAR);
-            if(lightFleeing()&&entityData.get(LOCOMOTION)>0)return state.setAndContinue(RUN);
+            if(lightFleeing()&&entityData.get(LOCOMOTION)>0){
+                if(v10Model())mobility.setAnimationSpeed(PursuerMotionPolicy.RUN_RATE);
+                return state.setAndContinue(RUN);
+            }
             if(entityData.get(LIGHT_BEHAVIOR)>0)return state.setAndContinue(IDLE);
             if(v9Preview()&&uprightStage()>0)return state.setAndContinue(uprightStage()==1?V9_STAND_UP:uprightStage()==2?V9_STAND_IDLE:V9_STAND_DOWN);
             if(entityData.get(ATTACK_POSE)>0)return state.setAndContinue(v9Preview()?V9_SWIPE:ATTACK);
             if(targeting())return state.setAndContinue(v9Preview()?IDLE:visualConfirmed()?TARGET:LISTEN);
             int locomotion=entityData.get(LOCOMOTION);
-            if(v10Model()&&level().isClientSide){
+            if(v10Model()&&level().isClientSide&&AUTO_FERAL_TRANSITIONS){
                 RawAnimation contact=mobility.select(this,locomotion);
                 if(contact!=null)return state.setAndContinue(contact);
             }
-            if(locomotion>0)return state.setAndContinue(locomotion==2?RUN:stalking()?V9_STALK:WALK);
+            if(locomotion>0){
+                if(v10Model())mobility.setAnimationSpeed(locomotion==2?PursuerMotionPolicy.RUN_RATE:
+                        stalking()?PursuerMotionPolicy.STALK_RATE:PursuerMotionPolicy.WALK_RATE);
+                return state.setAndContinue(locomotion==2?RUN:stalking()?V9_STALK:WALK);
+            }
             if(investigating())return state.setAndContinue(v9Preview()?IDLE:INVESTIGATE);
             return state.setAndContinue(v9Preview()?IDLE:tickCount%164<68?LISTEN:IDLE);
         }));
@@ -167,6 +176,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private void resetSearch(){searchAnchor=null;}
     private float lockedBodyYaw;
     private boolean runVisual;
+    private int movingTicks, stationaryTicks;
+    private static final boolean AUTO_FERAL_TRANSITIONS="1".equals(System.getenv("WTY_PURSUER_FERAL_TRANSITIONS"));
     public static final boolean TRACE_MOTION="1".equals(System.getenv("WTY_PURSUER_TRACE"));
     private Vec3 gazePoint;
     private static final EntityDataAccessor<Float> GAZE_YAW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.FLOAT);
@@ -720,10 +731,18 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     /** Cap speed only. Vanilla MoveControl and navigation own direction and node arrival.
      * Never project onto body yaw or stop at an arbitrary distance from a path node. */
+    private void tuneV10Navigation(){
+        var path=getNavigation().getPath();
+        if(path==null||getNavigation().isDone()||path.getNextNodeIndex()>=path.getNodeCount())return;
+        Vec3 delta=path.getEntityPosAtNode(this,path.getNextNodeIndex()).subtract(position());
+        float angle=delta.horizontalDistanceSqr()<0.04?0:Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(-delta.x,delta.z))-getYRot());
+        // Native MoveControl owns direction; slow down on corners without cancelling movement.
+        getNavigation().setSpeedModifier(PursuerMotionPolicy.navigationSpeed(runIntent,stalking(),angle));
+    }
     private Vec3 v10Stride(Vec3 motion){
         if(!onGround()||isInWater()||isInLava())return motion;
         double horizontal=motion.horizontalDistance();
-        double cap=stalking()&&!runIntent?0.10:runIntent?PursuerMotionPolicy.RUN_STEP:PursuerMotionPolicy.WALK_STEP;
+        double cap=stalking()&&!runIntent?PursuerMotionPolicy.STALK_STEP:runIntent?PursuerMotionPolicy.RUN_STEP:PursuerMotionPolicy.WALK_STEP;
         double factor=PursuerMotionPolicy.capFactor(horizontal,cap);
         return new Vec3(motion.x*factor,motion.y,motion.z*factor);
     }
@@ -875,7 +894,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         roam(searchAnchor);
     }
     private void holdPosition(){
-        getNavigation().stop();setRunIntent(false);runVisual=false;setSpeed(0);setDeltaMovement(0,getDeltaMovement().y,0);entityData.set(LOCOMOTION,0);
+        getNavigation().stop();setRunIntent(false);runVisual=false;movingTicks=0;stationaryTicks=0;setSpeed(0);setDeltaMovement(0,getDeltaMovement().y,0);entityData.set(LOCOMOTION,0);
     }
     /** Prefer the lowest nonzero light on the reachable dark edge.
      * Distance breaks ties, so a stationary source never causes aimless wandering. */
@@ -1062,11 +1081,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 getNavigation().setSpeedModifier(speed);
                 plannedSpeed=speed;
             }
-            if(PursuerRoutePolicy.keepRoute(repath,shift))return true;
+            if(v10Model()&&visualConfirmed()?
+                    PursuerMotionPolicy.keepVisualRoute(repath,shift):PursuerRoutePolicy.keepRoute(repath,shift))return true;
         }
         if(tickCount<nextHuntRoute)
             return valid&&PursuerRoutePolicy.keepAfterFailedReplan(shift);
-        repath=PursuerRoutePolicy.REPLAN_TICKS;
+        repath=v10Model()&&visualConfirmed()?PursuerMotionPolicy.VISUAL_REPLAN_TICKS:PursuerRoutePolicy.REPLAN_TICKS;
         var path=huntRoute(destination);
         if(path==null||!getNavigation().moveTo(path,speed)){
             nextHuntRoute=tickCount+PursuerRoutePolicy.RETRY_TICKS;
@@ -1226,14 +1246,19 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         if(server){lightBlockedMovement=false;setSprinting(false);if(lightMode==3)setDeltaMovement(Vec3.ZERO);}
         Vec3 before=position();
+        if(server&&v10Model())tuneV10Navigation();
         super.tick();
         if(!server)return;
         double horizontalMotion=position().subtract(before).horizontalDistance();
         if(v10Model()){
             entityData.set(MOTION_SPEED,(float)(horizontalMotion*20));
+            int previous=entityData.get(LOCOMOTION);
+            if(horizontalMotion>=0.015){movingTicks=Math.min(4,movingTicks+1);stationaryTicks=0;}
+            else{stationaryTicks=Math.min(4,stationaryTicks+1);movingTicks=0;}
             runVisual=PursuerMotionPolicy.runningVisual(runVisual,runIntent,horizontalMotion);
-        }
-        entityData.set(LOCOMOTION,horizontalMotion>0.008&&!targeting()&&!repelling()&&!transforming()?((v10Model()?runVisual:runIntent)?2:1):0);
+            int next=stationaryTicks>=3?0:movingTicks>=2?(runVisual?2:1):previous;
+            entityData.set(LOCOMOTION,!targeting()&&!repelling()&&!transforming()?next:0);
+        }else entityData.set(LOCOMOTION,horizontalMotion>0.008&&!targeting()&&!repelling()&&!transforming()?(runIntent?2:1):0);
         if(visualReactionCooldown>0)visualReactionCooldown--;
         if(!ManifestationController.owns(this)){discard();return;}
         if(transforming()){
