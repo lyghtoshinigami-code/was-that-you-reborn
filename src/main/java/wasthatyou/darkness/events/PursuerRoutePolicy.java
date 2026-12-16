@@ -6,7 +6,14 @@ import java.util.LinkedHashMap;
 public final class PursuerRoutePolicy {
     public static final int STALL_TICKS=30, REPLAN_TICKS=15, RETRY_TICKS=16,
             ROAM_RETRY_TICKS=12, RECOVERY_TICKS=40, FAILED_NODE_TICKS=600;
-    public static final int V10_ROAM_RETRY_TICKS=4;
+    public static final int V10_ROAM_RETRY_TICKS=4,V10_HUNT_RETRY_TICKS=6;
+    public static final int LOCAL_RECOVERY_RETRY=20,LOCAL_RECOVERY_TICKS=80;
+    public static double localRecoveryScore(double progress,double forward,double radius){
+        return progress*2+forward-radius*0.08;
+    }
+    public static int sensoryStandStageTicks(int stage,boolean newClue){
+        return stage==1?31:stage==2?(newClue?4:24):25;
+    }
     public static final int SEARCH_LISTEN_TICKS=4, SEARCH_MAX_POINTS=6, SEARCH_LIMIT_TICKS=100;
     public static final int EDGE_RETRY_TICKS=30, EDGE_ESCAPE_TICKS=120, MAX_DESCENT_PROBE=10;
     public static final int ORDINARY_DROP_BLOCKS=3, ORDINARY_DROP_TIMEOUT=100;

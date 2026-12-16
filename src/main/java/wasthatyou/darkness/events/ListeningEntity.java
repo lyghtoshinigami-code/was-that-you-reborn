@@ -103,6 +103,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private int uprightTicks,uprightCooldown=80;
     private UUID lastStandSoundSource;
     private Vec3 lastStandSound;
+    private int sensoryStandStarted;
     private boolean soundSearchReached;
     public int uprightStage(){return entityData.get(UPRIGHT_STAGE);}
     public double hearingMultiplier(){return PursuerHuntRules.hearingMultiplier(v10Model()&&uprightStage()==2);}
@@ -143,7 +144,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(targetMemory.active(tickCount))attention.resumePursuit();
         entityData.set(TARGET_AGE,-1);
         if(focus!=null)lookAtEvidence(focus);
-        entityData.set(UPRIGHT_STAGE,1);uprightTicks=0;
+        entityData.set(UPRIGHT_STAGE,1);uprightTicks=0;sensoryStandStarted=tickCount;
         if(TRACE_MOTION)System.out.println("[WTY PURSUER STAND] sensory focus="+focus);
         return true;
     }
@@ -155,7 +156,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         holdPosition();
         int stage=uprightStage();
-        if(++uprightTicks>=(stage==1?31:stage==2?40:25)){
+        var evidence=targetMemory.current(tickCount);
+        boolean newClue=evidence!=null&&evidence.tick()>=sensoryStandStarted
+                &&PursuerRoutePolicy.newStandSound(lastStandSound!=null,
+                    java.util.Objects.equals(lastStandSoundSource,evidence.player()),
+                    lastStandSound==null?Double.POSITIVE_INFINITY:lastStandSound.distanceToSqr(evidence.position()));
+        // Keep the authored rise and descent; leave the listening loop early on a useful clue.
+        if(++uprightTicks>=PursuerRoutePolicy.sensoryStandStageTicks(stage,newClue)){
             uprightTicks=0;
             if(stage==3){lowerPosture();return false;}
             entityData.set(UPRIGHT_STAGE,stage+1);
@@ -261,7 +268,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private int monitoredNode=-1;
     private Vec3 plannedDestination,recoveryAnchor;
     private Vec3 edgeEscapeGoal;
-    private int edgeEscapeUntil,edgeEscapeRetry;
+    private int edgeEscapeUntil,edgeEscapeRetry,localRecoveryRetry;
+    private Vec3 lastLocalRecovery;
     private Vec3 shortDropGoal;
     private int shortDropUntil;
     private double shortDropStartY;
@@ -648,8 +656,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private boolean roam(Vec3 anchor){
         clearDirectPursuit();
-        setRunIntent(false);
         if(continueEdgeEscape())return true;
+        setRunIntent(false);
         if(!getNavigation().isDone()&&roamGoal!=null&&(anchor==null||roamGoal.distanceToSqr(anchor)<=36)
                 &&roamStall<PursuerRoutePolicy.STALL_TICKS&&darkPath(getNavigation().getPath(),2))return true;
         getNavigation().stop();roamGoal=null;
@@ -686,12 +694,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 return true;
             }
         }
-        return v10Model()&&anchor==null&&tryEdgeEscape(null);
+        if(!v10Model()||anchor!=null)return false;
+        if(tryEdgeEscape(null))return true;
+        return tryLocalRecovery(null,false);
     }
     private void acousticSearch(Vec3 sample){
         if(v10Model()){
             if(acousticSearchSince<0||searchAnchor==null){beginSoundSearch(sample);acousticSearchSince=tickCount;}
-            if(tickCount-acousticSearchSince>=DeadSilenceHearing.SEARCH_TICKS){
+            if(tickCount-acousticSearchSince>=DeadSilenceHearing.SEARCH_TICKS
+                    ||roamIndex>=PursuerRoutePolicy.SEARCH_MAX_POINTS&&getNavigation().isDone()){
                 unreachableSounds.put(soundKey(heardPlayer,sample),tickCount+12);
                 if(!finishSoundInvestigation())roam(null);
                 return;
@@ -764,6 +775,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(v10Model()&&routeFailures>=2&&tryEdgeEscape(sample))return;
         // Do not start orbiting an unreachable sample far away.
         if(routeFailures>=3&&(!v10Model()||position().distanceToSqr(sample)<=16)){acousticSearch(sample);return;}
+        if(v10Model()&&routeFailures>0&&tryLocalRecovery(sample,false))return;
         holdPosition();
     }
     void hear(Vec3 source,ServerPlayer player){
@@ -1154,7 +1166,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             edgeEscapeGoal=null;roamGoal=null;getNavigation().stop();
             setRunIntent(false);nextHuntRoute=0;repath=0;return false;
         }
-        setRunIntent(false);return true;
+        return true;
     }
     private boolean tryEdgeEscape(Vec3 target){
         if(!v10Model()||tickCount<edgeEscapeRetry||!onGround()||lightMode!=0||targeting()
@@ -1196,6 +1208,49 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             roamGoal=edgeEscapeGoal;plannedDestination=null;roamStall=0;repath=0;
             routeProgress.reset();monitoredPath=null;monitoredNode=-1;setRunIntent(false);
             if(TRACE_MOTION)System.out.println("[WTY PURSUER EDGE] retreat="+edgeEscapeGoal+" edges="+edges);
+            return true;
+        }
+        return false;
+    }
+    /** Bounded alternative path selection on flat or uneven supported terrain.
+     * Keep the current evidence and let the native navigation complete a detour. */
+    private boolean tryLocalRecovery(Vec3 target,boolean running){
+        if(!v10Model()||tickCount<localRecoveryRetry||!onGround()||lightMode!=0
+                ||targeting()||repelling()||transforming()||attackPose>0||uprightStage()>0
+                ||isInWater()||isInLava())return false;
+        localRecoveryRetry=tickCount+PursuerRoutePolicy.LOCAL_RECOVERY_RETRY;
+        Vec3 origin=position();
+        double heading=target==null?Math.toRadians(getYRot()+90):Math.atan2(target.z-origin.z,target.x-origin.x);
+        record Option(Vec3 point,double rank){}
+        var options=new java.util.ArrayList<Option>();
+        var visited=new java.util.HashSet<BlockPos>();
+        for(int radius:new int[]{4,7})for(int i=0;i<8;i++){
+            double angle=heading+i*Math.PI/4;
+            BlockPos base=BlockPos.containing(origin.add(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
+            for(int dy:new int[]{0,-1,1,-2,2,-3}){
+                BlockPos at=base.above(dy);
+                if(!visited.add(at)||failedNodes.contains(at.asLong(),tickCount))continue;
+                Vec3 point=Vec3.atBottomCenterOf(at);
+                if(lastLocalRecovery!=null&&point.distanceToSqr(lastLocalRecovery)<9)continue;
+                if(!recoveryFootprint(point)||!nightPatrol()&&bodyLight(point)>tolerance())continue;
+                double progress=target==null?0:origin.distanceTo(target)-point.distanceTo(target);
+                options.add(new Option(point,PursuerRoutePolicy.localRecoveryScore(progress,Math.cos(angle-heading),radius)));
+                break;
+            }
+        }
+        options.sort(java.util.Comparator.comparingDouble(Option::rank).reversed());
+        for(var option:options.stream().limit(6).toList()){
+            Path path=route(option.point());
+            if(path==null||!recoveryFootprint(path.getEntityPosAtNode(this,path.getNodeCount()-1)))continue;
+            clearDirectPursuit();
+            if(!getNavigation().moveTo(path,running?PursuerHuntRules.RUN_SPEED:PursuerHuntRules.PATROL_SPEED))continue;
+            // Use the same route lease as edge recovery; it prevents hunt replans
+            // from cancelling a detour on the very next tick.
+            edgeEscapeGoal=option.point();edgeEscapeUntil=tickCount+PursuerRoutePolicy.LOCAL_RECOVERY_TICKS;
+            lastLocalRecovery=origin;roamGoal=edgeEscapeGoal;plannedDestination=null;roamStall=0;
+            routeProgress.reset();monitoredPath=null;monitoredNode=-1;
+            setRunIntent(running);
+            if(TRACE_MOTION)System.out.println("[WTY PURSUER RECOVERY] local goal="+edgeEscapeGoal+" target="+target);
             return true;
         }
         return false;
@@ -1511,7 +1566,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         repath=v10Model()&&visualConfirmed()?PursuerMotionPolicy.VISUAL_REPLAN_TICKS:PursuerRoutePolicy.REPLAN_TICKS;
         var path=huntRoute(destination);
         if(path==null||!getNavigation().moveTo(path,speed)){
-            nextHuntRoute=tickCount+PursuerRoutePolicy.RETRY_TICKS;
+            nextHuntRoute=tickCount+(v10Model()?PursuerRoutePolicy.V10_HUNT_RETRY_TICKS:PursuerRoutePolicy.RETRY_TICKS);
             routeFailures++;
             // Do not destroy a usable path merely because a speculative update failed.
             if(valid&&getNavigation().getPath()==oldPath&&!getNavigation().isDone()
@@ -1526,7 +1581,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             roamGoal=null;plannedDestination=null;getNavigation().stop();
         }
         if(recoveryAnchor!=null&&tickCount<recoveryUntil){
-            roam(recoveryAnchor);return;
+            if(roam(recoveryAnchor)||!v10Model())return;
+            recoveryAnchor=null;recoveryUntil=0;
         }
         if(recoveryAnchor!=null){
             recoveryAnchor=null;roamGoal=null;getNavigation().stop();routeFailures=0;
@@ -1542,8 +1598,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         // A visible target is still a pursuit objective. Never replace it with a random sweep.
         if(!visiblePursuit&&routeFailures>=3&&(!v10Model()||position().distanceToSqr(destination)<=16)){
             recoveryAnchor=destination;recoveryUntil=tickCount+PursuerRoutePolicy.RECOVERY_TICKS;
-            entityData.set(INVESTIGATING,true);roam(recoveryAnchor);return;
+            entityData.set(INVESTIGATING,true);
+            if(roam(recoveryAnchor)||!v10Model())return;
+            recoveryAnchor=null;recoveryUntil=0;
         }
+        if(v10Model()&&routeFailures>0&&tryLocalRecovery(destination,running))return;
         holdPosition();
     }
     String diagnostics(){

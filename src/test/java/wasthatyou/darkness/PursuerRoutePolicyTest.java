@@ -43,6 +43,14 @@ class PursuerRoutePolicyTest {
         assertFalse(ordinaryDrop(0));
         assertFalse(ordinaryDrop(-2));
     }
+    @Test void recoveryPrefersProgressAndAvoidsUnnecessaryListening(){
+        assertTrue(localRecoveryScore(2,1,7)>localRecoveryScore(0,0,4));
+        assertTrue(localRecoveryScore(0,0,4)>localRecoveryScore(-2,-1,4));
+        assertEquals(31,sensoryStandStageTicks(1,true));
+        assertEquals(4,sensoryStandStageTicks(2,true));
+        assertEquals(24,sensoryStandStageTicks(2,false));
+        assertEquals(25,sensoryStandStageTicks(3,true));
+    }
     @Test void edgeRecoveryPrefersShortInwardRoutes(){
         assertTrue(edgeEscapeScore(1,5)>edgeEscapeScore(-1,3));
         assertTrue(edgeEscapeScore(1,3)>edgeEscapeScore(1,7));
