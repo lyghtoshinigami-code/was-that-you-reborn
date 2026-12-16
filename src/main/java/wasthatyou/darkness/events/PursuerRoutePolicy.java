@@ -7,7 +7,12 @@ public final class PursuerRoutePolicy {
     public static final int STALL_TICKS=30, REPLAN_TICKS=15, RETRY_TICKS=16,
             ROAM_RETRY_TICKS=12, RECOVERY_TICKS=40, FAILED_NODE_TICKS=600;
     public static final int SEARCH_LISTEN_TICKS=12, SEARCH_MAX_POINTS=6, SEARCH_LIMIT_TICKS=100;
+    public static final int STAND_INTERVAL_TICKS=600;
+    public static final double STAND_MIN_PATROL_DISTANCE=20;
     private PursuerRoutePolicy(){}
+    public static boolean patrolStandReady(int tick,int nextStand,double walked,boolean arrived){
+        return tick>=nextStand&&walked>=STAND_MIN_PATROL_DISTANCE&&arrived;
+    }
     /** Small updates refresh evidence without restarting an established sweep. */
     public static boolean newSearchOrigin(double shiftSquared){return shiftSquared>9;}
     /** Adjacent search points, not opposite sides of the sound on successive legs. */

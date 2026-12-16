@@ -101,13 +101,18 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Boolean> V9_STALKING=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> V9_DARK_REPEL=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private int uprightTicks,uprightCooldown=80;
+    private int nextPatrolStand=PursuerRoutePolicy.STAND_INTERVAL_TICKS;
+    private double patrolDistanceSinceStand;
     public int uprightStage(){return entityData.get(UPRIGHT_STAGE);}
     public boolean stalking(){return v9Preview()&&entityData.get(V9_STALKING);}
     public boolean v9DarkRepel(){return v9Preview()&&entityData.get(V9_DARK_REPEL);}
     public int attackPoseTicks(){return entityData.get(ATTACK_POSE);}
-    private void lowerPosture(){if(uprightStage()!=0){entityData.set(UPRIGHT_STAGE,0);uprightTicks=0;uprightCooldown=120;}}
+    private void lowerPosture(){if(uprightStage()!=0){entityData.set(UPRIGHT_STAGE,0);uprightTicks=0;uprightCooldown=120;
+        if(v10Model()){nextPatrolStand=tickCount+PursuerRoutePolicy.STAND_INTERVAL_TICKS;patrolDistanceSinceStand=0;}
+    }}
     // Only rise while idle and with actual headroom. A fresh sensory event takes priority.
-    private boolean idlePosture(){
+    private boolean idlePosture(){return idlePosture(false);}
+    private boolean idlePosture(boolean forced){
         if(!v9Preview()||acousticOnly()||targetMemory.active(tickCount))return false;
         if(uprightStage()!=0&&(!onGround()||!level().noCollision(this,getBoundingBox()))){
             lowerPosture();return false;
@@ -115,6 +120,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(uprightStage()==0){
             if(uprightCooldown>0){uprightCooldown--;return false;}
             if(!getNavigation().isDone()||!onGround()||bodyLight(position())>tolerance())return false;
+            if(v10Model()&&!forced&&!PursuerRoutePolicy.patrolStandReady(tickCount,nextPatrolStand,patrolDistanceSinceStand,
+                    roamGoal!=null&&position().distanceToSqr(roamGoal)<=6.25))return false;
             if(!level().noCollision(this,getBoundingBox().expandTowards(0,0.85,0))){uprightCooldown=80;return false;}
             holdPosition();entityData.set(UPRIGHT_STAGE,1);uprightTicks=0;return true;
         }
@@ -1324,7 +1331,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 entityData.set(VISUAL_CONFIRMED,false);updateEyes(false);
                 if(action.equals("stand")){
                     uprightCooldown=0;
-                    if(!idlePosture())return false;
+                    if(!idlePosture(true))return false;
                     ignoreUntil=tickCount+96;
                 }else{
                     ignoreUntil=tickCount+60;uprightCooldown=60;patrol();
@@ -1422,6 +1429,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         double horizontalMotion=position().subtract(before).horizontalDistance();
         if(v10Model()){
+            if(roamGoal!=null&&!nightPatrol()&&!acousticOnly()&&!targetMemory.active(tickCount)
+                    &&!runIntent&&!repelling()&&!transforming()&&uprightStage()==0&&lightMode==0&&onGround())
+                patrolDistanceSinceStand=Math.min(100,patrolDistanceSinceStand+horizontalMotion);
             entityData.set(MOTION_SPEED,(float)(horizontalMotion*20));
             int previous=entityData.get(LOCOMOTION);
             if(horizontalMotion>=0.015){movingTicks=Math.min(4,movingTicks+1);stationaryTicks=0;}

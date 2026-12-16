@@ -28,6 +28,12 @@ class PursuerRoutePolicyTest {
         assertEquals(Math.PI/3,sweepAngle(0,1)-sweepAngle(0,0),0.0001);
         assertEquals(2*Math.PI,sweepAngle(0,5),0.0001);
     }
+    @Test void uprightListeningRequiresCompletedPatrolAndCooldown(){
+        assertFalse(patrolStandReady(599,600,30,true));
+        assertFalse(patrolStandReady(600,600,3,true));
+        assertFalse(patrolStandReady(600,600,20,false));
+        assertTrue(patrolStandReady(600,600,20,true));
+    }
     @Test void slowMovementStillCountsAsProgress(){
         var progress=new Progress();
         for(int tick=0;tick<=100;tick++)
