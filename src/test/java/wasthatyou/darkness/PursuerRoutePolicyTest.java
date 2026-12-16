@@ -34,6 +34,11 @@ class PursuerRoutePolicyTest {
         assertFalse(patrolStandReady(600,600,20,false));
         assertTrue(patrolStandReady(600,600,20,true));
     }
+    @Test void edgeRecoveryPrefersShortInwardRoutes(){
+        assertTrue(edgeEscapeScore(1,5)>edgeEscapeScore(-1,3));
+        assertTrue(edgeEscapeScore(1,3)>edgeEscapeScore(1,7));
+        assertTrue(edgeEscapeScore(0,3)>edgeEscapeScore(-1,3));
+    }
     @Test void slowMovementStillCountsAsProgress(){
         var progress=new Progress();
         for(int tick=0;tick<=100;tick++)

@@ -9,7 +9,10 @@ public final class PursuerRoutePolicy {
     public static final int SEARCH_LISTEN_TICKS=12, SEARCH_MAX_POINTS=6, SEARCH_LIMIT_TICKS=100;
     public static final int STAND_INTERVAL_TICKS=600;
     public static final double STAND_MIN_PATROL_DISTANCE=20;
+    public static final int EDGE_RETRY_TICKS=30, EDGE_ESCAPE_TICKS=120, MAX_DESCENT_PROBE=10;
     private PursuerRoutePolicy(){}
+    /** Prefer solid destinations away from an unsupported edge, with short paths as tie breaker. */
+    public static double edgeEscapeScore(double awayAlignment,double distance){return 4*awayAlignment-0.15*distance;}
     public static boolean patrolStandReady(int tick,int nextStand,double walked,boolean arrived){
         return tick>=nextStand&&walked>=STAND_MIN_PATROL_DISTANCE&&arrived;
     }
