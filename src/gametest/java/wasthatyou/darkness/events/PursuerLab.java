@@ -112,7 +112,7 @@ public final class PursuerLab implements FabricGameTest {
                 box(16,5,2,17,5,21,STONE_SLAB);
             }
             case VERTICAL -> {
-                box(2,12,2,27,12,21,STONE);
+                box(2,13,2,27,13,21,STONE);
                 box(2,5,2,9,7,21,STONE);
                 box(10,5,2,12,6,21,STONE);
                 box(13,5,2,15,5,21,STONE);
