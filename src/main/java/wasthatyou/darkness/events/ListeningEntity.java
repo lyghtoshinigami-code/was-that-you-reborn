@@ -1117,6 +1117,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(!(v10Model()?permittedLeg(from,point,safe):permittedSegment(from,point,safe,last)))
                 return new RouteCheck(constraint,from,point);
             if(v10Model()){
+                if(!PursuerTerrain.unoccupied(this,from,point))return new RouteCheck(constraint,from,point);
                 if(!PursuerTerrain.clear(this,point)
                         ||!isInWater()&&(!PursuerTerrain.supported(this,point)||!PursuerTerrain.passage(this,from,point)))
                     return new RouteCheck(terrain,from,point);
@@ -1780,7 +1781,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!permittedSegment(position(),goal,safe,startLight)){
             directReason="light_or_region";directRetryUntil=tickCount+8;return false;
         }
-        if(!PursuerTerrain.flatClear(this,position(),goal,true)){
+        if(!PursuerTerrain.unoccupied(this,position(),goal)||!PursuerTerrain.flatClear(this,position(),goal,true)){
             directReason="full_body_corridor";directRetryUntil=tickCount+8;return false;
         }
         if(directGoal==null){

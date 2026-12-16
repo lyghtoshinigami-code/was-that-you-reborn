@@ -75,7 +75,8 @@ final class PursuerLocalNavigator {
         return saved.memory.blocked(a,b,now)&&!saved.memory.canRecheck(a,b,now);
     }
     private boolean stance(Vec3 point){
-        return PursuerTerrain.supported(mob,point)&&PursuerTerrain.clear(mob,point);
+        return PursuerTerrain.supported(mob,point)&&PursuerTerrain.clear(mob,point)
+                &&PursuerTerrain.unoccupied(mob,point,point);
     }
     private boolean allowed(Vec3 from,Vec3 to,BiPredicate<Vec3,Vec3> light){
         return PursuerTerrain.passage(mob,from,to)&&light.test(from,to);

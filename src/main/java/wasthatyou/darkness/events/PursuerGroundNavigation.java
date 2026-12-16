@@ -38,7 +38,7 @@ final class PursuerGroundNavigation extends GroundPathNavigation {
     }
     @Override protected boolean canMoveDirectly(Vec3 from,Vec3 to){
         if(!pursuer.v10Model())return super.canMoveDirectly(from,to);
-        return PursuerTerrain.flatClear(pursuer,from,to,true);
+        return PursuerTerrain.unoccupied(pursuer,from,to)&&PursuerTerrain.flatClear(pursuer,from,to,true);
     }
     @Override protected double getGroundY(Vec3 point){
         return pursuer.v10Model()?PursuerTerrain.groundPoint(pursuer,point).y:super.getGroundY(point);
@@ -65,7 +65,8 @@ final class PursuerGroundNavigation extends GroundPathNavigation {
             boolean advance=true;
             if(index+1<active.getNodeCount()){
                 Vec3 following=PursuerTerrain.groundPoint(pursuer,active.getEntityPosAtNode(pursuer,index+1));
-                advance=PursuerTerrain.passage(pursuer,current,following)
+                advance=PursuerTerrain.unoccupied(pursuer,current,following)
+                        &&PursuerTerrain.passage(pursuer,current,following)
                         &&pursuer.permittedLeg(current,following);
             }
             if(advance){
@@ -98,7 +99,8 @@ final class PursuerGroundNavigation extends GroundPathNavigation {
         if(turn<0)return;
         for(int i=far;i>=turn;i--){
             Vec3 goal=PursuerTerrain.groundPoint(pursuer,active.getEntityPosAtNode(pursuer,i));
-            if(PursuerTerrain.flatClear(pursuer,current,goal,true)&&pursuer.permittedLeg(current,goal)){
+            if(PursuerTerrain.unoccupied(pursuer,current,goal)&&PursuerTerrain.flatClear(pursuer,current,goal,true)
+                    &&pursuer.permittedLeg(current,goal)){
                 active.setNextNodeIndex(i);
                 return;
             }

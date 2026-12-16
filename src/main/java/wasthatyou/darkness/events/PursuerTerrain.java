@@ -113,6 +113,26 @@ final class PursuerTerrain {
         return flatClear(mob,new Vec3(from.x,high,from.z),new Vec3(to.x,high,to.z),Math.max(dx,dz)>1.5);
     }
 
+    // Only entities which Minecraft treats as collision shapes (e.g. boats).
+    // Ordinary mobs remain pushable. A temporary blockage is never a map fact.
+    static boolean unoccupied(ListeningEntity mob,Vec3 from,Vec3 to){
+        AABB swept=body(mob,from).expandTowards(to.subtract(from));
+        var solids=mob.level().getEntityCollisions(mob,swept);
+        if(solids.isEmpty())return true;
+        if(from.y!=to.y)return false;
+        for(var shape:solids)if(intersects(mob,from,to,shape))return false;
+        return true;
+    }
+
+    private static boolean intersects(ListeningEntity mob,Vec3 from,Vec3 to,net.minecraft.world.phys.shapes.VoxelShape shape){
+        double r=mob.getBbWidth()*.5;
+        for(AABB obstacle:shape.toAabbs()){
+            AABB forbidden=obstacle.inflate(r,0,r).expandTowards(0,-mob.getBbHeight(),0).deflate(EPS);
+            if(forbidden.contains(from)||forbidden.contains(to)||forbidden.clip(from,to).isPresent())return true;
+        }
+        return false;
+    }
+
     static boolean flatClear(ListeningEntity mob,Vec3 from,Vec3 to,boolean requireSupport){
         if(Math.abs(from.y-to.y)>0.05)return false;
         Vec3 delta=to.subtract(from);
@@ -121,13 +141,8 @@ final class PursuerTerrain {
         if(!loaded(mob,swept))return false;
         // Test the actual swept rectangle against individual voxel components.
         // A diagonal's enclosing box alone would incorrectly seal clear corners.
-        double r=mob.getBbWidth()*.5;
-        for(var shape:mob.level().getBlockCollisions(mob,swept)){
-            for(AABB obstacle:shape.toAabbs()){
-                AABB forbidden=obstacle.inflate(r,0,r).expandTowards(0,-mob.getBbHeight(),0).deflate(EPS);
-                if(forbidden.contains(from)||forbidden.contains(to)||forbidden.clip(from,to).isPresent())return false;
-            }
-        }
+        for(var shape:mob.level().getBlockCollisions(mob,swept))
+            if(intersects(mob,from,to,shape))return false;
         int count=Math.max(1,Mth.ceil(delta.length()/.35));
         for(int i=1;i<=count;i++){
             Vec3 sample=from.lerp(to,i/(double)count);
