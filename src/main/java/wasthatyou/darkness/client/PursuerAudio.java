@@ -20,10 +20,11 @@ final class PursuerAudio {
     private record Step(Vec3 position,int movingTicks,boolean running){}
     private static final Map<UUID,Step> steps=new HashMap<>();
     private static UUID recoilPlayed;
+    private static boolean warnedMissingStoneStep,playedStoneStep;
     private static final HashSet<UUID> roaring=new HashSet<>();
     private static ClientLevel world;
     private PursuerAudio(){}
-    static void reset(){steps.clear();recoilPlayed=null;roaring.clear();world=null;}
+    static void reset(){steps.clear();recoilPlayed=null;roaring.clear();world=null;warnedMissingStoneStep=false;playedStoneStep=false;}
     private static void ensureWorld(Minecraft mc){if(mc.level!=world){reset();world=mc.level;}}
     static void recoil(Minecraft mc,ListeningEntity mob,boolean rendering){
         ensureWorld(mc);
@@ -92,13 +93,22 @@ final class PursuerAudio {
         var foot=net.minecraft.core.BlockPos.containing(mob.getX(),mob.getY()-0.15,mob.getZ());
         var surface=mc.level.getBlockState(foot);
         if(surface.isAir())surface=mc.level.getBlockState(mob.getOnPos());
-        if(mob.v10Model()&&stoneSurface(surface)
-                &&mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("was-that-you",
-                    "sounds/darkness/pursuer/v10/stone_step_01.ogg")).isPresent()){
-            float pitch=(running?1.05f:0.96f)+mc.level.random.nextFloat()*0.07f;
+        if(stoneSurface(surface)){
+            if(mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("was-that-you",
+                    "sounds/darkness/pursuer/v10/stone_step_01.ogg")).isEmpty()){
+                if(!warnedMissingStoneStep){
+                    warnedMissingStoneStep=true;
+                    System.err.println("[WTY PURSUER AUDIO] Missing original stone_step_01.ogg; install the V10 sound asset. Legacy stone steps disabled.");
+                }
+                return;
+            }
+            if(!playedStoneStep){
+                playedStoneStep=true;
+                System.out.println("[WTY PURSUER AUDIO] Original V10 stone_step_01.ogg active");
+            }
             float gain=running?0.82f:mob.stalking()?0.36f:0.72f;
-            emit(mc,mob,ResourceLocation.fromNamespaceAndPath("was-that-you","pursuer.v10.stone_step"),gain,pitch);
-            return; // No layered legacy footsteps or extra chain on the authored sample.
+            emit(mc,mob,ResourceLocation.fromNamespaceAndPath("was-that-you","pursuer.v10.stone_step"),gain,1.0f);
+            return;
         }
         String ns=mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","v4.marker")).isPresent()?"wty_darkness_audio":"was-that-you";
         float pitch=(running?1.01f:0.76f)+mc.level.random.nextFloat()*0.05f;
