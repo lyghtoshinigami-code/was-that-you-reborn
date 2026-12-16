@@ -182,5 +182,14 @@
         "name": "wty_darkness_audio:darkness/adaptive/growl_03"
       }
     ]
+  },
+  "pursuer.v10.stone_step": {
+    "sounds": [
+      {
+        "name": "was-that-you:darkness/pursuer/v10/stone_step_01",
+        "stream": false,
+        "attenuation_distance": 32
+      }
+    ]
   }
 }

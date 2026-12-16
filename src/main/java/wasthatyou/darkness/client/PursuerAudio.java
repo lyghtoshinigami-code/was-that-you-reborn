@@ -70,6 +70,16 @@ final class PursuerAudio {
         steps.keySet().retainAll(seen);roaring.retainAll(roarSeen);
     }
     private static void play(Minecraft mc,ListeningEntity mob,boolean running){
+        var foot=net.minecraft.core.BlockPos.containing(mob.getX(),mob.getY()-0.15,mob.getZ());
+        var surface=mc.level.getBlockState(foot).getSoundType();
+        if(mob.v10Model()&&surface==net.minecraft.world.level.block.SoundType.STONE
+                &&mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("was-that-you",
+                    "sounds/darkness/pursuer/v10/stone_step_01.ogg")).isPresent()){
+            float pitch=(running?1.05f:0.96f)+mc.level.random.nextFloat()*0.07f;
+            float gain=running?0.82f:mob.stalking()?0.36f:0.72f;
+            emit(mc,mob,ResourceLocation.fromNamespaceAndPath("was-that-you","pursuer.v10.stone_step"),gain,pitch);
+            return; // No layered legacy footsteps or extra chain on the authored sample.
+        }
         String ns=mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","v4.marker")).isPresent()?"wty_darkness_audio":"was-that-you";
         float pitch=(running?1.01f:0.76f)+mc.level.random.nextFloat()*0.05f;
         float gain=running?0.69f:mob.stalking()?0.35f:0.62f;
