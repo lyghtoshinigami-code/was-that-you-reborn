@@ -7,6 +7,19 @@ public final class PursuerRoutePolicy {
     public static final int STALL_TICKS=30, REPLAN_TICKS=15, RETRY_TICKS=16,
             ROAM_RETRY_TICKS=12, RECOVERY_TICKS=40, FAILED_NODE_TICKS=600;
     public static final int V10_ROAM_RETRY_TICKS=4,V10_HUNT_RETRY_TICKS=6;
+    public static final int CAVE_FLOOR_BELOW=8,CAVE_FLOOR_ABOVE=6,CAVE_PATH_PROBES=6;
+    /** Search the nearest floor first, not exclusively the current horizontal plane. */
+    public static int[] floorOffsets(int below,int above){
+        int[] values=new int[1+below+above];int at=1;
+        for(int d=1;d<=Math.max(below,above);d++){
+            if(d<=below)values[at++]=-d;
+            if(d<=above)values[at++]=d;
+        }
+        return values;
+    }
+    public static double caveGoalScore(double distance,double vertical,double heading,double revisit){
+        return Math.min(distance,12)*0.22+heading*2.0-Math.abs(vertical)*0.18-revisit;
+    }
     public static final int LOCAL_RECOVERY_RETRY=20,LOCAL_RECOVERY_TICKS=80;
     public static double localRecoveryScore(double progress,double forward,double radius){
         return progress*2+forward-radius*0.08;

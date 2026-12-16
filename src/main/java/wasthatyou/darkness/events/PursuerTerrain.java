@@ -56,6 +56,24 @@ final class PursuerTerrain {
         }
         return true;
     }
+    /** Search real floors around the requested altitude on the native footprint grid.
+     * Every candidate is a body center, never a one-block-wide player waypoint. */
+    static java.util.List<Vec3> floors(ListeningEntity mob,Vec3 desired,int maxBelow,int maxAbove){
+        double offset=PursuerNavigationSize.nodeOffset(mob.getBbWidth());
+        double x=Math.round(desired.x-offset)+offset,z=Math.round(desired.z-offset)+offset;
+        int y=Mth.floor(desired.y);
+        var result=new java.util.ArrayList<Vec3>();
+        for(int delta:PursuerRoutePolicy.floorOffsets(maxBelow,maxAbove)){
+            Vec3 node=new Vec3(x,y+delta,z);
+            if(!loaded(mob,node))continue;
+            Vec3 feet=groundPoint(mob,node);
+            // Do not mistake an empty vertical shaft for a floor.
+            if(Math.abs(feet.y-node.y)>1.0||!clear(mob,feet)||!supported(mob,feet))continue;
+            if(result.stream().noneMatch(previous->previous.distanceToSqr(feet)<0.01))result.add(feet);
+            if(result.size()>=2)break;
+        }
+        return result;
+    }
     static boolean flatClear(ListeningEntity mob,Vec3 from,Vec3 to,boolean requireSupport){
         if(Math.abs(from.y-to.y)>0.05)return false;
         int count=Math.max(1,(int)Math.ceil(from.distanceTo(to)/0.35));

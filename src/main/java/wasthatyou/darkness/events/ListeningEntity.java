@@ -270,6 +270,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private Vec3 edgeEscapeGoal;
     private int edgeEscapeUntil,edgeEscapeRetry,localRecoveryRetry;
     private Vec3 lastLocalRecovery;
+    private final java.util.ArrayDeque<Vec3> recentCaveGoals=new java.util.ArrayDeque<>();
+    private int caveSweep;
     private Vec3 shortDropGoal;
     private int shortDropUntil;
     private double shortDropStartY;
@@ -578,8 +580,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         // Ground navigation must terminate within striking distance of the actual noise.
         // A partial route beneath a flying source or across a wall is not enough.
         Path path=createSizedPath(point,1);
+        if(caveNavigation()&&(path==null||!path.canReach()||!darkPath(path)))path=huntRoute(point);
         if(path==null||path.getNodeCount()==0||!darkPath(path))return false;
         Vec3 end=path.getEntityPosAtNode(this,path.getNodeCount()-1);
+        if(v10Model())end=PursuerTerrain.groundPoint(this,end);
         if(end.subtract(point).horizontalDistance()>2.8||Math.abs(end.y-point.y)>1.6)return false;
         return level().clip(new net.minecraft.world.level.ClipContext(end.add(0,1.2,0),point.add(0,0.5,0),
             net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()==net.minecraft.world.phys.HitResult.Type.MISS;
@@ -660,6 +664,52 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             &&swipeReach(source,false)
             &&PursuerLightRules.canAttack(bodyLight(position()),bodyLight(source.position()),tolerance());
     }
+    private boolean caveNavigation(){
+        return v10Model()&&!nightPatrol()&&!level().canSeeSky(blockPosition());
+    }
+    private record CaveGoal(Vec3 feet,double score){}
+    private double caveRevisit(Vec3 feet){
+        return recentCaveGoals.stream().anyMatch(p->p.distanceToSqr(feet)<16)?5:0;
+    }
+    private java.util.List<CaveGoal> caveGoals(Vec3 around,Vec3 target,boolean exploring){
+        var options=new java.util.ArrayList<CaveGoal>();
+        var visited=new java.util.HashSet<BlockPos>();
+        double heading=target==null?Math.toRadians(getYRot()+90):Math.atan2(target.z-getZ(),target.x-getX());
+        // Alternate the directions sampled on each planning attempt so one blocked
+        // tunnel cannot monopolize the candidate budget.
+        double phase=exploring?(caveSweep++%4)*Math.PI/16:0;
+        int[] radii=exploring?new int[]{4,8,12}:new int[]{2,4,7};
+        for(int radius:radii)for(int i=0;i<8;i++){
+            double angle=heading+phase+i*Math.PI/4;
+            Vec3 column=around.add(Math.cos(angle)*radius,0,Math.sin(angle)*radius);
+            for(Vec3 feet:PursuerTerrain.floors(this,column,PursuerRoutePolicy.CAVE_FLOOR_BELOW,PursuerRoutePolicy.CAVE_FLOOR_ABOVE)){
+                if(!visited.add(BlockPos.containing(feet).immutable())||!inside(feet)
+                        ||bodyLight(feet)>tolerance()||failedNodes.contains(BlockPos.containing(feet).asLong(),tickCount)
+                        ||position().distanceToSqr(feet)<2.25)continue;
+                double score=exploring?PursuerRoutePolicy.caveGoalScore(position().distanceTo(feet),
+                        feet.y-getY(),Math.cos(angle-heading),caveRevisit(feet)):
+                        -feet.distanceTo(target)-0.05*position().distanceTo(feet);
+                options.add(new CaveGoal(feet,score));
+            }
+        }
+        options.sort(java.util.Comparator.comparingDouble(CaveGoal::score).reversed());
+        return options;
+    }
+    private void rememberCaveGoal(Vec3 feet){
+        recentCaveGoals.addLast(feet);
+        while(recentCaveGoals.size()>6)recentCaveGoals.removeFirst();
+    }
+    private boolean roamCave(){
+        for(var option:caveGoals(position(),null,true).stream().limit(PursuerRoutePolicy.CAVE_PATH_PROBES).toList()){
+            Path path=route(option.feet());
+            if(path==null||!getNavigation().moveTo(path,PursuerHuntRules.PATROL_SPEED))continue;
+            roamGoal=PursuerTerrain.groundPoint(this,path.getEntityPosAtNode(this,path.getNodeCount()-1));
+            roamStall=0;roamRetry=0;rememberCaveGoal(roamGoal);
+            if(TRACE_MOTION)System.out.println("[WTY PURSUER CAVE] explore="+roamGoal);
+            return true;
+        }
+        return false;
+    }
     private boolean roam(Vec3 anchor){
         clearDirectPursuit();
         if(continueEdgeEscape())return true;
@@ -669,6 +719,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         getNavigation().stop();roamGoal=null;
         if(tickCount<roamRetry)return false;
         roamRetry=tickCount+(v10Model()?PursuerRoutePolicy.V10_ROAM_RETRY_TICKS:PursuerRoutePolicy.ROAM_RETRY_TICKS);
+        if(anchor==null&&caveNavigation()&&roamCave())return true;
         // Keep walking to a succession of reachable waypoints. Near a sound, sweep
         // outward around its actual origin; otherwise roam through the encounter region.
         for(int attempt=0;attempt<8;attempt++){
@@ -681,8 +732,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 BlockPos q=BlockPos.containing(anchor.add(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
                 int dy=attempt%3==0?0:attempt%3==1?-1:1;
                 q=q.above(dy);
-                if(!level().hasChunkAt(q)||!level().hasChunkAt(q.below())||!level().getBlockState(q.below()).isSolidRender(level(),q.below()))continue;
-                destination=Vec3.atBottomCenterOf(q);
+                if(caveNavigation()){
+                    var floors=PursuerTerrain.floors(this,Vec3.atBottomCenterOf(q),3,3);
+                    destination=floors.stream().filter(f->inside(f)&&bodyLight(f)<=tolerance()).findFirst().orElse(null);
+                }else{
+                    if(!level().hasChunkAt(q)||!level().hasChunkAt(q.below())||!level().getBlockState(q.below()).isSolidRender(level(),q.below()))continue;
+                    destination=Vec3.atBottomCenterOf(q);
+                }
             }else{
                 destination=DefaultRandomPos.getPos(this,v10Model()?10:7,3);
                 if(v10Model()&&destination!=null&&attempt<5){
@@ -1241,6 +1297,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         for(int radius:new int[]{4,7})for(int i=0;i<8;i++){
             double angle=heading+i*Math.PI/4;
             BlockPos base=BlockPos.containing(origin.add(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
+            if(caveNavigation()){
+                for(Vec3 point:PursuerTerrain.floors(this,Vec3.atBottomCenterOf(base),6,4)){
+                    if(!inside(point)||bodyLight(point)>tolerance()||failedNodes.contains(BlockPos.containing(point).asLong(),tickCount)
+                            ||lastLocalRecovery!=null&&point.distanceToSqr(lastLocalRecovery)<9)continue;
+                    double progress=target==null?0:origin.distanceTo(target)-point.distanceTo(target);
+                    options.add(new Option(point,PursuerRoutePolicy.localRecoveryScore(progress,Math.cos(angle-heading),radius)-caveRevisit(point)));
+                }
+                continue;
+            }
             for(int dy:new int[]{0,-1,1,-2,2,-3}){
                 BlockPos at=base.above(dy);
                 if(!visited.add(at)||failedNodes.contains(at.asLong(),tickCount))continue;
@@ -1255,12 +1320,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         options.sort(java.util.Comparator.comparingDouble(Option::rank).reversed());
         for(var option:options.stream().limit(6).toList()){
             Path path=route(option.point());
-            if(path==null||!recoveryFootprint(path.getEntityPosAtNode(this,path.getNodeCount()-1)))continue;
+            if(path==null)continue;
+            Vec3 end=PursuerTerrain.groundPoint(this,path.getEntityPosAtNode(this,path.getNodeCount()-1));
+            if(caveNavigation()?(!PursuerTerrain.clear(this,end)||!PursuerTerrain.supported(this,end)):!recoveryFootprint(end))continue;
             clearDirectPursuit();
             if(!getNavigation().moveTo(path,running?PursuerHuntRules.RUN_SPEED:PursuerHuntRules.PATROL_SPEED))continue;
             // Use the same route lease as edge recovery; it prevents hunt replans
             // from cancelling a detour on the very next tick.
-            edgeEscapeGoal=option.point();edgeEscapeUntil=tickCount+PursuerRoutePolicy.LOCAL_RECOVERY_TICKS;
+            edgeEscapeGoal=end;edgeEscapeUntil=tickCount+PursuerRoutePolicy.LOCAL_RECOVERY_TICKS;
+            if(caveNavigation())rememberCaveGoal(end);
             lastLocalRecovery=origin;roamGoal=edgeEscapeGoal;plannedDestination=null;roamStall=0;
             routeProgress.reset();monitoredPath=null;monitoredNode=-1;
             setRunIntent(running);
@@ -1310,6 +1378,25 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         int safe=tolerance();
         double initial=position().distanceTo(target);
         Path direct=createSizedPath(target,0);
+        if(caveNavigation()){
+            // A reachable cave route may first descend or move away from the sound.
+            // Rank the final body position, not the first step of that route.
+            Path best=usefulHuntPath(direct,target,initial,safe)?direct:null;
+            double bestDistance=best==null?initial-0.35:PursuerTerrain.groundPoint(this,
+                    best.getEntityPosAtNode(this,best.getNodeCount()-1)).distanceTo(target);
+            if(best!=null&&best.canReach()&&bestDistance<=2.8)return best;
+            int attempts=0;
+            for(var option:caveGoals(target,target,false)){
+                if(option.feet().distanceTo(target)>=bestDistance)continue;
+                if(++attempts>PursuerRoutePolicy.CAVE_PATH_PROBES)break;
+                Path candidate=createSizedPath(option.feet(),0);
+                if(!usefulHuntPath(candidate,target,initial,safe))continue;
+                double distance=PursuerTerrain.groundPoint(this,candidate.getEntityPosAtNode(this,candidate.getNodeCount()-1)).distanceTo(target);
+                if(distance<bestDistance){best=candidate;bestDistance=distance;}
+                if(bestDistance<=2.5)break;
+            }
+            if(best!=null)return best;
+        }
         if(usefulHuntPath(direct,target,initial,safe))return direct;
         Path best=null;double bestDistance=initial-0.35;int attempts=0;
         // Bounded alternative approach points; never load chunks or teleport.
@@ -1335,6 +1422,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private boolean usefulHuntPath(Path path,Vec3 target,double initial,int safe){
         if(path==null||path.getNodeCount()<1||usesFailedNode(path))return false;
         Vec3 end=path.getEntityPosAtNode(this,path.getNodeCount()-1);
+        if(v10Model())end=PursuerTerrain.groundPoint(this,end);
         return inside(end)&&bodyLight(end)<=safe&&end.distanceTo(target)<initial-0.35&&darkPath(path);
     }
     private void tickSoundSweep(){

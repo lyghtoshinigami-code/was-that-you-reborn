@@ -51,6 +51,11 @@ class PursuerRoutePolicyTest {
         assertEquals(24,sensoryStandStageTicks(2,false));
         assertEquals(25,sensoryStandStageTicks(3,true));
     }
+    @Test void caveFloorSearchIncludesBothLevelsInDistanceOrder(){
+        assertArrayEquals(new int[]{0,-1,1,-2,2,-3},floorOffsets(3,2));
+        assertEquals(15,floorOffsets(CAVE_FLOOR_BELOW,CAVE_FLOOR_ABOVE).length);
+        assertTrue(caveGoalScore(8,2,1,0)>caveGoalScore(8,2,1,5));
+    }
     @Test void edgeRecoveryPrefersShortInwardRoutes(){
         assertTrue(edgeEscapeScore(1,5)>edgeEscapeScore(-1,3));
         assertTrue(edgeEscapeScore(1,3)>edgeEscapeScore(1,7));

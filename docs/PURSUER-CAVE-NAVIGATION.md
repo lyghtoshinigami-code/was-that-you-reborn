@@ -1,0 +1,3 @@
+# V10 cave navigation
+
+Underground patrol and hunt planning now sample multiple floor elevations (up to 8 below and 6 above the candidate altitude), aligned to the full body footprint. Actual traversability is still determined by native A*, terrain collision, light and loaded-region checks. Recent destinations are discouraged to avoid repeated patrol loops. Sound sweeps and detour recovery use nearby supported floors instead of assuming solid full blocks at the source elevation. Candidate path probes are bounded. No crawl, tunneling, larger drops or teleportation are added. In-game validation is still required, particularly winding passages, ledges, slabs, vertical caves, and performance in dense terrain.
