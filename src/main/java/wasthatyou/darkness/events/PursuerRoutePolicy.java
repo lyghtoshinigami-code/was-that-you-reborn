@@ -6,7 +6,12 @@ import java.util.LinkedHashMap;
 public final class PursuerRoutePolicy {
     public static final int STALL_TICKS=30, REPLAN_TICKS=15, RETRY_TICKS=16,
             ROAM_RETRY_TICKS=12, RECOVERY_TICKS=40, FAILED_NODE_TICKS=600;
+    public static final int SEARCH_LISTEN_TICKS=12, SEARCH_MAX_POINTS=6, SEARCH_LIMIT_TICKS=100;
     private PursuerRoutePolicy(){}
+    /** Small updates refresh evidence without restarting an established sweep. */
+    public static boolean newSearchOrigin(double shiftSquared){return shiftSquared>9;}
+    /** Adjacent search points, not opposite sides of the sound on successive legs. */
+    public static double sweepAngle(double heading,int index){return heading+(index+1)*Math.PI/3;}
 
     public static boolean keepRoute(int remaining,double destinationShiftSquared){
         return remaining>0||destinationShiftSquared<=2.25;
