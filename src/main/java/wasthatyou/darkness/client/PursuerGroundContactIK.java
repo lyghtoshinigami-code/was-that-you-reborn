@@ -30,6 +30,7 @@ import wasthatyou.darkness.events.PursuerMobilityController;
 /** Render-thread only. State is per entity, per hand. The shared baked bones are never written. */
 final class PursuerGroundContactIK {
     private final Map<ListeningEntity, Hands> entities = new WeakHashMap<>();
+    private final Map<ListeningEntity, Integer> traceTicks = new WeakHashMap<>();
     private final Map<GeoBone, Quaterniond> rotations = new IdentityHashMap<>();
     private final List<PursuerContactDebug> debug = new ArrayList<>(2);
     private PursuerMobilityController controller;
@@ -64,6 +65,7 @@ final class PursuerGroundContactIK {
         if (current == null || controller.getAnimationState() != AnimationController.State.RUNNING
                 || !PursuerContactWindow.supported(current.animation().name())) {
             entities.remove(mob);
+            traceContact(mob, current==null?"none":current.animation().name());
             return;
         }
         // Remove camera + dispatcher translation, keep native/renderer scale, body yaw and Gecko's offset.
@@ -83,6 +85,14 @@ final class PursuerGroundContactIK {
         hands.last = time;
         for (Hand hand : List.of(hands.left, hands.right))
             hand.update(mob, world, current.animation(), controller.clipTick(), dt, rotations, debug);
+        traceContact(mob,current.animation().name());
+    }
+
+    private void traceContact(ListeningEntity mob,String animation){
+        if(!ListeningEntity.TRACE_MOTION||mob.tickCount%5!=0||java.util.Objects.equals(traceTicks.get(mob),mob.tickCount))return;
+        traceTicks.put(mob,mob.tickCount);
+        System.out.printf(java.util.Locale.ROOT,"[WTY PURSUER RENDER TRACE] id=%d tick=%d animation=%s clipTick=%.2f controller=%s ikBones=%d gaze=%.1f,%.1f/%.2f%n",
+            mob.getId(),mob.tickCount,animation,controller.clipTick(),controller.getAnimationState(),rotations.size(),mob.gazeYaw(),mob.gazePitch(),mob.gazeWeight());
     }
 
     boolean push(PoseStack stack, GeoBone bone) {

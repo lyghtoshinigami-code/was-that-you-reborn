@@ -166,6 +166,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private void resetSearch(){searchAnchor=null;}
     private float lockedBodyYaw;
     private boolean runVisual;
+    public static final boolean TRACE_MOTION="1".equals(System.getenv("WTY_PURSUER_TRACE"));
     private Vec3 gazePoint;
     private static final EntityDataAccessor<Float> GAZE_YAW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> GAZE_PITCH=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.FLOAT);
@@ -1165,7 +1166,24 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     @Override public void tick(){
         if(level().isClientSide||!v10Model()){tickPresence();return;}
         gazePoint=null;
-        try{tickPresence();}finally{if(!isRemoved())updateGaze();}
+        Vec3 traceBefore=TRACE_MOTION?position():null;
+        try{tickPresence();}finally{if(!isRemoved()){
+            updateGaze();
+            if(TRACE_MOTION&&tickCount%5==0)traceMotion(traceBefore);
+        }}
+    }
+    private void traceMotion(Vec3 before){
+        Path path=getNavigation().getPath();
+        int index=path==null?-1:path.getNextNodeIndex();
+        int count=path==null?0:path.getNodeCount();
+        Vec3 node=index>=0&&index<count?path.getEntityPosAtNode(this,index):null;
+        Vec3 displacement=position().subtract(before);
+        System.out.printf(java.util.Locale.ROOT,
+            "[WTY PURSUER TRACE] id=%d tick=%d %s pos=%s moved=%s speed=%.3f velocity=%s yaw=%.1f body=%.1f head=%.1f gaze=%.1f,%.1f/%.2f motion=%d runIntent=%s ground=%s collision=%s lightBlocked=%s node=%d/%d waypoint=%s goal=%s evidencePos=%s retry=%d%n",
+            getId(),tickCount,diagnostics(),position(),displacement,displacement.horizontalDistance()*20,
+            getDeltaMovement(),getYRot(),yBodyRot,getYHeadRot(),gazeYaw(),gazePitch(),gazeWeight(),
+            entityData.get(LOCOMOTION),runIntent,onGround(),horizontalCollision,lightBlockedMovement,
+            index,count,node,plannedDestination,heard,Math.max(0,nextHuntRoute-tickCount));
     }
     private void tickPresence(){
         boolean server=!level().isClientSide;
