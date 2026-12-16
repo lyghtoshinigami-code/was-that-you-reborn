@@ -31,11 +31,19 @@ final class PursuerLocalNavigator {
     PursuerLocalNavigator(ListeningEntity mob){this.mob=mob;}
     private Cell cell(Vec3 p){return new Cell((int)Math.round(p.x),Mth.floor(p.y+0.01),(int)Math.round(p.z));}
     private Vec3 point(Cell c){return PursuerTerrain.groundPoint(mob,new Vec3(c.x(),c.y(),c.z()));}
+    void breakObservation(){lastVisited=null;lastPosition=null;}
     void recordPosition(){
         var saved=store();
         if(saved==null)return;
-        if(!mob.onGround()){lastVisited=null;lastPosition=null;return;}
+        if(!mob.onGround()){breakObservation();return;}
         Vec3 pos=mob.position();Cell c=cell(pos);
+        Vec3 center=point(c);
+        if(!PursuerTerrain.loaded(mob,center)){breakObservation();return;}
+        // Merely crossing the rounding boundary is not a completed body-wide passage.
+        if(Math.abs(pos.x-center.x)>0.32||Math.abs(pos.z-center.z)>0.32||Math.abs(pos.y-center.y)>0.25){
+            if(lastPosition!=null&&pos.distanceToSqr(lastPosition)>2.25)breakObservation();
+            lastPosition=pos;return;
+        }
         if(!c.equals(lastVisited)){
             long now=memoryLevel.getGameTime();
             saved.memory.visit(c,now);
@@ -53,6 +61,7 @@ final class PursuerLocalNavigator {
         if(!PursuerTerrain.clear(mob,to)||!PursuerTerrain.supported(mob,to))return false;
         double dy=to.y-from.y;
         if(dy>1.001||dy< -1.001)return false;
+        if(Math.abs(dy)<=0.05)return PursuerTerrain.flatClear(mob,from,to,false)&&light.test(from,to);
         double height=Math.max(from.y,to.y);
         Vec3 raisedFrom=new Vec3(from.x,height,from.z),raisedTo=new Vec3(to.x,height,to.z);
         if(!PursuerTerrain.clear(mob,raisedFrom)||!PursuerTerrain.clear(mob,raisedTo))return false;

@@ -232,6 +232,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private final PursuerSensors sensors=new PursuerSensors(this);
     private final PursuerLocalNavigator localNavigator=new PursuerLocalNavigator(this);
     private Path localTerrainPath;
+    private String routeRejection="none";
+    private int rejectedTerrainRoutes,rejectedConstraintRoutes;
     private final PursuerTargetMemory<Vec3> targetMemory=new PursuerTargetMemory<>();
     private boolean everEngaged;
     private Vec3 searchAnchor;
@@ -803,14 +805,18 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         int node=path.getNextNodeIndex();
         Vec3 waypoint=path.getEntityPosAtNode(this,node);
+        if(v10Model())waypoint=PursuerTerrain.groundPoint(this,waypoint);
         boolean advanced=path==monitoredPath&&node>monitoredNode;
         roamStall=routeProgress.sample(tickCount,BlockPos.containing(waypoint).asLong(),
                 position().distanceTo(waypoint),advanced);
         monitoredPath=path;monitoredNode=node;
         if(roamStall<PursuerRoutePolicy.STALL_TICKS)return;
         edgeEscapeGoal=null;
-        if(v10Model())localNavigator.failed(position(),waypoint);
-        failedNodes.record(BlockPos.containing(waypoint).asLong(),tickCount);
+        if(v10Model()&&!lightBlockedMovement&&lightMode==0&&uprightStage()==0&&attackPose==0){
+            localNavigator.failed(position(),waypoint);
+        }
+        if(!lightBlockedMovement&&lightMode==0)failedNodes.record(BlockPos.containing(waypoint).asLong(),tickCount);
+        routeRejection="stall";
         if(nightPatrol())nightOrbitAngle+=Math.PI/2;
         getNavigation().stop();setRunIntent(false);roamGoal=null;plannedDestination=null;repath=0;
         roamRetry=tickCount+(v10Model()?PursuerRoutePolicy.V10_ROAM_RETRY_TICKS:PursuerRoutePolicy.ROAM_RETRY_TICKS);
@@ -1019,11 +1025,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         double factor=PursuerMotionPolicy.capFactor(horizontal,cap);
         var path=getNavigation().getPath();
         if(lightMode==0&&!targeting()&&uprightStage()==0&&attackPose==0
-                &&path!=null&&path==localTerrainPath&&!path.isDone()&&!directPursuit&&shortDropGoal==null){
+                &&path!=null&&!path.isDone()&&!directPursuit&&shortDropGoal==null){
             Vec3 next=PursuerTerrain.groundPoint(this,path.getEntityPosAtNode(this,path.getNextNodeIndex()));
             Vec3 delta=next.subtract(position());
             double distance=delta.horizontalDistance();
-            // In narrow lanes use the path centerline instead of residual body-yaw drift.
+            // Both native and local paths use the same narrow-lane centerline.
             // Keep the ordinary movement cap and vanilla collision/step resolution.
             if(Math.abs(delta.y)<=1.001&&distance>0.001&&horizontal>0.001){
                 double step=Math.min(distance,Math.min(horizontal,cap));
@@ -1052,24 +1058,54 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         super.move(type,movement);
     }
+    private record RouteCheck(PursuerRoutePolicy.RouteFault fault,Vec3 from,Vec3 to){}
     private boolean darkPath(Path path){return darkPath(path,Integer.MAX_VALUE);}
     private boolean darkPath(Path path,int maxNodes){
-        if(path==null||path.getNodeCount()==0)return false;
-        int safe=tolerance(),last=nightPatrol()?0:bodyLight(position());
+        return inspectRoute(path,maxNodes).fault()==PursuerRoutePolicy.RouteFault.NONE;
+    }
+    private RouteCheck inspectRoute(Path path,int maxNodes){
+        var none=PursuerRoutePolicy.RouteFault.NONE;
+        var constraint=PursuerRoutePolicy.RouteFault.CONSTRAINT;
+        var terrain=PursuerRoutePolicy.RouteFault.TERRAIN;
         Vec3 from=position();
+        if(path==null||path.getNodeCount()==0)return new RouteCheck(constraint,from,from);
+        int safe=tolerance(),last=nightPatrol()?0:bodyLight(from);
         for(int i=path.getNextNodeIndex();i<path.getNodeCount()&&i-path.getNextNodeIndex()<maxNodes;i++){
             Vec3 point=path.getEntityPosAtNode(this,i);
+            if(v10Model())point=PursuerTerrain.groundPoint(this,point);
+            // Classify region/light/unloaded failures before learning a physical obstruction.
+            if(!permittedSegment(from,point,safe,last))return new RouteCheck(constraint,from,point);
             if(v10Model()){
-                point=PursuerTerrain.groundPoint(this,point);
-                if(!PursuerTerrain.clear(this,point))return false;
-                // Validate the swept body on flat legs. Native navigation handles vertical steps.
-                if(Math.abs(from.y-point.y)<=0.05&&!PursuerTerrain.flatClear(this,from,point,false))return false;
+                if(!PursuerTerrain.clear(this,point))return new RouteCheck(terrain,from,point);
+                if(Math.abs(from.y-point.y)<=0.05&&!PursuerTerrain.flatClear(this,from,point,false))
+                    return new RouteCheck(terrain,from,point);
             }
-            if(!permittedSegment(from,point,safe,last))return false;
             if(!nightPatrol())last=bodyLight(point);
             from=point;
         }
-        return last<=safe||maxNodes!=Integer.MAX_VALUE;
+        return new RouteCheck(last<=safe||maxNodes!=Integer.MAX_VALUE?none:constraint,from,from);
+    }
+    private void validateActiveRoute(){
+        var path=getNavigation().getPath();
+        if(path==null||getNavigation().isDone())return;
+        RouteCheck check=inspectRoute(path,2);
+        if(check.fault()==PursuerRoutePolicy.RouteFault.NONE)return;
+        boolean ordinary=lightMode==0&&!targeting()&&attackPose==0&&uprightStage()==0&&!silenceIntro();
+        routeRejection=check.fault().name();
+        if(check.fault()==PursuerRoutePolicy.RouteFault.TERRAIN)rejectedTerrainRoutes++;
+        else rejectedConstraintRoutes++;
+        if(v10Model()&&PursuerRoutePolicy.learnObstacle(check.fault(),ordinary)){
+            localNavigator.failed(check.from(),check.to());
+            failedNodes.record(BlockPos.containing(check.to()).asLong(),tickCount);
+            routeFailures++;
+        }
+        getNavigation().stop();
+        localTerrainPath=null;roamGoal=null;plannedDestination=null;edgeEscapeGoal=null;
+        repath=0;roamRetry=0;nextHuntRoute=0;
+        // Clear movement left over from the cancelled waypoint, not the sensory evidence.
+        setSpeed(0);setXxa(0);setZza(0);
+        setDeltaMovement(0,getDeltaMovement().y,0);
+        if(TRACE_MOTION)System.out.println("[WTY PURSUER ROUTE] reject="+routeRejection+" from="+check.from()+" to="+check.to());
     }
     private void patrol(){roam(null);}
     private void tickNightPatrol(){
@@ -1662,6 +1698,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private boolean directVisiblePursuit(Vec3 destination,boolean running){
         if(!v10Model()||!visualConfirmed()||acousticOnly()){directReason="ineligible";return false;}
         if(tickCount<directRetryUntil){directReason="path_cooldown";return false;}
+        if(!directPursuit&&plannedDestination!=null
+                &&PursuerRoutePolicy.keepCommittedRoute(!getNavigation().isDone(),
+                    darkPath(getNavigation().getPath(),2),roamStall,plannedDestination.distanceToSqr(destination))){
+            directReason="committed_path";return false;
+        }
         Vec3 delta=destination.subtract(position());
         double distance=delta.horizontalDistance();
         if(!onGround()||isInWater()||isInLava()||Math.abs(delta.y)>0.25
@@ -1699,7 +1740,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 getNavigation().setSpeedModifier(speed);
                 plannedSpeed=speed;
             }
-            if(oldPath==localTerrainPath&&shift<=16)return true;
+            if(v10Model()&&PursuerRoutePolicy.keepCommittedRoute(true,true,roamStall,shift))return true;
             if(v10Model()&&visualConfirmed()?
                     PursuerMotionPolicy.keepVisualRoute(repath,shift):PursuerRoutePolicy.keepRoute(repath,shift))return true;
         }
@@ -1761,7 +1802,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return state+" acoustic="+acousticOnly()+" stalk="+stalking()+" light="+bodyLight(position())+"/"+tolerance()
             +" evidence="+(evidence==null?"-":evidence.sense()+"@"+(tickCount-evidence.tick()))
             +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone()
-            +" routeFailures="+routeFailures+" recovery="+(recoveryAnchor!=null&&tickCount<recoveryUntil)
+            +" routeFailures="+routeFailures+" rejected="+routeRejection+" terrainRejects="+rejectedTerrainRoutes+" constraintRejects="+rejectedConstraintRoutes+" recovery="+(recoveryAnchor!=null&&tickCount<recoveryUntil)
             +" body="+getBbWidth()+"x"+getBbHeight()+" failedNodes="+failedNodes.size(tickCount)+" direct="+directPursuit+" directReason="+directReason+" directGoal="+directGoal+" patrolSteered="+patrolSteered+" edgeEscape="+edgeEscapeGoal+" shortDrop="+shortDropGoal+" descent="+pendingDescent().orElse(null);
     }
     // Operator probes use the normal checks and never read microphone data.
@@ -1876,7 +1917,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(lightMode==2||lightMode==3||uprightStage()>0||silenceIntro())holdPosition();
             else if(targeting())lockBody();
             else if(attackPose>0){lockBody();holdPosition();}
-            else if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath(),2))getNavigation().stop();
+            else validateActiveRoute();
         }
         if(server){lightBlockedMovement=false;setSprinting(false);if(lightMode==3)setDeltaMovement(Vec3.ZERO);}
         Vec3 before=position();
@@ -1891,7 +1932,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         double horizontalMotion=position().subtract(before).horizontalDistance();
         if(v10Model()){
-            localNavigator.recordPosition();
+            if(!repelling()&&!transforming()&&lightMode==0&&uprightStage()==0&&attackPose==0)
+                localNavigator.recordPosition();
+            else localNavigator.breakObservation();
             entityData.set(MOTION_SPEED,(float)(horizontalMotion*20));
             int previous=entityData.get(LOCOMOTION);
             if(horizontalMotion>=0.015){movingTicks=Math.min(4,movingTicks+1);stationaryTicks=0;}

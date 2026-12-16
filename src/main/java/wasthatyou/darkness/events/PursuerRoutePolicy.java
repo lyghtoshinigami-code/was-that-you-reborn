@@ -7,6 +7,16 @@ public final class PursuerRoutePolicy {
     public static final int STALL_TICKS=30, REPLAN_TICKS=15, RETRY_TICKS=16,
             ROAM_RETRY_TICKS=12, RECOVERY_TICKS=40, FAILED_NODE_TICKS=600;
     public static final int V10_ROAM_RETRY_TICKS=4,V10_HUNT_RETRY_TICKS=6;
+    public static final double COMMITTED_ROUTE_SHIFT_SQUARED=16;
+    /** A valid committed route owns movement until meaningful target displacement or a stall. */
+    public static boolean keepCommittedRoute(boolean active,boolean valid,int stalled,double targetShiftSquared){
+        return active&&valid&&stalled<STALL_TICKS&&targetShiftSquared<=COMMITTED_ROUTE_SHIFT_SQUARED;
+    }
+    public enum RouteFault { NONE, TERRAIN, CONSTRAINT }
+    /** Light, unloaded terrain and intentional interruptions are not evidence of a physical obstacle. */
+    public static boolean learnObstacle(RouteFault fault,boolean ordinaryMotion){
+        return ordinaryMotion&&fault==RouteFault.TERRAIN;
+    }
     public static final int CAVE_FLOOR_BELOW=8,CAVE_FLOOR_ABOVE=6,CAVE_PATH_PROBES=6;
     /** Search the nearest floor first, not exclusively the current horizontal plane. */
     public static int[] floorOffsets(int below,int above){
