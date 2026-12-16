@@ -20,6 +20,17 @@ public final class PursuerMotionPolicy {
         double approach=Math.max(0.35,Math.min(1,(distance-2.7)/2.5));
         return (running?1.25:0.48)*alignment*approach;
     }
+    /** Continuous shortest-arc turn; do not wrap the accumulated entity yaw. */
+    public static float directTurnDelta(float current,float target){
+        return approach(0,wrap(target-current),24);
+    }
+    /** Brake to turn in place only while substantially misaligned. */
+    public static double steeringSpeed(boolean running,float yawError,double remaining){
+        double error=Math.abs(wrap(yawError));
+        double alignment=error>=70?0:Math.max(0.15,1-error/70.0);
+        double approach=Math.min(1,Math.max(0,remaining/1.8));
+        return (running?1.25:0.48)*alignment*approach;
+    }
     public static final float TURN_ENTRY_SPEED=3.5f, TURN_PLANT_SPEED=1.5f;
     public static final int TURN_ENTRY_WINDOW=6;
     private PursuerMotionPolicy(){}

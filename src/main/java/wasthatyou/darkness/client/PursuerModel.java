@@ -48,6 +48,11 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
         if(entity.v10Model()){
             if(entity.acousticOnly()||entity.repelling()||entity.transforming()||entity.comparisonPreview()
                     ||entity.attackPoseTicks()>0||entity.silenceIntro()||entity.lightRoaring()||entity.lightFleeing())return;
+            // The V10 run asset has no root yaw track. Do not carry yaw from a previous turn clip.
+            if(entity.runningAnimation()&&!entity.targeting()&&entity.uprightStage()==0){
+                var root=getAnimationProcessor().getBone("root");
+                if(root!=null)root.setRotY(0);
+            }
             var head=getAnimationProcessor().getBone("head");
             if(head!=null){
                 float weight=entity.gazeWeight();

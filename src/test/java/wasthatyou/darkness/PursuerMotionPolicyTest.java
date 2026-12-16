@@ -48,6 +48,16 @@ class PursuerMotionPolicyTest {
         assertTrue(directSpeed(true,90,8)<directSpeed(true,0,8));
         assertTrue(directSpeed(false,0,3.1)<directSpeed(false,0,6));
     }
+    @Test void directSteeringTurnsAcrossWrapAndCanResumeAfterBraking(){
+        assertEquals(2f,directTurnDelta(179,-179),0.0001f);
+        assertEquals(-24f,directTurnDelta(0,-90),0.0001f);
+        float yaw=0;
+        for(int i=0;i<8;i++)yaw+=directTurnDelta(yaw,180);
+        assertEquals(0f,wrap(180-yaw),0.0001f);
+        assertEquals(0,steeringSpeed(true,90,6),0.0001);
+        assertEquals(1.25,steeringSpeed(true,0,6),0.0001);
+        assertTrue(steeringSpeed(true,0,0.5)<steeringSpeed(true,0,6));
+    }
     @Test void headApproachesWithoutOvershoot(){
         assertEquals(8f,approach(0,65,8),0.001f);
         assertEquals(2f,approach(0,2,8),0.001f);
