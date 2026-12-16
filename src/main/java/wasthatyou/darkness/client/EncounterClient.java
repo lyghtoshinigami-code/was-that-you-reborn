@@ -26,6 +26,7 @@ public final class EncounterClient {
     private EncounterClient(){}
     public static void initialize(){
         PursuerDissolveTextures.initialize();
+        ManifestationEffects.initialize();
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((g,delta)->renderNoise(g));
         ClientPlayNetworking.registerGlobalReceiver(NoiseMeterPayload.TYPE,(p,ctx)->{
             ctx.client().execute(()->{

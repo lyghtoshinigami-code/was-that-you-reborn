@@ -182,5 +182,45 @@
         "name": "wty_darkness_audio:darkness/adaptive/growl_03"
       }
     ]
+  },
+  "manifestation.intrusion": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.nearby_closest",
+        "type": "event"
+      }
+    ]
+  },
+  "manifestation.extraction": {
+    "sounds": [
+      {
+        "name": "minecraft:block.chain.break",
+        "type": "event"
+      }
+    ]
+  },
+  "manifestation.unfolding": {
+    "sounds": [
+      {
+        "name": "minecraft:block.bone_block.break",
+        "type": "event"
+      }
+    ]
+  },
+  "manifestation.revelation": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.sniff",
+        "type": "event"
+      }
+    ]
+  },
+  "manifestation.finalization": {
+    "sounds": [
+      {
+        "name": "minecraft:block.amethyst_block.chime",
+        "type": "event"
+      }
+    ]
   }
 }

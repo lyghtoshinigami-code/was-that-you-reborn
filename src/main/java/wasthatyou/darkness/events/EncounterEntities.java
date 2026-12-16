@@ -25,6 +25,7 @@ public final class EncounterEntities {
         new SpawnEggItem(LISTENER,0x282B30,0x6B6256,new Item.Properties()));
     private EncounterEntities(){}
     public static void initialize(){
+        ManifestationParticles.initialize();
         FabricDefaultAttributeRegistry.register(LISTENER,ListeningEntity.attributes());
         FabricDefaultAttributeRegistry.register(OTHER,OtherPresenceEntity.attributes());
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.SPAWN_EGGS).register(entries->entries.accept(LISTENER_SPAWN_EGG));

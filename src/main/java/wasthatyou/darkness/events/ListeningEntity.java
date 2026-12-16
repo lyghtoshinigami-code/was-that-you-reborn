@@ -83,9 +83,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     public static final int MORPH_END=104, MORPH_PREVIEW_END=304;
     @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return geoCache;}
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers){
-        controllers.add(new AnimationController<ListeningEntity>(this,"presence",3,state->{
-            state.getController().transitionLength(repelling()||v9Preview()&&attackPoseTicks()>0?0:3);
-            if(comparisonPreview())return state.setAndContinue(v10Preview()?V10_MANIFESTATION:IDLE);
+        controllers.add(new ManifestationAnimationController(this,state->{
+            state.getController().transitionLength(v10Manifesting()||repelling()||v9Preview()&&attackPoseTicks()>0?0:3);
+            if(comparisonPreview())return state.setAndContinue(v10Manifesting()?V10_INTRO_CLIP:IDLE);
             if(v10Preview()){
                 if(repelling())return state.setAndContinue(REPEL);
                 if(lightRoaring()||silenceIntro())return state.setAndContinue(ROAR);
@@ -122,13 +122,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final RawAnimation V10_INTRO_CLIP=RawAnimation.begin().thenPlayAndHold("animation.pursuer.manifestation");
     private static final RawAnimation V10_ATTACK=RawAnimation.begin().thenPlayAndHold("animation.pursuer.attack_standing");
     private static final RawAnimation V10_CURIOUS=RawAnimation.begin().thenLoop("animation.pursuer.idle_curiosity");
-    private static final int V10_INTRO_TICKS=150,V10_ATTACK_TICKS=37;
+    private static final int V10_INTRO_TICKS=ManifestationTimeline.DURATION,V10_ATTACK_TICKS=37;
     private static final EntityDataAccessor<Integer> V10_INTRO=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     public boolean v10Manifesting(){return v10Preview()&&entityData.get(V10_INTRO)>0;}
+    public int manifestationAge(){return ManifestationTimeline.age(entityData.get(V10_INTRO));}
     void prepareV10Spawn(){
         entityData.set(V10_PREVIEW,true);
         entityData.set(V10_INTRO,V10_INTRO_TICKS);
         lockedBodyYaw=getYRot();
+        setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);
         holdPosition();
         refreshDimensions();
     }
@@ -137,6 +139,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     void prepareV10Comparison(float yaw){
         prepareComparison(false,yaw);
         entityData.set(V10_PREVIEW,true);
+        entityData.set(V10_INTRO,V10_INTRO_TICKS);
         refreshDimensions();
     }
     private static final EntityDataAccessor<Boolean> COMPARISON_PREVIEW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
@@ -288,7 +291,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     public boolean visualConfirmed(){return entityData.get(VISUAL_CONFIRMED);}
     public float eyeIntensity(float partialTick){
-        return acousticOnly()||repelling()||transforming()?0:entityData.get(EYE_LEVEL)/20f;
+        return acousticOnly()||repelling()||transforming()?0:v10Manifesting()?ManifestationTimeline.eyes(manifestationAge()):entityData.get(EYE_LEVEL)/20f;
     }
     public boolean runningAnimation(){return entityData.get(LOCOMOTION)==2;}
     private void setRunIntent(boolean value){runIntent=value;setSprinting(false);}
@@ -390,6 +393,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(TARGET_YAW,Mth.clamp(Mth.wrapDegrees(yaw-lockedBodyYaw),-65f,65f));
     }
     boolean canHearVoice(ServerPlayer player){
+        if(v10Manifesting())return false;
         ensureBounds();
         return !nightPatrol()&&!acousticOnly()&&!repelling()&&!transforming()&&!lightRoaring()&&tickCount>=ignoreUntil
             &&eligibleMemoryTarget(player)&&PursuerPerception.canHear(true,true,position().distanceTo(player.position()),PursuerHuntRules.ACTION_HEARING);
@@ -614,6 +618,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         hear(source,player,false);
     }
     void hearWorldSound(Vec3 source,ServerPlayer player){
+        if(v10Manifesting())return;
         hear(source,player,true);
     }
     private void hear(Vec3 source,ServerPlayer player,boolean worldSound){
@@ -693,6 +698,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return false;
     }
     private void startStrike(LivingEntity target){
+        if(v10Manifesting())return;
         if(v9Preview()&&!v10Preview()&&!acousticOnly()&&!nightPatrol()&&target instanceof ServerPlayer p){
             AdvancedAttack style=AdvancedAttack.NONE;
             if(p.isBlocking())style=(advancedSequence&1)==0?AdvancedAttack.BREAKER:AdvancedAttack.COMBO;
@@ -707,12 +713,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         beginSwipe();
     }
     private void beginSwipe(){
+        if(v10Manifesting())return;
         entityData.set(ADVANCED_ATTACK,0);
         holdPosition();
         attackPose=v10Preview()?V10_ATTACK_TICKS:v9Preview()?V9_SWIPE_TICKS:16;entityData.set(ATTACK_POSE,attackPose);
         attackDelay=v9Preview()?Math.max(attackPose+4,PursuerHuntRules.ATTACK_COOLDOWN):PursuerHuntRules.ATTACK_COOLDOWN;
     }
     private void resolveStrike(){
+        if(v10Manifesting())return;
         var target=resolveLiving(pendingAttack);pendingAttack=null;
         if(acousticOnly()){
             // Revalidate at the authored impact: a moving source can still escape.
@@ -728,6 +736,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     // Authored combat is restricted to ordinary V9 pursuit. No observer or legacy authority changes.
     private void beginAdvanced(AdvancedAttack style,ServerPlayer victim,Vec3 facing){
+        if(v10Manifesting())return;
         clearTowerGrip();holdPosition();lowerPosture();faceBoundary(facing);lockedBodyYaw=yBodyRot;
         pendingAttack=victim==null?null:victim.getUUID();strikeSoundPosition=null;
         advancedSequence++;entityData.set(ADVANCED_ATTACK,style.ordinal());
@@ -1406,7 +1415,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return new Vec3(motion.x*factor,motion.y,motion.z*factor);
     }
     @Override public void move(MoverType type,Vec3 movement){
-        if(!level().isClientSide&&comparisonPreview())return;
+        if(!level().isClientSide&&(comparisonPreview()||v10Manifesting()))return;
         if(!level().isClientSide&&lightMode==3&&!repelling()&&!transforming())return;
         if(!level().isClientSide&&type==MoverType.SELF&&lightMode==2){super.move(type,new Vec3(0,movement.y,0));return;}
         if(!level().isClientSide&&type==MoverType.SELF&&mobilePose()&&!authoredMotion)
@@ -1840,7 +1849,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(server&&!ManifestationController.ownsComparison(this)){discard();return;}
             if(server){setDeltaMovement(Vec3.ZERO);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);}
             super.tick();
-            if(server){setDeltaMovement(Vec3.ZERO);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);clearFire();}
+            if(server){setDeltaMovement(Vec3.ZERO);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);clearFire();if(v10Manifesting())entityData.set(V10_INTRO,entityData.get(V10_INTRO)-1);}
             return;
         }
         if(server&&!transforming()&&!repelling()){
@@ -1866,7 +1875,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(visualReactionCooldown>0)visualReactionCooldown--;
         if(!ManifestationController.owns(this)){discard();return;}
         if(v10Manifesting()&&!repelling()&&!lightRoaring()){
-            holdPosition();lockBody();
+            holdPosition();lockBody();setDeltaMovement(Vec3.ZERO);
+            if(!ManifestationSpace.clear((ServerLevel)level(),this)){discard();return;}
             entityData.set(V10_INTRO,entityData.get(V10_INTRO)-1);
             int light=bodyLight(position());
             repelLightTicks=PursuerLightRules.directlyRepelled(light,PursuerAdaptation.repelThreshold())?repelLightTicks+1:0;

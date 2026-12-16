@@ -181,7 +181,7 @@ public final class BlackoutEvents {
                     mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,p.getYRot()+180,0);
                     mob.v9Preview(v9);
                     if(v10)mob.prepareV10Spawn();
-                    if(level.noCollision(mob)&&!level.containsAnyLiquid(mob.getBoundingBox())
+                    if((!v10||ManifestationSpace.clear(level,mob))&&level.noCollision(mob)&&!level.containsAnyLiquid(mob.getBoundingBox())
                             &&!mob.getBoundingBox().intersects(p.getBoundingBox())){
                         mob.markTemporary();
                         if(morph)mob.beginTransformation(p);

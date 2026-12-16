@@ -25,7 +25,7 @@ final class PursuerComparison {
         double angle=Math.toRadians(yaw);
         Vec3 forward=new Vec3(-Math.sin(angle),0,Math.cos(angle));
         Vec3 right=new Vec3(-forward.z,0,forward.x);
-        double[] offsets=v10?new double[]{-4.5,0,4.5}:new double[]{-2,2};
+        double[] offsets=v10?new double[]{-5,0,6}:new double[]{-2,2};
         for(int distance:(v10?new int[]{9,12,15}:new int[]{8,10,12}))for(int dy:new int[]{0,1,-1,2,-2}){
             Vec3 center=p.position().add(forward.scale(distance)).add(0,dy,0);
             List<BlockPos> slots=new ArrayList<>();
@@ -42,7 +42,7 @@ final class PursuerComparison {
                 mob.moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,yaw+180,0);
                 if(i==2)mob.prepareV10Comparison(yaw+180);
                 else mob.prepareComparison(i==1,yaw+180);
-                if(!level.noCollision(mob)||level.containsAnyLiquid(mob.getBoundingBox())
+                if((i==2&&!ManifestationSpace.clear(level,mob))||!level.noCollision(mob)||level.containsAnyLiquid(mob.getBoundingBox())
                         ||mob.getBoundingBox().intersects(p.getBoundingBox())){valid=false;break;}
                 for(int j=0;j<i;j++)if(mob.getBoundingBox().intersects(bodies.get(j).getBoundingBox()))valid=false;
                 if(!valid)break;
