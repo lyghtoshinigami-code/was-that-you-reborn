@@ -15,6 +15,8 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
     @Internal abstract RegularFileProperty getGeometryFile()
     @Internal abstract RegularFileProperty getMarkerFile()
     @Internal abstract RegularFileProperty getRunMarkerFile()
+    @Internal abstract RegularFileProperty getV10Source()
+    @Internal abstract RegularFileProperty getV10MarkerFile()
 
     private static File newest(File folder, String clip) {
         if (!folder.isDirectory()) return null
@@ -34,6 +36,74 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
             .digest(JsonOutput.toJson(clip).getBytes('UTF-8')).encodeHex().toString()
     }
 
+    private static Set<String> rigBones(File geometry) {
+        def geo = new JsonSlurper().parse(geometry)
+        return geo['minecraft:geometry'].collectMany { it.bones.collect { bone -> bone.name } } as Set
+    }
+
+    private static void validateV10(Map library, Set<String> bones) {
+        def required = [idle: 12.0, walk: 2.12, run: 0.72, attack_standing: 1.85,
+                        roar: 4.8, light_repel: 3.25, manifestation: 7.5,
+                        sprint_start: 1.04, sudden_stop: 1.36, predatory_turn: 1.0, stumble: 1.36,
+                        idle_restless: 9.6, idle_teeth_chatter: 7.8, idle_broken_neck: 10.8,
+                        idle_feral_rest: 12.8, idle_unnatural_stillness: 12.0,
+                        idle_body_adjustment: 10.4, idle_curiosity: 10.6, idle_uneasy: 10.2, idle_stand_tall: 12.4]
+        required.each { name, duration ->
+            def clip = library['animation.pursuer.' + name]
+            if (clip == null || clip.animation_length != duration)
+                throw new GradleException('V10: clipe ausente ou duracao inesperada: ' + name)
+        }
+        for (String name : ['true_darkness_stalk','light_repel_true_darkness','stand_up','stand_idle','stand_down']) {
+            if (!library['animation.pursuer.' + name])
+                throw new GradleException('V10: clipe legado necessario ausente: ' + name)
+        }
+        library.each { name, clip ->
+            if (!(clip.bones instanceof Map) || clip.bones.isEmpty())
+                throw new GradleException('V10: clipe sem ossos: ' + name)
+            def missing = clip.bones.keySet() - bones
+            if (!missing.isEmpty())
+                throw new GradleException('V10: geometria incompativel em ' + name + ': ' + missing +
+                    '. Instale a geometria V10 correspondente antes de importar.')
+        }
+    }
+
+    private void updateV10(File library, File geometry, File marker) {
+        File stamp = v10MarkerFile.get().asFile
+        def parser = new JsonSlurper()
+        def bones = rigBones(geometry)
+        def current = parser.parse(library)
+        if (!v10Source.isPresent()) {
+            validateV10(current.animations as Map, bones)
+            if (!marker.isFile()) throw new GradleException('Marcador base do Pursuer ausente.')
+            return
+        }
+        File source = v10Source.get().asFile
+        if (!source.isFile()) throw new GradleException('Arquivo de animacao V10 nao encontrado: ' + source)
+        if (!marker.isFile()) throw new GradleException('Instale primeiro o pacote base do Pursuer.')
+        def incoming = parser.parse(source)
+        if (!(incoming.animations instanceof Map) || incoming.animations.size() != 20)
+            throw new GradleException('Esperado pacote V10 Feral Mobility Arm Polish com 20 clipes.')
+        // Preserve the legacy event-specific poses while activating the authored V10 tracks.
+        def merged = new LinkedHashMap(current.animations)
+        merged.putAll(incoming.animations)
+        merged['animation.pursuer.attack_swipe'] = incoming.animations['animation.pursuer.attack_standing']
+        validateV10(merged, bones)
+        def output = new LinkedHashMap(current)
+        output.animations = merged
+        File backup = new File(library.parentFile, library.name + '.pre-v10.bak')
+        if (!backup.isFile()) Files.copy(library.toPath(), backup.toPath())
+        File tmp = File.createTempFile('wty-v10-', '.tmp', library.parentFile)
+        try {
+            tmp.setText(JsonOutput.toJson(output), 'UTF-8')
+            Files.move(tmp.toPath(), library.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(tmp.toPath())
+        }
+        stamp.parentFile.mkdirs()
+        stamp.setText('V10 Feral Mobility Arm Polish\n', 'US-ASCII')
+        logger.lifecycle('[WTY] V10: 20 clipes importados; biblioteca anterior preservada em ' + backup)
+    }
+
     @TaskAction void updateClips() {
         File library = animationFile.get().asFile
         File geometry = geometryFile.get().asFile
@@ -41,6 +111,10 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         File runMarker = runMarkerFile.get().asFile
         if (!library.isFile() || !geometry.isFile()) {
             throw new GradleException('O modelo base V9.7 ainda precisa estar instalado.')
+        }
+        if (v10Source.isPresent() || v10MarkerFile.get().asFile.isFile()) {
+            updateV10(library, geometry, marker)
+            return
         }
         def parser = new JsonSlurper()
         def data = parser.parse(library)
@@ -117,4 +191,7 @@ tasks.register('wtyUpdatePursuerAnimations', WtyUpdatePursuerAnimations) {
     geometryFile.set(assetRoot.file('geo/entity/pursuer_v9.geo.json'))
     markerFile.set(assetRoot.file('pursuer/v9_7_swipe.marker'))
     runMarkerFile.set(assetRoot.file('pursuer/v9_7_run.marker'))
+    v10MarkerFile.set(assetRoot.file('pursuer/v10_animation.marker'))
+    def v10Path = providers.gradleProperty('wtyPursuerV10Animation')
+    if (v10Path.isPresent()) v10Source.fileValue(new File(v10Path.get()))
 }

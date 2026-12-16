@@ -3,6 +3,8 @@ package wasthatyou.darkness.events;
 /** Required main-model resources; legacy model remains available for comparison. */
 final class PursuerV9Assets {
     private PursuerV9Assets(){}
+    private static final boolean V10_ANIMATIONS=PursuerV9Assets.class.getResource("/assets/was-that-you/pursuer/v10_animation.marker")!=null;
+    static boolean v10Animations(){return V10_ANIMATIONS;}
     static boolean available(){
         for(String path:new String[]{
             "geo/entity/pursuer_v9.geo.json",

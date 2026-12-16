@@ -42,6 +42,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final RawAnimation V9_SWIPE=RawAnimation.begin().thenPlayAndHold("animation.pursuer.attack_swipe");
     // 1.6 s authored clip, impact during the forward swipe at 0.65 s.
     private static final int V9_SWIPE_TICKS=PursuerHuntRules.SWIPE_TICKS;
+    private static final int V10_SWIPE_TICKS=37;
+    private int authoredSwipeTicks(){return PursuerV9Assets.v10Animations()?V10_SWIPE_TICKS:V9_SWIPE_TICKS;}
+    private boolean authoredSwipeImpact(){return PursuerV9Assets.v10Animations()?attackPose==V10_SWIPE_TICKS-PursuerHuntRules.IMPACT_TICK:PursuerHuntRules.impact(attackPose);}
     private static final RawAnimation V9_STALK=RawAnimation.begin().thenLoop("animation.pursuer.true_darkness_stalk");
     private static final RawAnimation V9_REPEL_DARK=RawAnimation.begin().thenPlayAndHold("animation.pursuer.light_repel_true_darkness");
     private static final RawAnimation V9_STAND_UP=RawAnimation.begin().thenPlayAndHold("animation.pursuer.stand_up");
@@ -620,8 +623,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private void beginSwipe(){
         holdPosition();
-        attackPose=v9Preview()?V9_SWIPE_TICKS:16;entityData.set(ATTACK_POSE,attackPose);
-        attackDelay=v9Preview()?Math.max(V9_SWIPE_TICKS+4,PursuerHuntRules.ATTACK_COOLDOWN):PursuerHuntRules.ATTACK_COOLDOWN;
+        attackPose=v9Preview()?authoredSwipeTicks():16;entityData.set(ATTACK_POSE,attackPose);
+        attackDelay=v9Preview()?Math.max(authoredSwipeTicks()+4,PursuerHuntRules.ATTACK_COOLDOWN):PursuerHuntRules.ATTACK_COOLDOWN;
     }
     private void resolveStrike(){
         var target=resolveLiving(pendingAttack);pendingAttack=null;
@@ -880,7 +883,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private void tickCorneredExit(ServerLevel server){
         holdPosition();setDeltaMovement(Vec3.ZERO);clearFire();
-        if(++modeAge>=(v9Preview()?V9_CORNERED_ROAR_TICKS:CORNERED_ROAR_TICKS)){
+        if(++modeAge>=(v9Preview()?(PursuerV9Assets.v10Animations()?99:V9_CORNERED_ROAR_TICKS):CORNERED_ROAR_TICKS)){
             server.sendParticles(ParticleTypes.SMOKE,getX(),getY()+1,getZ(),20,0.55,0.75,0.55,0.025);
             discard();
         }
@@ -1181,7 +1184,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             attackPose--;entityData.set(ATTACK_POSE,attackPose);
             holdPosition();
             lockBody();
-            if(v9Preview()&&PursuerHuntRules.impact(attackPose)&&pendingAttack!=null)resolveStrike();
+            if(v9Preview()&&authoredSwipeImpact()&&pendingAttack!=null)resolveStrike();
             if(acousticOnly()){selectAcousticNoise();entityData.set(VISUAL_CONFIRMED,false);updateEyes(false);return;}
             var seen=senseTarget();
             boolean stillVisible=seen!=null;
