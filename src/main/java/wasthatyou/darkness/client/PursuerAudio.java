@@ -69,10 +69,30 @@ final class PursuerAudio {
         }
         steps.keySet().retainAll(seen);roaring.retainAll(roarSeen);
     }
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.level.block.Block> STONE_SURFACES =
+        net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK,
+            ResourceLocation.fromNamespaceAndPath("was-that-you","pursuer_stone_surfaces"));
+    private static boolean stoneSurface(net.minecraft.world.level.block.state.BlockState state){
+        if(state.is(STONE_SURFACES))return true;
+        var type=state.getSoundType();
+        if(type==net.minecraft.world.level.block.SoundType.STONE)return true;
+        // Match the acoustic material, including modded blocks using these vanilla sound events.
+        var event=type.getStepSound().getLocation();
+        if(!event.getNamespace().equals("minecraft"))return false;
+        return switch(event.getPath()){
+            case "block.stone.step", "block.deepslate.step", "block.deepslate_bricks.step",
+                 "block.deepslate_tiles.step", "block.polished_deepslate.step", "block.tuff.step",
+                 "block.tuff_bricks.step", "block.polished_tuff.step", "block.calcite.step",
+                 "block.basalt.step", "block.netherrack.step", "block.nether_bricks.step",
+                 "block.dripstone_block.step", "block.pointed_dripstone.step", "block.blackstone.step" -> true;
+            default -> false;
+        };
+    }
     private static void play(Minecraft mc,ListeningEntity mob,boolean running){
         var foot=net.minecraft.core.BlockPos.containing(mob.getX(),mob.getY()-0.15,mob.getZ());
-        var surface=mc.level.getBlockState(foot).getSoundType();
-        if(mob.v10Model()&&surface==net.minecraft.world.level.block.SoundType.STONE
+        var surface=mc.level.getBlockState(foot);
+        if(surface.isAir())surface=mc.level.getBlockState(mob.getOnPos());
+        if(mob.v10Model()&&stoneSurface(surface)
                 &&mc.getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("was-that-you",
                     "sounds/darkness/pursuer/v10/stone_step_01.ogg")).isPresent()){
             float pitch=(running?1.05f:0.96f)+mc.level.random.nextFloat()*0.07f;
