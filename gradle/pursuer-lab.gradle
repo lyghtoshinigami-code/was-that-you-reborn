@@ -36,3 +36,16 @@ tasks.named("processGametestResources") {
         }
     }
 }
+
+// Bootstrap the client mappings and mixins without starting the game window or audio device.
+tasks.register("pursuerAudioTest", JavaExec) {
+    dependsOn "compileGametestJava", "classes", "generateRemapClasspath"
+    classpath = sourceSets.gametest.output.classesDirs + sourceSets.main.runtimeClasspath
+    mainClass = "wasthatyou.lab.ContactAudioLab"
+    workingDir = layout.buildDirectory.dir("pursuer-audio-lab").get().asFile
+    doFirst { workingDir.mkdirs() }
+    systemProperty "fabric.development", "true"
+    systemProperty "fabric.remapClasspathFile", file(".gradle/loom-cache/remapClasspath.txt")
+    systemProperty "fabric.classPathGroups", sourceSets.main.output.asPath
+    systemProperty "java.awt.headless", "true"
+}
