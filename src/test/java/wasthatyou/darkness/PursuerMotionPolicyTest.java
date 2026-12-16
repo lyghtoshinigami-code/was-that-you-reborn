@@ -12,6 +12,11 @@ class PursuerMotionPolicyTest {
         assertTrue(cornerLimit(true,60)<WALK_STEP);
         assertEquals(0,cornerLimit(true,90),0.0001);
     }
+    @Test void restoredSpeedLimits(){
+        assertEquals(3.5,WALK_STEP*20,0.0001);
+        assertEquals(6.8,RUN_STEP*20,0.0001);
+        assertEquals(2.0,STALK_STEP*20,0.0001);
+    }
     @Test void animationHasSpeedHysteresis(){
         assertFalse(runningVisual(false,true,0.10));
         assertTrue(runningVisual(true,true,0.12));
@@ -31,7 +36,7 @@ class PursuerMotionPolicyTest {
         assertTrue(predatoryTurn(0f,6,-75));
     }
     @Test void nativeNavigationSlowsButNeverCancelsSharpTurns(){
-        assertEquals(1.25,navigationSpeed(true,false,0),0.00001);
+        assertEquals(RUN_MODIFIER,navigationSpeed(true,false,0),0.00001);
         assertTrue(navigationSpeed(true,false,90)>0);
         assertTrue(navigationSpeed(true,false,90)<navigationSpeed(true,false,0));
         assertTrue(navigationSpeed(false,true,0)<navigationSpeed(false,false,0));
@@ -43,7 +48,7 @@ class PursuerMotionPolicyTest {
         assertFalse(keepVisualRoute(0,2));
     }
     @Test void directChaseBrakesWhenFacingAwayOrNearTarget(){
-        assertEquals(1.25,directSpeed(true,0,8),0.00001);
+        assertEquals(RUN_MODIFIER,directSpeed(true,0,8),0.00001);
         assertTrue(directSpeed(true,90,8)>0);
         assertTrue(directSpeed(true,90,8)<directSpeed(true,0,8));
         assertTrue(directSpeed(false,0,3.1)<directSpeed(false,0,6));
@@ -55,14 +60,14 @@ class PursuerMotionPolicyTest {
         for(int i=0;i<8;i++)yaw+=directTurnDelta(yaw,180);
         assertEquals(0f,wrap(180-yaw),0.0001f);
         assertEquals(0,steeringSpeed(true,90,6),0.0001);
-        assertEquals(1.25,steeringSpeed(true,0,6),0.0001);
+        assertEquals(RUN_MODIFIER,steeringSpeed(true,0,6),0.0001);
         assertTrue(steeringSpeed(true,0,0.5)<steeringSpeed(true,0,6));
     }
     @Test void patrolTurnsGraduallyWithoutReversingMomentum(){
         assertEquals(16f,patrolTurnDelta(0,90),0.0001f);
         assertEquals(2f,patrolTurnDelta(179,-179),0.0001f);
         assertEquals(0,patrolSpeed(false,90),0.0001);
-        assertEquals(0.48,patrolSpeed(false,0),0.0001);
+        assertEquals(WALK_MODIFIER,patrolSpeed(false,0),0.0001);
         assertTrue(preferPatrolGoal(5,60));
         assertFalse(preferPatrolGoal(5,170));
         assertFalse(preferPatrolGoal(1,0));

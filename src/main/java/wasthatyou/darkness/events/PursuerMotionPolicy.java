@@ -2,15 +2,16 @@ package wasthatyou.darkness.events;
 
 /** Pure locomotion controls for the V10 Minecraft rig. */
 public final class PursuerMotionPolicy {
-    // Initial calibration from the installed V10 clips (walk 2.12s / run .72s).
-    public static final double WALK_STEP=2.1/20.0, RUN_STEP=5.8/20.0, STALK_STEP=1.25/20.0;
-    public static final double WALK_RATE=1.35, RUN_RATE=0.90, STALK_RATE=0.85;
+    // Restore the original V10 speed limits while retaining the corrected steering.
+    public static final double WALK_STEP=3.5/20.0, RUN_STEP=6.8/20.0, STALK_STEP=2.0/20.0;
+    public static final double WALK_MODIFIER=0.80, RUN_MODIFIER=1.47, STALK_MODIFIER=0.48;
+    public static final double WALK_RATE=1.55, RUN_RATE=1.05, STALK_RATE=1.0;
     public static final int VISUAL_REPLAN_TICKS=8;
     public static boolean keepVisualRoute(int remaining,double shiftSquared){
         return shiftSquared<=1.0||(remaining>0&&shiftSquared<=4.0);
     }
     public static double navigationSpeed(boolean running,boolean stalking,float yawError){
-        double base=running?1.25:stalking?0.30:0.48;
+        double base=running?RUN_MODIFIER:stalking?STALK_MODIFIER:WALK_MODIFIER;
         double corner=1-0.45*Math.min(1,Math.abs(wrap(yawError))/90.0);
         return base*corner;
     }
@@ -18,7 +19,7 @@ public final class PursuerMotionPolicy {
     public static double directSpeed(boolean running,float yawError,double distance){
         double alignment=1-0.70*Math.min(1,Math.abs(wrap(yawError))/90.0);
         double approach=Math.max(0.35,Math.min(1,(distance-2.7)/2.5));
-        return (running?1.25:0.48)*alignment*approach;
+        return (running?RUN_MODIFIER:WALK_MODIFIER)*alignment*approach;
     }
     /** Continuous shortest-arc turn; do not wrap the accumulated entity yaw. */
     public static float directTurnDelta(float current,float target){
@@ -29,7 +30,7 @@ public final class PursuerMotionPolicy {
         double error=Math.abs(wrap(yawError));
         double alignment=error>=70?0:Math.max(0.15,1-error/70.0);
         double approach=Math.min(1,Math.max(0,remaining/1.8));
-        return (running?1.25:0.48)*alignment*approach;
+        return (running?RUN_MODIFIER:WALK_MODIFIER)*alignment*approach;
     }
     public static float patrolTurnDelta(float current,float target){
         return approach(0,wrap(target-current),16);
@@ -37,7 +38,7 @@ public final class PursuerMotionPolicy {
     public static double patrolSpeed(boolean stalking,float error){
         double angle=Math.abs(wrap(error));
         double alignment=angle>=70?0:Math.max(0.15,1-angle/70.0);
-        return (stalking?0.30:0.48)*alignment;
+        return (stalking?STALK_MODIFIER:WALK_MODIFIER)*alignment;
     }
     public static boolean preferPatrolGoal(double distance,float angle){
         return distance>=3.0&&Math.abs(wrap(angle))<=100;
