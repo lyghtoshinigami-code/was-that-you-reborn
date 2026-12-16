@@ -10,6 +10,8 @@ public final class PursuerRoutePolicy {
     public static final int STAND_INTERVAL_TICKS=600;
     public static final double STAND_MIN_PATROL_DISTANCE=20;
     public static final int EDGE_RETRY_TICKS=30, EDGE_ESCAPE_TICKS=120, MAX_DESCENT_PROBE=10;
+    public static final int ORDINARY_DROP_BLOCKS=3, ORDINARY_DROP_TIMEOUT=100;
+    public static boolean ordinaryDrop(double height){return height>0&&height<=ORDINARY_DROP_BLOCKS;}
     private PursuerRoutePolicy(){}
     /** Prefer solid destinations away from an unsupported edge, with short paths as tie breaker. */
     public static double edgeEscapeScore(double awayAlignment,double distance){return 4*awayAlignment-0.15*distance;}

@@ -9,3 +9,7 @@ On the server, nearby unsupported directions are sampled without loading chunks;
 
 Debug: set WTY_PURSUER_TRACE=1; look for [WTY PURSUER EDGE] and [WTY PURSUER DESCENT].
 Test: flat platform, ledge with no landing, ledge with a landing, steps, light boundary, visual and acoustic pursuit.
+
+## Ordinary descents
+
+Before retreating from a stalled ledge, the V10 can choose a loaded, clear landing one to three blocks below. A dedicated short-lived walking controller takes it off the edge using normal movement, collisions and gravity; it stops on landing or timeout and resumes its AI. A larger descent remains an advisory candidate only. No changes to fall damage or animation assets.

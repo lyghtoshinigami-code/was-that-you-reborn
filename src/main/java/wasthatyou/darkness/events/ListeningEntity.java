@@ -217,6 +217,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private Vec3 plannedDestination,recoveryAnchor;
     private Vec3 edgeEscapeGoal;
     private int edgeEscapeUntil,edgeEscapeRetry;
+    private Vec3 shortDropGoal;
+    private int shortDropUntil;
+    private double shortDropStartY;
     private DescentCandidate descentCandidate;
     public record DescentCandidate(Vec3 takeoff,Vec3 landing,int dropBlocks,int sampledTick){}
     /** Advisory geometry only. Future descent skill must revalidate and own execution. */
@@ -273,6 +276,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         super(type,level);
         moveControl=new MoveControl(this){
             @Override public void tick(){
+                if(shortDropGoal!=null){tickShortDropSteering();return;}
                 if(directPursuit&&directGoal!=null){tickDirectSteering();return;}
                 if(operation==Operation.MOVE_TO&&canSteerPatrol(wantedY)){
                     operation=Operation.WAIT;
@@ -459,7 +463,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(bounds==null){var pos=blockPosition();bounds=new BlackoutRegion(pos.getX(),pos.getY(),pos.getZ(),PursuerHuntRules.ROAM_RADIUS,PursuerHuntRules.ROAM_HEIGHT);}
     }
     private void lockBody(){
-        clearDirectPursuit();edgeEscapeGoal=null;descentCandidate=null;
+        cancelShortDrop();clearDirectPursuit();edgeEscapeGoal=null;descentCandidate=null;
         getNavigation().stop();setRunIntent(false);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);
         setDeltaMovement(0,getDeltaMovement().y,0);
     }
@@ -583,7 +587,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         attackPose=0;entityData.set(ATTACK_POSE,0);
     }
     private void clearHuntEvidence(){
-        clearDirectPursuit();edgeEscapeGoal=null;descentCandidate=null;
+        cancelShortDrop();clearDirectPursuit();edgeEscapeGoal=null;descentCandidate=null;
         targetMemory.clear();attention.clear();heard=null;heardPlayer=null;resetSearch();
         entityData.set(INVESTIGATING,false);
         entityData.set(TARGET_AGE,-1);acousticPriority=0;repath=0;nextHuntRoute=0;
@@ -917,6 +921,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(VISUAL_CONFIRMED,false);entityData.set(EYE_LEVEL,0);
         entityData.set(INVESTIGATING,false);entityData.set(V9_STALKING,true);
         setRunIntent(false);updateRoamMotion();
+        if(shortDropGoal!=null)return;
         Vec3 anchor=owner.position();
         double distance=position().subtract(anchor).horizontalDistance();
         if(!observing()&&tickCount>=nextObservation&&tickCount%10==0)observeNight(owner);
@@ -961,7 +966,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         lightMode(0);
     }
     private void abandon(){
-        edgeEscapeGoal=null;descentCandidate=null;
+        cancelShortDrop();edgeEscapeGoal=null;descentCandidate=null;
         clearBoundary();targetMemory.clear();attention.clear();heard=null;heardPlayer=focusedPlayer=null;resetSearch();nextHuntRoute=0;
         entityData.set(VISUAL_CONFIRMED,false);entityData.set(INVESTIGATING,false);eyeGrace=0;entityData.set(EYE_LEVEL,0);
         getNavigation().stop();setRunIntent(false);ignoreUntil=tickCount+(acousticOnly()?200:20);roamGoal=null;roamRetry=tickCount+PursuerRoutePolicy.ROAM_RETRY_TICKS;
@@ -1007,6 +1012,91 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             break;
         }
     }
+    private void cancelShortDrop(){
+        if(shortDropGoal==null)return;
+        shortDropGoal=null;setSpeed(0);setXxa(0);setZza(0);
+        setDeltaMovement(0,getDeltaMovement().y,0);
+        getMoveControl().setWantedPosition(getX(),getY(),getZ(),0);
+        nextHuntRoute=0;repath=0;
+    }
+    /** A small ledge is ordinary locomotion. Keep gravity and collision active. */
+    private boolean shortDropAllowed(){
+        return v10Model()&&lightMode==0&&!targeting()&&!repelling()&&!transforming()
+            &&attackPose==0&&uprightStage()==0&&!silenceIntro()&&!isInWater()&&!isInLava();
+    }
+    private boolean continueShortDrop(){
+        if(shortDropGoal==null)return false;
+        if(!shortDropAllowed()||tickCount>=shortDropUntil||lightBlockedMovement
+                ||getY()<shortDropGoal.y-0.5||!recoveryFootprint(shortDropGoal)){
+            cancelShortDrop();return false;
+        }
+        if(onGround()&&getY()<shortDropStartY-0.5&&Math.abs(getY()-shortDropGoal.y)<=0.35
+                &&position().subtract(shortDropGoal).horizontalDistance()<=0.85){
+            if(TRACE_MOTION)System.out.println("[WTY PURSUER DESCENT] short drop completed at "+position());
+            cancelShortDrop();return false;
+        }
+        setRunIntent(false);return true;
+    }
+    private void tickShortDropSteering(){
+        patrolSteered=true;
+        Vec3 delta=shortDropGoal.subtract(position());
+        double distance=delta.horizontalDistance();
+        Vec3 velocity=getDeltaMovement();
+        if(distance<=0.35){
+            setSpeed(0);setXxa(0);setZza(0);
+            setDeltaMovement(0,velocity.y,0);return;
+        }
+        float desired=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        float yaw=getYRot()+PursuerMotionPolicy.patrolTurnDelta(getYRot(),desired);
+        setYRot(yaw);setYBodyRot(yaw);setYHeadRot(yaw);
+        float error=Mth.wrapDegrees(desired-yaw);
+        double speed=PursuerMotionPolicy.patrolSpeed(false,error)*Math.min(1,distance/0.85);
+        setXxa(0);setSpeed((float)(speed*getAttributeValue(Attributes.MOVEMENT_SPEED)));
+        double radians=Math.toRadians(yaw),x=-Math.sin(radians),z=Math.cos(radians);
+        double forward=Math.max(0,velocity.x*x+velocity.z*z);
+        if(Math.abs(error)>35)forward*=0.25;
+        setDeltaMovement(x*forward,velocity.y,z*forward);
+    }
+    private boolean tryShortDrop(Vec3 target){
+        if(!shortDropAllowed()||!onGround())return false;
+        Vec3 origin=position();
+        Vec3 best=null;double bestRank=Double.NEGATIVE_INFINITY;
+        for(int i=0;i<8;i++){
+            double angle=i*Math.PI/4;
+            Vec3 direction=new Vec3(Math.cos(angle),0,Math.sin(angle));
+            for(double reach:new double[]{2.5,3.5,4.5}){
+                Vec3 lip=origin.add(direction.scale(reach));
+                if(!edgeAhead(lip))continue;
+                for(int drop=1;drop<=PursuerRoutePolicy.ORDINARY_DROP_BLOCKS;drop++){
+                    Vec3 landing=lip.add(0,-drop,0);
+                    if(!recoveryFootprint(landing))continue;
+                    if(!PursuerRoutePolicy.ordinaryDrop(origin.y-landing.y))continue;
+                    if(target!=null&&landing.distanceToSqr(target)>=origin.distanceToSqr(target))continue;
+                    if(!permittedSegment(origin,lip,tolerance(),bodyLight(origin))
+                            ||!permittedSegment(lip,landing,tolerance(),bodyLight(lip)))continue;
+                    var column=getBoundingBox().move(landing.subtract(origin)).expandTowards(0,drop,0);
+                    if(!level().noCollision(this,column))continue;
+                    boolean clear=true;
+                    int samples=(int)Math.ceil(reach/0.35);
+                    for(int j=1;j<=samples;j++){
+                        Vec3 offset=direction.scale(reach*j/samples);
+                        if(!level().noCollision(this,getBoundingBox().move(offset))){clear=false;break;}
+                    }
+                    if(!clear)continue;
+                    double rank=target!=null?origin.distanceTo(target)-landing.distanceTo(target):
+                        direction.dot(new Vec3(-Math.sin(Math.toRadians(getYRot())),0,Math.cos(Math.toRadians(getYRot()))));
+                    rank-=reach*0.08+drop*0.05;
+                    if(rank>bestRank){best=landing;bestRank=rank;}
+                }
+            }
+        }
+        if(best==null)return false;
+        clearDirectPursuit();getNavigation().stop();edgeEscapeGoal=null;descentCandidate=null;
+        roamGoal=null;plannedDestination=null;setRunIntent(false);
+        shortDropGoal=best;shortDropStartY=getY();shortDropUntil=tickCount+PursuerRoutePolicy.ORDINARY_DROP_TIMEOUT;
+        if(TRACE_MOTION)System.out.println("[WTY PURSUER DESCENT] ordinary drop to "+best);
+        return true;
+    }
     private boolean continueEdgeEscape(){
         if(edgeEscapeGoal==null)return false;
         if(tickCount>=edgeEscapeUntil||getNavigation().isDone()||lightMode!=0
@@ -1031,6 +1121,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             probeDescent(origin,direction,target);
         }
         if(edges==0)return false;
+        if(tryShortDrop(target))return true;
         final Vec3 retreat=away.normalize();
         record Escape(Vec3 point,double rank){}
         var options=new java.util.ArrayList<Escape>();
@@ -1131,7 +1222,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         roam(searchAnchor);
     }
     private void holdPosition(){
-        clearDirectPursuit();edgeEscapeGoal=null;
+        cancelShortDrop();clearDirectPursuit();edgeEscapeGoal=null;
         getNavigation().stop();setRunIntent(false);runVisual=false;movingTicks=0;stationaryTicks=0;setSpeed(0);setDeltaMovement(0,getDeltaMovement().y,0);entityData.set(LOCOMOTION,0);
     }
     /** Prefer the lowest nonzero light on the reachable dark edge.
@@ -1412,7 +1503,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             +" evidence="+(evidence==null?"-":evidence.sense()+"@"+(tickCount-evidence.tick()))
             +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone()
             +" routeFailures="+routeFailures+" recovery="+(recoveryAnchor!=null&&tickCount<recoveryUntil)
-            +" failedNodes="+failedNodes.size(tickCount)+" direct="+directPursuit+" directReason="+directReason+" directGoal="+directGoal+" patrolSteered="+patrolSteered+" edgeEscape="+edgeEscapeGoal+" descent="+pendingDescent().orElse(null);
+            +" failedNodes="+failedNodes.size(tickCount)+" direct="+directPursuit+" directReason="+directReason+" directGoal="+directGoal+" patrolSteered="+patrolSteered+" edgeEscape="+edgeEscapeGoal+" shortDrop="+shortDropGoal+" descent="+pendingDescent().orElse(null);
     }
     // Operator probes use the normal checks and never read microphone data.
     boolean diagnose(ServerPlayer player,String action){
@@ -1520,6 +1611,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(server){setDeltaMovement(Vec3.ZERO);setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);clearFire();}
             return;
         }
+        if(server&&shortDropGoal!=null&&!shortDropAllowed())cancelShortDrop();
         if(server&&!transforming()&&!repelling()){
             if(directPursuit&&(lightMode!=0||!visualConfirmed()||targeting()||attackPose>0||uprightStage()>0||silenceIntro()))clearDirectPursuit();
             if(lightMode==2||lightMode==3||uprightStage()>0||silenceIntro())holdPosition();
@@ -1574,7 +1666,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             beginCorneredExit(boundaryAnchor!=null?boundaryAnchor:heard!=null?heard:position());
             return;
         }
-        if(nightPatrol()){tickNightPatrol();return;}
+        if(nightPatrol()){if(!continueShortDrop())tickNightPatrol();return;}
         repelLightTicks=PursuerLightRules.directlyRepelled(ownLight,PursuerAdaptation.repelThreshold())?repelLightTicks+1:0;
         if(repelLightTicks>=3){
             wasthatyou.darkness.LightPlacement.awardPhysicalRepel((ServerLevel)level(),blockPosition(),BlockPos.containing(getX(),getY()+1,getZ()),PursuerAdaptation.repelThreshold());
@@ -1589,10 +1681,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(step!=null)hear(step.position(),step.player());
         }
         safe=tolerance();
-        if(lightMode!=0||ownLight>safe){boundary(boundaryAnchor!=null?boundaryAnchor:heard==null?position():heard);return;}
+        if(lightMode!=0||ownLight>safe){cancelShortDrop();boundary(boundaryAnchor!=null?boundaryAnchor:heard==null?position():heard);return;}
         if(lightBlockedMovement){edgeEscapeGoal=null;descentCandidate=null;clearDirectPursuit();directRetryUntil=tickCount+8;getNavigation().stop();setRunIntent(false);plannedDestination=null;repath=0;
             nextHuntRoute=Math.max(nextHuntRoute,tickCount+PursuerRoutePolicy.RETRY_TICKS);}
         if(attackDelay>0)attackDelay--;
+        if(continueShortDrop())return;
         if(attackPose>0){
             attackPose--;entityData.set(ATTACK_POSE,attackPose);
             holdPosition();
@@ -1606,6 +1699,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         updateRoamMotion();
+        if(shortDropGoal!=null)return;
         if(acousticOnly()){tickAcousticHunt();return;}
         boolean wasTargeting=targeting();
         ServerPlayer candidate=tickCount>=ignoreUntil?senseTarget():null;

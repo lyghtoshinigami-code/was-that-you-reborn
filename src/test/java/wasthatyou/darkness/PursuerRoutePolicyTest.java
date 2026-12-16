@@ -34,6 +34,14 @@ class PursuerRoutePolicyTest {
         assertFalse(patrolStandReady(600,600,20,false));
         assertTrue(patrolStandReady(600,600,20,true));
     }
+    @Test void ordinaryDropIsSeparateFromFutureDescent(){
+        assertTrue(ordinaryDrop(1));
+        assertTrue(ordinaryDrop(2));
+        assertTrue(ordinaryDrop(3));
+        assertFalse(ordinaryDrop(3.01));
+        assertFalse(ordinaryDrop(0));
+        assertFalse(ordinaryDrop(-2));
+    }
     @Test void edgeRecoveryPrefersShortInwardRoutes(){
         assertTrue(edgeEscapeScore(1,5)>edgeEscapeScore(-1,3));
         assertTrue(edgeEscapeScore(1,3)>edgeEscapeScore(1,7));
