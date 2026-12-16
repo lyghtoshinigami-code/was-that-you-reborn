@@ -165,9 +165,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private int nextHuntRoute;
     private void resetSearch(){searchAnchor=null;}
     private float lockedBodyYaw;
-    private float steeringYaw;
-    private boolean steeredThisTick,runVisual;
-    private double strideSpeed;
+    private boolean runVisual;
     private Vec3 gazePoint;
     private static final EntityDataAccessor<Float> GAZE_YAW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> GAZE_PITCH=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.FLOAT);
@@ -713,35 +711,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         double factor=step/horizontal;
         return new Vec3(motion.x*factor,motion.y,motion.z*factor);
     }
-    /** V10 never magnifies vanilla displacement. Turn before accelerating, and
-     * project the requested motion onto the body heading to avoid skating sideways. */
+    /** Cap speed only. Vanilla MoveControl and navigation own direction and node arrival.
+     * Never project onto body yaw or stop at an arbitrary distance from a path node. */
     private Vec3 v10Stride(Vec3 motion){
+        if(!onGround()||isInWater()||isInLava())return motion;
         double horizontal=motion.horizontalDistance();
-        var path=getNavigation().getPath();
-        if(!onGround()||isInWater()||isInLava()||path==null||getNavigation().isDone()
-                ||path.getNextNodeIndex()>=path.getNodeCount()){
-            strideSpeed=0;
-            double cap=runIntent?PursuerMotionPolicy.RUN_STEP:PursuerMotionPolicy.WALK_STEP;
-            if(horizontal<=cap||horizontal<0.000001)return motion;
-            return new Vec3(motion.x*cap/horizontal,motion.y,motion.z*cap/horizontal);
-        }
-        Vec3 offset=path.getEntityPosAtNode(this,path.getNextNodeIndex()).subtract(position());
-        double distance=offset.horizontalDistance();
-        if(distance<0.08){strideSpeed=0;return new Vec3(0,motion.y,0);}
-        float desired=(float)Math.toDegrees(Math.atan2(-offset.x,offset.z));
-        if(!steeredThisTick){
-            steeringYaw=PursuerMotionPolicy.turn(steeringYaw,desired,runIntent?11f:16f);
-            steeredThisTick=true;
-        }
-        float error=Mth.wrapDegrees(desired-steeringYaw);
-        double limit=PursuerMotionPolicy.cornerLimit(runIntent,error);
-        if(stalking()&&!runIntent)limit=Math.min(limit,0.10);
-        double radians=Math.toRadians(steeringYaw);
-        double x=-Math.sin(radians),z=Math.cos(radians);
-        double forward=Math.max(0,motion.x*x+motion.z*z);
-        double wanted=Math.min(distance,Math.min(forward,limit));
-        strideSpeed=Math.min(wanted,strideSpeed+0.045);
-        return new Vec3(x*strideSpeed,motion.y,z*strideSpeed);
+        double cap=stalking()&&!runIntent?0.10:runIntent?PursuerMotionPolicy.RUN_STEP:PursuerMotionPolicy.WALK_STEP;
+        double factor=PursuerMotionPolicy.capFactor(horizontal,cap);
+        return new Vec3(motion.x*factor,motion.y,motion.z*factor);
     }
     @Override public void move(MoverType type,Vec3 movement){
         if(!level().isClientSide&&comparisonPreview())return;
@@ -891,7 +868,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         roam(searchAnchor);
     }
     private void holdPosition(){
-        getNavigation().stop();setRunIntent(false);strideSpeed=0;runVisual=false;setSpeed(0);setDeltaMovement(0,getDeltaMovement().y,0);entityData.set(LOCOMOTION,0);
+        getNavigation().stop();setRunIntent(false);runVisual=false;setSpeed(0);setDeltaMovement(0,getDeltaMovement().y,0);entityData.set(LOCOMOTION,0);
     }
     /** Prefer the lowest nonzero light on the reachable dark edge.
      * Distance breaks ties, so a stationary source never causes aimless wandering. */
@@ -1207,14 +1184,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         if(server){lightBlockedMovement=false;setSprinting(false);if(lightMode==3)setDeltaMovement(Vec3.ZERO);}
         Vec3 before=position();
-        if(server&&v10Model()){steeringYaw=yBodyRot;steeredThisTick=false;}
         super.tick();
         if(!server)return;
         double horizontalMotion=position().subtract(before).horizontalDistance();
-        if(v10Model()&&!targeting()&&!repelling()&&!transforming()&&attackPose==0&&lightMode!=2&&lightMode!=3&&uprightStage()==0&&!silenceIntro()){
-            // Vanilla head/body coupling must not redirect the V10 toward its gaze.
-            setYRot(steeringYaw);setYBodyRot(steeringYaw);setYHeadRot(steeringYaw);
-        }
         if(v10Model())runVisual=PursuerMotionPolicy.runningVisual(runVisual,runIntent,horizontalMotion);
         entityData.set(LOCOMOTION,horizontalMotion>0.008&&!targeting()&&!repelling()&&!transforming()?((v10Model()?runVisual:runIntent)?2:1):0);
         if(visualReactionCooldown>0)visualReactionCooldown--;

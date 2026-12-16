@@ -13,9 +13,14 @@ class PursuerMotionPolicyTest {
         assertEquals(0,cornerLimit(true,90),0.0001);
     }
     @Test void animationHasSpeedHysteresis(){
-        assertFalse(runningVisual(false,true,0.20));
-        assertTrue(runningVisual(true,true,0.20));
+        assertFalse(runningVisual(false,true,0.10));
+        assertTrue(runningVisual(true,true,0.10));
         assertFalse(runningVisual(true,false,0.34));
+    }
+    @Test void speedCapNeverAmplifiesOrCancelsLegalMotion(){
+        assertEquals(1,capFactor(0.001,RUN_STEP),0.000001);
+        assertEquals(1,capFactor(0.10,RUN_STEP),0.000001);
+        assertEquals(RUN_STEP,0.8*capFactor(0.8,RUN_STEP),0.000001);
     }
     @Test void headApproachesWithoutOvershoot(){
         assertEquals(8f,approach(0,65,8),0.001f);

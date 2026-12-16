@@ -20,7 +20,11 @@ public final class PursuerMotionPolicy {
         double base=running?RUN_STEP:WALK_STEP;
         return base*Math.max(0,Math.min(1,(75-angle)/55));
     }
+    /** Scalar cap cannot change direction or suppress a positive legal step. */
+    public static double capFactor(double horizontal,double cap){
+        return horizontal<=cap||horizontal<0.000001?1:cap/horizontal;
+    }
     public static boolean runningVisual(boolean previous,boolean requested,double step){
-        return requested&&step>=(previous?0.16:0.23);
+        return requested&&step>=(previous?0.09:0.12);
     }
 }
