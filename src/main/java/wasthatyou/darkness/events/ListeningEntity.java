@@ -197,7 +197,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     @Override protected net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose){
         if(entityData!=null&&v10Model())
-            return net.minecraft.world.entity.EntityDimensions.scalable(2.0f,4.5f).withEyeHeight(3.65f);
+            return net.minecraft.world.entity.EntityDimensions.scalable(PursuerNavigationSize.WIDTH,PursuerNavigationSize.HEIGHT).withEyeHeight(4.0f);
         if(entityData!=null&&v9Preview())
             return net.minecraft.world.entity.EntityDimensions.scalable(1.6f,uprightStage()==0?3.5f:4.35f).withEyeHeight(uprightStage()==0?2.85f:3.65f);
         return super.getDefaultDimensions(pose);
@@ -325,6 +325,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return targetMemory.active(tickCount)?PursuerLightRules.huntTolerance(adapted,PursuerAdaptation.repelThreshold(),acousticOnly()):adapted;
     }
     void markTemporary(){temporary=true;}
+    @Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level){
+        return new PursuerGroundNavigation(this,level);
+    }
     public ListeningEntity(EntityType<? extends ListeningEntity> type,Level level){
         super(type,level);
         moveControl=new MoveControl(this){
@@ -338,7 +341,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 super.tick();
             }
         };
-        if(!level.isClientSide)v9Preview(true);
+        if(!level.isClientSide){
+            v9Preview(true);
+            if(v10Model())getNavigation().setMaxVisitedNodesMultiplier(1.5f);
+        }
     }
     public static AttributeSupplier.Builder attributes(){
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
@@ -571,7 +577,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(position().subtract(point).horizontalDistance()<=2.8&&Math.abs(point.y-getY())<=1.6&&clearStrikeRay(point.add(0,0.5,0)))return true;
         // Ground navigation must terminate within striking distance of the actual noise.
         // A partial route beneath a flying source or across a wall is not enough.
-        Path path=getNavigation().createPath(BlockPos.containing(point),1);
+        Path path=createSizedPath(point,1);
         if(path==null||path.getNodeCount()==0||!darkPath(path))return false;
         Vec3 end=path.getEntityPosAtNode(this,path.getNodeCount()-1);
         if(end.subtract(point).horizontalDistance()>2.8||Math.abs(end.y-point.y)>1.6)return false;
@@ -689,7 +695,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                     ||!nightPatrol()&&PursuerHuntRules.avoidPatrol(bodyLight(destination),tolerance()))continue;
             Path path=route(destination);
             if(path!=null&&getNavigation().moveTo(path,PursuerHuntRules.PATROL_SPEED)){
-                roamGoal=destination;roamStall=0;
+                roamGoal=v10Model()?PursuerTerrain.groundPoint(this,path.getEntityPosAtNode(this,path.getNodeCount()-1)):destination;roamStall=0;
                 if(v10Model())roamRetry=0;
                 return true;
             }
@@ -896,6 +902,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         for(int i=1;i<=steps;i++){
             Vec3 sample=from.lerp(to,i/(double)steps);
             if(!inside(sample)||!level().hasChunkAt(BlockPos.containing(sample)))return false;
+            if(v10Model()&&!PursuerTerrain.loaded(this,sample))return false;
             if(level().getFluidState(BlockPos.containing(sample)).is(net.minecraft.tags.FluidTags.LAVA))return false;
             if(nightPatrol())continue;
             int next=bodyLight(sample);
@@ -965,6 +972,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         Vec3 from=position();
         for(int i=path.getNextNodeIndex();i<path.getNodeCount()&&i-path.getNextNodeIndex()<maxNodes;i++){
             Vec3 point=path.getEntityPosAtNode(this,i);
+            if(v10Model()){
+                point=PursuerTerrain.groundPoint(this,point);
+                if(!PursuerTerrain.clear(this,point))return false;
+                // Validate the swept body on flat legs. Native navigation handles vertical steps.
+                if(Math.abs(from.y-point.y)<=0.05&&!PursuerTerrain.flatClear(this,from,point,false))return false;
+            }
             if(!permittedSegment(from,point,safe,last))return false;
             if(!nightPatrol())last=bodyLight(point);
             from=point;
@@ -1012,7 +1025,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 if(++attempts>6)break orbit;
                 Path path=route(point);
                 if(path!=null&&getNavigation().moveTo(path,PursuerHuntRules.PATROL_SPEED)){
-                    roamGoal=point;roamStall=0;nightOrbitAngle=angle;nightOrbitStep++;
+                    roamGoal=v10Model()?PursuerTerrain.groundPoint(this,path.getEntityPosAtNode(this,path.getNodeCount()-1)):point;roamStall=0;nightOrbitAngle=angle;nightOrbitStep++;
                     if(v10Model())roamRetry=0;
                     return;
                 }
@@ -1038,6 +1051,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
      * handles uneven ground and ordinary steps. Never load chunks to probe terrain. */
     private boolean recoveryFootprint(Vec3 at){
         if(!inside(at)||!level().hasChunkAt(BlockPos.containing(at)))return false;
+        if(v10Model())return PursuerTerrain.stable(this,at);
         var box=getBoundingBox().move(at.subtract(position()));
         if(!level().noCollision(this,box))return false;
         double r=Math.max(0.15,getBbWidth()*0.5-0.15);
@@ -1255,10 +1269,28 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         return false;
     }
+    /** Convert a desired body center to the pathfinder's footprint anchor, not a player-sized block center. */
+    private Path createSizedPath(Vec3 target,int accuracy){
+        if(!v10Model())return getNavigation().createPath(BlockPos.containing(target),accuracy);
+        var goals=new java.util.LinkedHashSet<BlockPos>();
+        double offset=PursuerNavigationSize.nodeOffset(getBbWidth());
+        int lowX=Mth.floor(target.x-offset),lowZ=Mth.floor(target.z-offset);
+        for(int x=lowX;x<=lowX+1;x++)for(int z=lowZ;z<=lowZ+1;z++){
+            BlockPos node=new BlockPos(x,Mth.floor(target.y),z);
+            Vec3 center=new Vec3(x+offset,node.getY(),z+offset);
+            if(!inside(center)||!PursuerTerrain.loaded(this,center))continue;
+            center=PursuerTerrain.groundPoint(this,center);
+            if(!inside(center)||!PursuerTerrain.clear(this,center)||!PursuerTerrain.supported(this,center))continue;
+            if(!nightPatrol()&&bodyLight(center)>tolerance())continue;
+            goals.add(node);
+        }
+        if(goals.isEmpty())return null;
+        return getNavigation().createPath(goals,accuracy);
+    }
     private Path route(Vec3 target){
         if(!inside(target)||!level().hasChunkAt(BlockPos.containing(target)))return null;
         if(!nightPatrol()&&bodyLight(target)>tolerance())return null;
-        var path=getNavigation().createPath(BlockPos.containing(target.x,target.y,target.z),0);
+        var path=createSizedPath(target,0);
         if(path==null||!path.canReach())return null;
         if(usesFailedNode(path))return null;
         if(!darkPath(path))return null;
@@ -1277,7 +1309,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!inside(target)||!level().hasChunkAt(BlockPos.containing(target)))return null;
         int safe=tolerance();
         double initial=position().distanceTo(target);
-        Path direct=getNavigation().createPath(BlockPos.containing(target),0);
+        Path direct=createSizedPath(target,0);
         if(usefulHuntPath(direct,target,initial,safe))return direct;
         Path best=null;double bestDistance=initial-0.35;int attempts=0;
         // Bounded alternative approach points; never load chunks or teleport.
@@ -1290,7 +1322,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 Vec3 point=Vec3.atBottomCenterOf(at);
                 if(!inside(point)||bodyLight(point)>safe||point.distanceTo(target)>=bestDistance)continue;
                 if(++attempts>12)return best;
-                Path path=getNavigation().createPath(at,0);
+                Path path=createSizedPath(point,0);
                 if(!usefulHuntPath(path,target,initial,safe))continue;
                 double end=path.getEntityPosAtNode(this,path.getNodeCount()-1).distanceTo(target);
                 if(end<bestDistance){best=path;bestDistance=end;}
@@ -1521,22 +1553,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         double travel=Math.min(6.0,distance-2.7);
         Vec3 direction=new Vec3(delta.x/distance,0,delta.z/distance);
         Vec3 goal=position().add(direction.scale(travel));
-        int samples=Math.max(1,(int)Math.ceil(travel/0.5));
         int safe=tolerance(),startLight=bodyLight(position());
         if(!permittedSegment(position(),goal,safe,startLight)){
             directReason="light_or_region";directRetryUntil=tickCount+8;return false;
         }
-        for(int i=1;i<=samples;i++){
-            Vec3 offset=direction.scale(travel*i/samples);
-            var box=getBoundingBox().move(offset);
-            var feet=BlockPos.containing(position().add(offset).add(0,-0.08,0));
-            if(!level().hasChunkAt(feet)||level().getBlockState(feet).getCollisionShape(level(),feet).isEmpty()
-                    ||level().noCollision(this,box.move(0,-0.12,0))){
-                directReason="support";directRetryUntil=tickCount+8;return false;
-            }
-            if(!level().noCollision(this,box)){
-                directReason="collision";directRetryUntil=tickCount+8;return false;
-            }
+        if(!PursuerTerrain.flatClear(this,position(),goal,true)){
+            directReason="full_body_corridor";directRetryUntil=tickCount+8;return false;
         }
         if(!directPursuit){
             getNavigation().stop();roamGoal=null;plannedDestination=null;repath=0;
@@ -1615,7 +1637,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             +" evidence="+(evidence==null?"-":evidence.sense()+"@"+(tickCount-evidence.tick()))
             +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone()
             +" routeFailures="+routeFailures+" recovery="+(recoveryAnchor!=null&&tickCount<recoveryUntil)
-            +" failedNodes="+failedNodes.size(tickCount)+" direct="+directPursuit+" directReason="+directReason+" directGoal="+directGoal+" patrolSteered="+patrolSteered+" edgeEscape="+edgeEscapeGoal+" shortDrop="+shortDropGoal+" descent="+pendingDescent().orElse(null);
+            +" body="+getBbWidth()+"x"+getBbHeight()+" failedNodes="+failedNodes.size(tickCount)+" direct="+directPursuit+" directReason="+directReason+" directGoal="+directGoal+" patrolSteered="+patrolSteered+" edgeEscape="+edgeEscapeGoal+" shortDrop="+shortDropGoal+" descent="+pendingDescent().orElse(null);
     }
     // Operator probes use the normal checks and never read microphone data.
     boolean diagnose(ServerPlayer player,String action){
