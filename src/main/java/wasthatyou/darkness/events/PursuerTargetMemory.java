@@ -10,6 +10,10 @@ public final class PursuerTargetMemory<P> {
     private Evidence<P> last;
     public boolean active(long now){return last!=null&&now>=last.tick()&&now-last.tick()<RETENTION_TICKS;}
     public Evidence<P> current(long now){return active(now)?last:null;}
+    /** A remembered position may be investigated for longer than a continuous visual lock. */
+    public boolean tracking(long now){
+        return active(now)&&last.sense()==Sense.SIGHT&&now-last.tick()<=1;
+    }
     public boolean accepts(UUID player,long now){
         return !active(now)||last.player()==null||last.player().equals(player);
     }

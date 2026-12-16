@@ -1,6 +1,10 @@
 package wasthatyou.darkness;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.BlockItem;
@@ -46,7 +50,27 @@ public final class FunctionalDynamicLight {
         boolean wet=p.isUnderWater();
         return Math.max(emission(p.getMainHandItem(),wet),emission(p.getOffhandItem(),wet));
     }
+    /** A path expansion can sample hundreds of neighboring blocks in one
+     * server tick. Collect possible dropped emitters once per section, while
+     * retaining point-specific attenuation, masks and occlusion tests. */
+    public static final class ItemSamples {
+        private final Map<SectionPos,List<ItemEntity>> sections=new HashMap<>();
+        private ServerLevel world;
+        private long tick;
+        private List<ItemEntity> candidates(ServerLevel level,BlockPos pos){
+            if(world!=level||tick!=level.getGameTime()){
+                world=level;tick=level.getGameTime();sections.clear();
+            }
+            var section=SectionPos.of(pos);
+            if(sections.size()>=64&&!sections.containsKey(section))sections.clear();
+            return sections.computeIfAbsent(section,s->level.getEntitiesOfClass(ItemEntity.class,
+                    new AABB(s.origin()).expandTowards(15,15,15).inflate(12),i->dropped(i)>0));
+        }
+    }
     public static int blockLight(ServerLevel level,BlockPos pos){
+        return blockLight(level,pos,null);
+    }
+    public static int blockLight(ServerLevel level,BlockPos pos,ItemSamples cache){
         if(!level.hasChunkAt(pos)||BlackoutLighting.masked(level.getLightEngine(),pos))return 0;
         int best=level.getBrightness(LightLayer.BLOCK,pos);
         if(best>=15)return 15;
@@ -65,7 +89,9 @@ public final class FunctionalDynamicLight {
         }
         // Local entity-section query: no global item scan, no loading chunks.
         if(best<12){
-            for(ItemEntity item:level.getEntitiesOfClass(ItemEntity.class,new AABB(pos).inflate(12),i->i.isAlive())){
+            var items=cache==null?level.getEntitiesOfClass(ItemEntity.class,new AABB(pos).inflate(12),ItemEntity::isAlive)
+                    :cache.candidates(level,pos);
+            for(ItemEntity item:items){
                 int source=dropped(item);if(source<=best)continue;
                 if(BlackoutLighting.masked(level.getLightEngine(),item.blockPosition()))continue;
                 Vec3 origin=item.position().add(0,0.15,0);

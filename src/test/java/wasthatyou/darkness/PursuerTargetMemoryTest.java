@@ -23,4 +23,14 @@ class PursuerTargetMemoryTest {
         assertNull(m.current(700));
         m.clear();assertFalse(m.active(300));
     }
+    @Test void olderVisualEvidenceDoesNotBypassReacquisition(){
+        var m=new PursuerTargetMemory<String>();
+        var id=UUID.randomUUID();
+        m.observe(id,"at door",100,Sense.SIGHT);
+        assertTrue(m.tracking(101));
+        assertFalse(m.tracking(102));
+        assertEquals("at door",m.current(110).position());
+        m.observe(id,"in hall",111,Sense.SOUND);
+        assertFalse(m.tracking(111));
+    }
 }

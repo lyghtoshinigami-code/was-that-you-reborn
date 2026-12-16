@@ -11,8 +11,14 @@ import wasthatyou.darkness.events.PursuerExplorer.Cell;
 /** Each dimension owns its own navigation history, shared by Pursuer manifestations. */
 final class PursuerSpatialStore extends SavedData {
     final PursuerSpatialMemory memory=new PursuerSpatialMemory();
+    static final String KEY="wty_pursuer_spatial";
+    private static final Factory<PursuerSpatialStore> FACTORY=
+            new Factory<>(PursuerSpatialStore::new,PursuerSpatialStore::load,null);
     static PursuerSpatialStore get(ServerLevel level){
-        return level.getDataStorage().computeIfAbsent(new Factory<>(PursuerSpatialStore::new,PursuerSpatialStore::load,null),"wty_pursuer_spatial");
+        return get(level.getDataStorage());
+    }
+    static PursuerSpatialStore get(net.minecraft.world.level.storage.DimensionDataStorage data){
+        return data.computeIfAbsent(FACTORY,KEY);
     }
     private static Cell cell(CompoundTag tag,String prefix){
         return new Cell(tag.getInt(prefix+"X"),tag.getInt(prefix+"Y"),tag.getInt(prefix+"Z"));

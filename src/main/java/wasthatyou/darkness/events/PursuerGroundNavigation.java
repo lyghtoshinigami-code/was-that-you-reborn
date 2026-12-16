@@ -2,6 +2,9 @@ package wasthatyou.darkness.events;
 
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.level.Level;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.Vec3;
 
@@ -15,6 +18,15 @@ final class PursuerGroundNavigation extends GroundPathNavigation {
     @Override public void stop(){
         super.stop();
         hasDelayedRecomputation=false;
+    }
+    @Override protected Path createPath(Set<BlockPos> targets,int range,boolean above,int accuracy,float distance){
+        if(!pursuer.v10Model()||path==null)return super.createPath(targets,range,above,accuracy,distance);
+        // Vanilla may reuse the current path by comparing a prior probe's
+        // targetPos. Keep an unrelated active patrol out of a sensory probe.
+        Path committed=path;
+        path=null;
+        try{return super.createPath(targets,range,above,accuracy,distance);}
+        finally{path=committed;}
     }
     @Override public void recomputePath(){
         // Vanilla's targetPos can belong to a rejected speculative path. V10 validates
@@ -67,7 +79,7 @@ final class PursuerGroundNavigation extends GroundPathNavigation {
         // independent timeout can invalidate the route before that sample.
     }
 
-    private void shortenFlatTurn(Vec3 current,net.minecraft.world.level.pathfinder.Path active){
+    private void shortenFlatTurn(Vec3 current,Path active){
         int first=active.getNextNodeIndex();
         int limit=Math.min(first+8,active.getNodeCount()-1);
         int turn=-1,far=first;

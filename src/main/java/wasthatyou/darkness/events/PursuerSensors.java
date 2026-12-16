@@ -20,6 +20,7 @@ import wasthatyou.darkness.FunctionalDynamicLight;
 final class PursuerSensors {
     private final ListeningEntity mob;
     private final Map<BlockPos,Integer> samples=new HashMap<>();
+    private final FunctionalDynamicLight.ItemSamples items=new FunctionalDynamicLight.ItemSamples();
     private long sampleTick=Long.MIN_VALUE;
     private record FootSample(Vec3 position,long tick){}
     private final Map<UUID,FootSample> footsteps=new HashMap<>();
@@ -53,16 +54,17 @@ final class PursuerSensors {
         Vec3 unit=direction.normalize();
         double dot=direction.lengthSqr()<0.000001?1:Math.max(unit.dot(headForward),unit.dot(bodyForward));
         // At close range peripheral awareness does not depend on the animated head yaw.
-        return distance<=36?visibleBody(p):PursuerPerception.canAcquire(false,true,distance,visibleBody(p),dot);
+        return (distance<=36||dot>=PursuerHuntRules.VISION_DOT)&&visibleBody(p);
     }
     /** Keep a confirmed target while actually visible. A heard identity alone is not confirmation. */
     ServerPlayer visualTarget(ServerPlayer tracked,ServerPlayer heard,boolean scan,Predicate<ServerPlayer> eligible){
         if(track(tracked,eligible))return tracked;
-        if(acquire(heard,eligible))return heard;
+        if(heard!=tracked&&acquire(heard,eligible))return heard;
         if(!scan||mob.acousticOnly()||!(mob.level() instanceof ServerLevel level))return null;
         ServerPlayer best=null;
         double nearest=Double.POSITIVE_INFINITY;
         for(ServerPlayer p:level.players()){
+            if(p==heard||p==tracked)continue;
             double d=mob.distanceToSqr(p);
             if(d<nearest&&acquire(p,eligible)){nearest=d;best=p;}
         }
@@ -85,7 +87,7 @@ final class PursuerSensors {
             if(prior==null||now-prior.tick()<1||now-prior.tick()>PursuerHuntRules.HEARING_SAMPLE_TICKS+2)continue;
             Vec3 delta=position.subtract(prior.position());
             // Server onGround may briefly be false at steps/slabs. Verify physical support as a fallback.
-            boolean supported=p.onGround()||!level.noCollision(p,p.getBoundingBox().move(0,-0.16,0));
+            boolean supported=p.onGround()||level.getBlockCollisions(p,p.getBoundingBox().move(0,-0.16,0)).iterator().hasNext();
             if(Math.abs(delta.y)>1.5||!PursuerPerception.walkingSample(true,p.isShiftKeyDown(),
                     supported&&!p.getAbilities().flying&&!p.isPassenger(),delta.horizontalDistanceSqr()))continue;
             double range=PursuerHuntRules.hearingRange(true,p.isSprinting())*mob.hearingMultiplier();
@@ -99,11 +101,12 @@ final class PursuerSensors {
     int light(BlockPos pos){
         long now=mob.level().getGameTime();
         if(now!=sampleTick){samples.clear();sampleTick=now;}
+        if(samples.size()>=4096&&!samples.containsKey(pos))return sample(pos);
         return samples.computeIfAbsent(pos.immutable(),this::sample);
     }
     private int sample(BlockPos pos){
         if(!(mob.level() instanceof ServerLevel level)||!level.hasChunkAt(pos))return DarknessRuntime.safeLightThreshold();
-        return DarknessRules.effectiveLight(FunctionalDynamicLight.blockLight(level,pos),
+        return DarknessRules.effectiveLight(FunctionalDynamicLight.blockLight(level,pos,items),
                 level.getBrightness(LightLayer.SKY,pos),level.getDayTime());
     }
     int light(Vec3 pos){
