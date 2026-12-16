@@ -3,7 +3,14 @@ package wasthatyou.darkness.events;
 /** Pure locomotion controls for the V10 Minecraft rig. */
 public final class PursuerMotionPolicy {
     public static final double WALK_STEP=3.5/20.0, RUN_STEP=6.8/20.0;
+    public static final float TURN_ENTRY_SPEED=3.5f, TURN_PLANT_SPEED=1.5f;
+    public static final int TURN_ENTRY_WINDOW=6;
     private PursuerMotionPolicy(){}
+    /** Require recent momentum and braking before playing the planted turn. */
+    public static boolean predatoryTurn(float speed,int ticksSinceFast,float yawChange){
+        return speed>=0&&speed<=TURN_PLANT_SPEED&&ticksSinceFast>=0&&ticksSinceFast<=TURN_ENTRY_WINDOW
+                &&Math.abs(wrap(yawChange))>=65;
+    }
     public static float approach(float current,float target,float step){
         return current+Math.max(-step,Math.min(step,target-current));
     }

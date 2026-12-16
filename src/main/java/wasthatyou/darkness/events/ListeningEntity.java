@@ -154,6 +154,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private static final EntityDataAccessor<Integer> ATTACK_POSE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> LOCOMOTION=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Float> MOTION_SPEED=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> VISUAL_CONFIRMED=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> LIGHT_BEHAVIOR=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> EYE_LEVEL=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
@@ -228,7 +229,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0).add(Attributes.STEP_HEIGHT,0.6);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(GAZE_YAW,0f);builder.define(GAZE_PITCH,0f);builder.define(GAZE_WEIGHT,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(GAZE_YAW,0f);builder.define(GAZE_PITCH,0f);builder.define(GAZE_WEIGHT,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(MOTION_SPEED,0f);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     public boolean restingPose(){
         return entityData.get(LOCOMOTION)==0&&entityData.get(LIGHT_BEHAVIOR)==0
@@ -239,6 +240,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return acousticOnly()||repelling()||transforming()?0:entityData.get(EYE_LEVEL)/20f;
     }
     public boolean runningAnimation(){return entityData.get(LOCOMOTION)==2;}
+    /** Actual horizontal displacement, in blocks per second, replicated to the renderer. */
+    public float motionSpeed(){return entityData.get(MOTION_SPEED);}
     private void setRunIntent(boolean value){runIntent=value;setSprinting(false);}
     public boolean lightRoaring(){return entityData.get(LIGHT_BEHAVIOR)==3;}
     public boolean lightFleeing(){int mode=entityData.get(LIGHT_BEHAVIOR);return mode==1||mode==4;}
@@ -1205,7 +1208,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         super.tick();
         if(!server)return;
         double horizontalMotion=position().subtract(before).horizontalDistance();
-        if(v10Model())runVisual=PursuerMotionPolicy.runningVisual(runVisual,runIntent,horizontalMotion);
+        if(v10Model()){
+            entityData.set(MOTION_SPEED,(float)(horizontalMotion*20));
+            runVisual=PursuerMotionPolicy.runningVisual(runVisual,runIntent,horizontalMotion);
+        }
         entityData.set(LOCOMOTION,horizontalMotion>0.008&&!targeting()&&!repelling()&&!transforming()?((v10Model()?runVisual:runIntent)?2:1):0);
         if(visualReactionCooldown>0)visualReactionCooldown--;
         if(!ManifestationController.owns(this)){discard();return;}

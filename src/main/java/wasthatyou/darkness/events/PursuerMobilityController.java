@@ -12,6 +12,7 @@ public final class PursuerMobilityController extends AnimationController<Listeni
     private static final RawAnimation[] DEMO = {STUMBLE, TURN, STOP};
     private double clipTick;
     private int lastTick = -100, lastMotion, turnStart, cooldown, demoIndex;
+    private int lastFastTick = -10000;
     private float yaw;
     private double peak;
     private boolean grounded, demo;
@@ -47,6 +48,7 @@ public final class PursuerMobilityController extends AnimationController<Listeni
     RawAnimation select(ListeningEntity mob, int motion) {
         int now = mob.tickCount;
         boolean ground = mob.onGround();
+        float speed = mob.motionSpeed();
         if (active != null && (getCurrentRawAnimation() != active || finished())) active = null;
         if (now - lastTick > 3 || now < lastTick) {
             active = null;
@@ -55,14 +57,21 @@ public final class PursuerMobilityController extends AnimationController<Listeni
             lastMotion = motion;
             turnStart = now;
             yaw = mob.yBodyRot;
+            lastFastTick = -10000;
         }
+        if (ground && speed >= PursuerMotionPolicy.TURN_ENTRY_SPEED) lastFastTick = now;
+        if (active == TURN && speed > PursuerMotionPolicy.TURN_PLANT_SPEED) active = null;
         if (motion == 2 || (motion > 0 && mob.stalking()) || !ground) {
             active = null;
         } else if (active == null && now >= cooldown) {
             if (!grounded && peak - mob.getY() >= 1.25) active = STUMBLE;
             else if (lastMotion == 2 && motion == 0) active = STOP;
-            else if (Math.abs(Mth.wrapDegrees(mob.yBodyRot - yaw)) >= 65) active = TURN;
-            if (active != null) cooldown = now + 34;
+            else if (PursuerMotionPolicy.predatoryTurn(speed, now - lastFastTick,
+                    Mth.wrapDegrees(mob.yBodyRot - yaw))) active = TURN;
+            if (active != null) {
+                cooldown = now + 34;
+                if (active == TURN) lastFastTick = -10000;
+            }
         }
         if (now - turnStart >= 5 || active != null) {
             turnStart = now;

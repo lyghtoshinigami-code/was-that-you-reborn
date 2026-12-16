@@ -22,6 +22,13 @@ class PursuerMotionPolicyTest {
         assertEquals(1,capFactor(0.10,RUN_STEP),0.000001);
         assertEquals(RUN_STEP,0.8*capFactor(0.8,RUN_STEP),0.000001);
     }
+    @Test void predatoryTurnRequiresRecentSpeedAndBraking(){
+        assertTrue(predatoryTurn(1.2f,3,80));
+        assertFalse(predatoryTurn(3.6f,1,80));
+        assertFalse(predatoryTurn(0.2f,7,90));
+        assertFalse(predatoryTurn(1.2f,3,30));
+        assertTrue(predatoryTurn(0f,6,-75));
+    }
     @Test void headApproachesWithoutOvershoot(){
         assertEquals(8f,approach(0,65,8),0.001f);
         assertEquals(2f,approach(0,2,8),0.001f);
