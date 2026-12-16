@@ -58,6 +58,15 @@ class PursuerMotionPolicyTest {
         assertEquals(1.25,steeringSpeed(true,0,6),0.0001);
         assertTrue(steeringSpeed(true,0,0.5)<steeringSpeed(true,0,6));
     }
+    @Test void patrolTurnsGraduallyWithoutReversingMomentum(){
+        assertEquals(16f,patrolTurnDelta(0,90),0.0001f);
+        assertEquals(2f,patrolTurnDelta(179,-179),0.0001f);
+        assertEquals(0,patrolSpeed(false,90),0.0001);
+        assertEquals(0.48,patrolSpeed(false,0),0.0001);
+        assertTrue(preferPatrolGoal(5,60));
+        assertFalse(preferPatrolGoal(5,170));
+        assertFalse(preferPatrolGoal(1,0));
+    }
     @Test void headApproachesWithoutOvershoot(){
         assertEquals(8f,approach(0,65,8),0.001f);
         assertEquals(2f,approach(0,2,8),0.001f);

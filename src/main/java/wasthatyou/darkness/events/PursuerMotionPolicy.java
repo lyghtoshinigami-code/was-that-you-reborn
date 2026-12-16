@@ -31,6 +31,17 @@ public final class PursuerMotionPolicy {
         double approach=Math.min(1,Math.max(0,remaining/1.8));
         return (running?1.25:0.48)*alignment*approach;
     }
+    public static float patrolTurnDelta(float current,float target){
+        return approach(0,wrap(target-current),16);
+    }
+    public static double patrolSpeed(boolean stalking,float error){
+        double angle=Math.abs(wrap(error));
+        double alignment=angle>=70?0:Math.max(0.15,1-angle/70.0);
+        return (stalking?0.30:0.48)*alignment;
+    }
+    public static boolean preferPatrolGoal(double distance,float angle){
+        return distance>=3.0&&Math.abs(wrap(angle))<=100;
+    }
     public static final float TURN_ENTRY_SPEED=3.5f, TURN_PLANT_SPEED=1.5f;
     public static final int TURN_ENTRY_WINDOW=6;
     private PursuerMotionPolicy(){}

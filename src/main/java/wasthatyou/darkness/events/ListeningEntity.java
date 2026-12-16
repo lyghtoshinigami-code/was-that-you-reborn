@@ -224,6 +224,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private int boundaryAge,ignoreUntil,previousBodyLight=-1,eyeGrace,lightMode,modeAge;
     private boolean runIntent;
     private boolean directPursuit;
+    private boolean patrolSteered;
     private Vec3 directGoal;
     private int directRetryUntil;
     private String directReason="idle";
@@ -247,6 +248,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         moveControl=new MoveControl(this){
             @Override public void tick(){
                 if(directPursuit&&directGoal!=null){tickDirectSteering();return;}
+                if(operation==Operation.MOVE_TO&&canSteerPatrol(wantedY)){
+                    operation=Operation.WAIT;
+                    tickPatrolSteering(new Vec3(wantedX,wantedY,wantedZ));return;
+                }
                 super.tick();
             }
         };
@@ -295,6 +300,34 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             double forward=Math.max(0,velocity.x*x+velocity.z*z)*0.30;
             setDeltaMovement(x*forward,velocity.y,z*forward);
         }
+    }
+    /** Use the same single-owner steering concept for flat patrol segments.
+     * Vanilla still handles jumping, steps, swimming and all other movement modes. */
+    private boolean canSteerPatrol(double wantedY){
+        return v10Model()&&roamGoal!=null&&!runIntent&&!getNavigation().isDone()
+            &&lightMode==0&&!targeting()&&!repelling()&&!transforming()&&attackPose==0
+            &&uprightStage()==0&&onGround()&&!isInWater()&&!isInLava()
+            &&!horizontalCollision&&Math.abs(wantedY-getY())<=0.25;
+    }
+    private void tickPatrolSteering(Vec3 waypoint){
+        patrolSteered=true;
+        Vec3 delta=waypoint.subtract(position());
+        double distance=delta.horizontalDistance();
+        if(distance<0.05){
+            setSpeed(0);setZza(0);setXxa(0);setDeltaMovement(0,getDeltaMovement().y,0);return;
+        }
+        float desired=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        float old=getYRot(),yaw=old+PursuerMotionPolicy.patrolTurnDelta(old,desired);
+        setYRot(yaw);setYBodyRot(yaw);setYHeadRot(yaw);
+        float error=Mth.wrapDegrees(desired-yaw);
+        double speed=PursuerMotionPolicy.patrolSpeed(stalking(),error);
+        setXxa(0);setSpeed((float)(speed*getAttributeValue(Attributes.MOVEMENT_SPEED)));
+        // Old momentum cannot carry the body backwards after a new waypoint.
+        Vec3 velocity=getDeltaMovement();
+        double radians=Math.toRadians(yaw),x=-Math.sin(radians),z=Math.cos(radians);
+        double forward=Math.max(0,velocity.x*x+velocity.z*z);
+        if(Math.abs(error)>35)forward*=0.25;
+        setDeltaMovement(x*forward,velocity.y,z*forward);
     }
     public boolean lightRoaring(){return entityData.get(LIGHT_BEHAVIOR)==3;}
     public boolean lightFleeing(){int mode=entityData.get(LIGHT_BEHAVIOR);return mode==1||mode==4;}
@@ -561,7 +594,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 q=q.above(dy);
                 if(!level().hasChunkAt(q)||!level().hasChunkAt(q.below())||!level().getBlockState(q.below()).isSolidRender(level(),q.below()))continue;
                 destination=Vec3.atBottomCenterOf(q);
-            }else destination=DefaultRandomPos.getPos(this,7,3);
+            }else{
+                destination=DefaultRandomPos.getPos(this,v10Model()?10:7,3);
+                if(v10Model()&&destination!=null&&attempt<5){
+                    Vec3 d=destination.subtract(position());
+                    float desired=(float)Math.toDegrees(Math.atan2(-d.x,d.z));
+                    if(!PursuerMotionPolicy.preferPatrolGoal(d.horizontalDistance(),Mth.wrapDegrees(desired-getYRot())))continue;
+                }
+            }
             if(destination==null||!inside(destination)||position().distanceToSqr(destination)<2.25
                     ||!nightPatrol()&&PursuerHuntRules.avoidPatrol(bodyLight(destination),tolerance()))continue;
             Path path=route(destination);
@@ -1219,7 +1259,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             +" evidence="+(evidence==null?"-":evidence.sense()+"@"+(tickCount-evidence.tick()))
             +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone()
             +" routeFailures="+routeFailures+" recovery="+(recoveryAnchor!=null&&tickCount<recoveryUntil)
-            +" failedNodes="+failedNodes.size(tickCount)+" direct="+directPursuit+" directReason="+directReason+" directGoal="+directGoal;
+            +" failedNodes="+failedNodes.size(tickCount)+" direct="+directPursuit+" directReason="+directReason+" directGoal="+directGoal+" patrolSteered="+patrolSteered;
     }
     // Operator probes use the normal checks and never read microphone data.
     boolean diagnose(ServerPlayer player,String action){
@@ -1336,12 +1376,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         if(server){lightBlockedMovement=false;setSprinting(false);if(lightMode==3)setDeltaMovement(Vec3.ZERO);}
         Vec3 before=position();
+        patrolSteered=false;
         if(server&&v10Model())tuneV10Navigation();
         super.tick();
         if(!server)return;
         // BodyRotationControl may infer yaw from residual momentum; in direct mode
         // present the actual steering yaw without ever overwriting movement yaw.
-        if(directPursuit&&!repelling()&&!transforming()){
+        if((directPursuit||patrolSteered)&&!repelling()&&!transforming()){
             setYBodyRot(getYRot());setYHeadRot(getYRot());
         }
         double horizontalMotion=position().subtract(before).horizontalDistance();
