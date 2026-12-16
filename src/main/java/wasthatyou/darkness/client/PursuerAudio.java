@@ -24,7 +24,7 @@ final class PursuerAudio {
     private static final HashSet<UUID> roaring=new HashSet<>();
     private static ClientLevel world;
     private PursuerAudio(){}
-    static void reset(){steps.clear();recoilPlayed=null;roaring.clear();world=null;warnedMissingStoneStep=false;playedStoneStep=false;}
+    static void reset(){steps.clear();PursuerJawAudio.reset();recoilPlayed=null;roaring.clear();world=null;warnedMissingStoneStep=false;playedStoneStep=false;}
     private static void ensureWorld(Minecraft mc){if(mc.level!=world){reset();world=mc.level;}}
     static void recoil(Minecraft mc,ListeningEntity mob,boolean rendering){
         ensureWorld(mc);
@@ -115,6 +115,13 @@ final class PursuerAudio {
         float gain=running?0.69f:mob.stalking()?0.35f:0.62f;
         emit(mc,mob,ResourceLocation.fromNamespaceAndPath(ns,"darkness.scatter.heavy_step"),gain,pitch);
         emit(mc,mob,ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.scatter.heavy_chain"),gain*0.16f,pitch*0.95f);
+    }
+    static void jawImpact(Minecraft mc,ListeningEntity mob){
+        if(mc.player==null||!DarknessClient.terrorSoundsEnabled()||mob.distanceToSqr(mc.player)>32*32)return;
+        // One non-looping positional sound. Minecraft picks exactly one of the four equally weighted samples.
+        mc.getSoundManager().play(new SimpleSoundInstance(ResourceLocation.fromNamespaceAndPath("was-that-you","pursuer.v10.jaw_impact"),
+            SoundSource.MASTER,0.85f,1.0f,RandomSource.create(),false,0,
+            SoundInstance.Attenuation.LINEAR,mob.getX(),mob.getEyeY(),mob.getZ(),false));
     }
     private static void emit(Minecraft mc,ListeningEntity mob,ResourceLocation id,float gain,float pitch){
         mc.getSoundManager().play(new SimpleSoundInstance(id,SoundSource.MASTER,gain,pitch,RandomSource.create(),false,0,

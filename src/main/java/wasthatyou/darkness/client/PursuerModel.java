@@ -46,6 +46,7 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
     @Override public void setCustomAnimations(ListeningEntity entity,long instanceId,AnimationState<ListeningEntity> state){
         super.setCustomAnimations(entity,instanceId,state);
         if(entity.v10Model()){
+            PursuerJawAudio.sample(entity,instanceId,getAnimationResource(entity),state.getPartialTick());
             if(entity.acousticOnly()||entity.repelling()||entity.transforming()||entity.comparisonPreview()
                     ||entity.attackPoseTicks()>0||entity.silenceIntro()||entity.lightRoaring()||entity.lightFleeing())return;
             // The V10 run asset has no root yaw track. Do not carry yaw from a previous turn clip.
