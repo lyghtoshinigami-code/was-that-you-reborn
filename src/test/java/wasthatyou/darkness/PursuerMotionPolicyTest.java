@@ -35,10 +35,10 @@ class PursuerMotionPolicyTest {
         assertFalse(predatoryTurn(1.2f,3,30));
         assertTrue(predatoryTurn(0f,6,-75));
     }
-    @Test void nativeNavigationSlowsButNeverCancelsSharpTurns(){
+    @Test void nativeNavigationKeepsGaitSpeedOnCorners(){
         assertEquals(RUN_MODIFIER,navigationSpeed(true,false,0),0.00001);
-        assertTrue(navigationSpeed(true,false,90)>0);
-        assertTrue(navigationSpeed(true,false,90)<navigationSpeed(true,false,0));
+        assertEquals(RUN_MODIFIER,navigationSpeed(true,false,90),0.00001);
+        assertEquals(WALK_MODIFIER,navigationSpeed(false,false,60),0.00001);
         assertTrue(navigationSpeed(false,true,0)<navigationSpeed(false,false,0));
     }
     @Test void visibleRouteRefreshesIfTargetMovesFar(){
@@ -47,11 +47,10 @@ class PursuerMotionPolicyTest {
         assertFalse(keepVisualRoute(2,4.1));
         assertFalse(keepVisualRoute(0,2));
     }
-    @Test void directChaseBrakesWhenFacingAwayOrNearTarget(){
+    @Test void directChaseMaintainsGaitUntilArrival(){
         assertEquals(RUN_MODIFIER,directSpeed(true,0,8),0.00001);
-        assertTrue(directSpeed(true,90,8)>0);
-        assertTrue(directSpeed(true,90,8)<directSpeed(true,0,8));
-        assertTrue(directSpeed(false,0,3.1)<directSpeed(false,0,6));
+        assertEquals(RUN_MODIFIER,directSpeed(true,90,8),0.00001);
+        assertEquals(WALK_MODIFIER,directSpeed(false,0,3.1),0.00001);
     }
     @Test void directSteeringTurnsAcrossWrapAndCanResumeAfterBraking(){
         assertEquals(2f,directTurnDelta(179,-179),0.0001f);
@@ -61,13 +60,16 @@ class PursuerMotionPolicyTest {
         assertEquals(0f,wrap(180-yaw),0.0001f);
         assertEquals(0,steeringSpeed(true,90,6),0.0001);
         assertEquals(RUN_MODIFIER,steeringSpeed(true,0,6),0.0001);
-        assertTrue(steeringSpeed(true,0,0.5)<steeringSpeed(true,0,6));
+        assertEquals(RUN_MODIFIER,steeringSpeed(true,0,0.5),0.0001);
+        assertEquals(RUN_MODIFIER,steeringSpeed(true,60,6),0.0001);
+        assertEquals(0,steeringSpeed(true,0,0.01),0.0001);
     }
     @Test void patrolTurnsGraduallyWithoutReversingMomentum(){
         assertEquals(16f,patrolTurnDelta(0,90),0.0001f);
         assertEquals(2f,patrolTurnDelta(179,-179),0.0001f);
         assertEquals(0,patrolSpeed(false,90),0.0001);
         assertEquals(WALK_MODIFIER,patrolSpeed(false,0),0.0001);
+        assertEquals(WALK_MODIFIER,patrolSpeed(false,60),0.0001);
         assertTrue(preferPatrolGoal(5,60));
         assertFalse(preferPatrolGoal(5,170));
         assertFalse(preferPatrolGoal(1,0));

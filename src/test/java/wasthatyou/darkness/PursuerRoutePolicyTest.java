@@ -29,10 +29,10 @@ class PursuerRoutePolicyTest {
         assertEquals(2*Math.PI,sweepAngle(0,5),0.0001);
     }
     @Test void uprightListeningRequiresCompletedPatrolAndCooldown(){
-        assertFalse(patrolStandReady(599,600,30,true));
-        assertFalse(patrolStandReady(600,600,3,true));
-        assertFalse(patrolStandReady(600,600,20,false));
-        assertTrue(patrolStandReady(600,600,20,true));
+        assertFalse(patrolStandReady(1799,1800,50,true));
+        assertFalse(patrolStandReady(1800,1800,49,true));
+        assertFalse(patrolStandReady(1800,1800,50,false));
+        assertTrue(patrolStandReady(1800,1800,50,true));
     }
     @Test void ordinaryDropIsSeparateFromFutureDescent(){
         assertTrue(ordinaryDrop(1));

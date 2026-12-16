@@ -11,34 +11,25 @@ public final class PursuerMotionPolicy {
         return shiftSquared<=1.0||(remaining>0&&shiftSquared<=4.0);
     }
     public static double navigationSpeed(boolean running,boolean stalking,float yawError){
-        double base=running?RUN_MODIFIER:stalking?STALK_MODIFIER:WALK_MODIFIER;
-        double corner=1-0.45*Math.min(1,Math.abs(wrap(yawError))/90.0);
-        return base*corner;
+        return running?RUN_MODIFIER:stalking?STALK_MODIFIER:WALK_MODIFIER;
     }
-    /** Use a lower native speed while facing away or approaching the stop radius. */
+    /** No distance-dependent slowing. The caller owns the arrival radius. */
     public static double directSpeed(boolean running,float yawError,double distance){
-        double alignment=1-0.70*Math.min(1,Math.abs(wrap(yawError))/90.0);
-        double approach=Math.max(0.35,Math.min(1,(distance-2.7)/2.5));
-        return (running?RUN_MODIFIER:WALK_MODIFIER)*alignment*approach;
+        return running?RUN_MODIFIER:WALK_MODIFIER;
     }
     /** Continuous shortest-arc turn; do not wrap the accumulated entity yaw. */
     public static float directTurnDelta(float current,float target){
         return approach(0,wrap(target-current),24);
     }
-    /** Brake to turn in place only while substantially misaligned. */
+    /** Maintain gait speed; only a reversal or actual arrival may stop input. */
     public static double steeringSpeed(boolean running,float yawError,double remaining){
-        double error=Math.abs(wrap(yawError));
-        double alignment=error>=70?0:Math.max(0.15,1-error/70.0);
-        double approach=Math.min(1,Math.max(0,remaining/1.8));
-        return (running?RUN_MODIFIER:WALK_MODIFIER)*alignment*approach;
+        return remaining<=0.05||Math.abs(wrap(yawError))>=90?0:running?RUN_MODIFIER:WALK_MODIFIER;
     }
     public static float patrolTurnDelta(float current,float target){
         return approach(0,wrap(target-current),16);
     }
     public static double patrolSpeed(boolean stalking,float error){
-        double angle=Math.abs(wrap(error));
-        double alignment=angle>=70?0:Math.max(0.15,1-angle/70.0);
-        return (stalking?STALK_MODIFIER:WALK_MODIFIER)*alignment;
+        return Math.abs(wrap(error))>=90?0:stalking?STALK_MODIFIER:WALK_MODIFIER;
     }
     public static boolean preferPatrolGoal(double distance,float angle){
         return distance>=3.0&&Math.abs(wrap(angle))<=100;
