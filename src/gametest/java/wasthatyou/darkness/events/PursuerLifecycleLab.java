@@ -19,6 +19,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.storage.DimensionDataStorage;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
@@ -78,6 +79,10 @@ public final class PursuerLifecycleLab implements FabricGameTest {
                 spawn(false);
                 mob.hear(start.add(50.01,0,0),null);
                 check(evidence()==null,"Normal hearing exceeded 50");
+                mob.hear(start.add(50,0,0),null);
+                check(start.add(50,0,0).equals(evidence()),"Normal hearing fell short of 50");
+                spawn(false);
+                check(evidence()==null,"New body inherited an old target");
                 mob.hear(start.add(1,0,0),null);
             }
             if(t>10&&t<=80&&t%3==0&&mob.uprightStage()==0&&!stood){
@@ -133,6 +138,10 @@ public final class PursuerLifecycleLab implements FabricGameTest {
             if(t>102&&mob.position().distanceTo(sound)<2.8){
                 check(mob.onGround(),"Arrived off ground");
                 verifyStorage();
+                var learned=PursuerSpatialStore.get(level).memory.transitions();
+                spawn(false);
+                check(evidence()==null&&PursuerSpatialStore.get(level).memory.transitions().equals(learned),
+                        "New body lost map or inherited target");
                 mob.discard();test.succeed();
             }
             if(t==390)test.fail("Did not recover after opening");
@@ -165,6 +174,36 @@ public final class PursuerLifecycleLab implements FabricGameTest {
 
     @AfterBatch(batch="boat")
     public void cleanupBoat(ServerLevel world){ManifestationController.stop();}
+
+    @GameTest(template="wty-lab:arena",batch="clearance",timeoutTicks=60,skyAccess=true)
+    public void clearance(GameTestHelper helper){
+        arena(helper);
+        helper.runAtTickTime(10,()->{
+            spawn(false);
+            // The last toe on x=9 supports the full body until its center passes x=10.
+            for(int y=5;y<=8;y++)for(int z=11;z<=12;z++)test.setBlock(9,y,z,STONE);
+            Vec3 landing=start.add(7,0,0),lip=start.add(6,4,0);
+            check(PursuerTerrain.supported(mob,lip)&&PursuerTerrain.supported(mob,landing),"Missing support");
+            check(!PursuerTerrain.passage(mob,lip,landing),"Accepted four-block drop");
+            for(int z=11;z<=12;z++)test.setBlock(9,8,z,AIR);
+            lip=lip.add(0,-1,0);
+            check(PursuerTerrain.passage(mob,lip,landing),"Rejected clear three-block drop");
+            test.setBlock(11,10,12,STONE);
+            check(PursuerTerrain.clear(mob,landing)&&!PursuerTerrain.passage(mob,lip,landing),
+                    "Ignored obstruction above otherwise clear landing");
+
+            wall(17,STONE);
+            Vec3 doorway=start.add(13,0,0);
+            for(int y=5;y<=9;y++)test.setBlock(17,y,11,AIR);
+            check(!PursuerTerrain.clear(mob,doorway),"Accepted one-wide door");
+            for(int y=5;y<=8;y++)test.setBlock(17,y,12,AIR);
+            check(!PursuerTerrain.clear(mob,doorway),"Accepted four-high corner");
+            test.setBlock(17,9,12,AIR);
+            check(PursuerTerrain.clear(mob,doorway)&&level.noCollision(mob,
+                    mob.getBoundingBox().move(doorway.subtract(start))),"Rejected clear 2x5 door");
+            mob.discard();test.succeed();
+        });
+    }
 
     private void verifyStorage(){
         var original=PursuerSpatialStore.get(level).memory;
@@ -276,6 +315,20 @@ public final class PursuerLifecycleLab implements FabricGameTest {
             if(t==82){
                 check(!mob.isAlive(),"Daylight did not end night patrol");
                 test.setNight();
+                wall(28,AIR);
+                spawn(false);
+                var sensors=new PursuerSensors(mob);
+                actor.moveTo(start.x+25.01,start.y,start.z,90,0);
+                check(!sensors.track(actor,p->true),"Sight exceeded 25");
+                actor.moveTo(start.x+25,start.y,start.z,90,0);
+                check(sensors.track(actor,p->true),"Sight fell short of 25");
+                actor.setShiftKeyDown(true);
+                level.gameEvent(GameEvent.STEP,actor.position(),GameEvent.Context.of(actor));
+                check(evidence()==null,"Heard a sneaking step");
+                actor.setShiftKeyDown(false);
+                level.gameEvent(GameEvent.STEP,actor.position(),GameEvent.Context.of(actor));
+                check(actor.position().equals(evidence()),"Lost ordinary step dispatch");
+                mob.discard();
                 test.succeed();
             }
         });
