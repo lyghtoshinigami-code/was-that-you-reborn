@@ -27,7 +27,6 @@ import net.minecraft.server.level.ServerPlayer;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
-import software.bernie.geckolib.animation.AnimationController;
 import software.bernie.geckolib.animation.RawAnimation;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
@@ -54,9 +53,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     public static final int MORPH_END=104, MORPH_PREVIEW_END=304;
     @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return geoCache;}
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers){
-        controllers.add(new AnimationController<ListeningEntity>(this,"presence",3,state->{
+        controllers.add(new PursuerMobilityController(this,state->{
+            var mobility=(PursuerMobilityController)state.getController();
             state.getController().transitionLength(repelling()||v9Preview()&&attackPoseTicks()>0?0:3);
-            if(comparisonPreview())return state.setAndContinue(IDLE);
+            if(comparisonPreview())return state.setAndContinue(v10Model()?mobility.preview(IDLE):IDLE);
             if(transforming())return state.setAndContinue(v9Preview()?V9_MORPH:MORPH);
             if(repelling())return state.setAndContinue(v9DarkRepel()?V9_REPEL_DARK:REPEL);
             if(lightRoaring()||silenceIntro())return state.setAndContinue(ROAR);
@@ -66,6 +66,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(entityData.get(ATTACK_POSE)>0)return state.setAndContinue(v9Preview()?V9_SWIPE:ATTACK);
             if(targeting())return state.setAndContinue(v9Preview()?IDLE:visualConfirmed()?TARGET:LISTEN);
             int locomotion=entityData.get(LOCOMOTION);
+            if(v10Model()&&level().isClientSide){
+                RawAnimation contact=mobility.select(this,locomotion);
+                if(contact!=null)return state.setAndContinue(contact);
+            }
             if(locomotion>0)return state.setAndContinue(locomotion==2?RUN:stalking()?V9_STALK:WALK);
             if(investigating())return state.setAndContinue(v9Preview()?IDLE:INVESTIGATE);
             return state.setAndContinue(v9Preview()?IDLE:tickCount%164<68?LISTEN:IDLE);

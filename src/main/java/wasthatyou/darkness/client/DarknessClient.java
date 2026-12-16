@@ -23,6 +23,7 @@ import wasthatyou.darkness.DarknessDomain;
 
 public final class DarknessClient implements ClientModInitializer {
     private static boolean active,debugVisible;
+    static boolean contactDebug() { return debugVisible; }
     private static DarknessPayload latest;
     private static KeyMapping debugKey;
     private static int exposure;
