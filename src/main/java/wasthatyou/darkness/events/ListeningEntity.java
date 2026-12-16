@@ -114,6 +114,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private static final EntityDataAccessor<Boolean> V9_PREVIEW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     public boolean v9Preview(){return entityData.get(V9_PREVIEW);}
+    public boolean v10Model(){return v9Preview()&&PursuerV9Assets.v10Animations();}
     void v9Preview(boolean value){
         entityData.set(V9_PREVIEW,value);
         var step=getAttribute(Attributes.STEP_HEIGHT);
@@ -121,6 +122,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         refreshDimensions();
     }
     @Override protected net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose){
+        if(entityData!=null&&v10Model())
+            return net.minecraft.world.entity.EntityDimensions.scalable(2.0f,4.5f).withEyeHeight(3.65f);
         if(entityData!=null&&v9Preview())
             return net.minecraft.world.entity.EntityDimensions.scalable(1.6f,uprightStage()==0?3.5f:4.35f).withEyeHeight(uprightStage()==0?2.85f:3.65f);
         return super.getDefaultDimensions(pose);

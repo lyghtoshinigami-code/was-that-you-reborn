@@ -27,7 +27,7 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
         super.setCustomAnimations(entity,instanceId,state);
         if(entity.v9Preview()&&!entity.repelling()&&!entity.transforming()&&!entity.comparisonPreview()){
             if(entity.attackPoseTicks()>0)return; // Authored attack_swipe owns the full rig.
-            if(entity.restingPose()){
+            if(entity.restingPose()&&!entity.v10Model()){
                 var head=getAnimationProcessor().getBone("head");
                 if(head!=null){
                     float tilt=PursuerPresentation.restingTilt(entity.tickCount,state.getPartialTick(),entity.investigating());

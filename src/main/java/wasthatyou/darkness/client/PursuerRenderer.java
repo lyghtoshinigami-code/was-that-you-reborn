@@ -18,7 +18,8 @@ final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
         shadowRadius=0.55f;
     }
     @Override public void render(ListeningEntity entity,float yaw,float partialTick,PoseStack poses,MultiBufferSource buffers,int light){
-        withScale(0.70f);
+        float modelScale=entity.v10Model()?1.0f:0.70f;
+        withScale(modelScale);
         if(entity.transforming()){
             float seconds=Math.min(5.2f,(entity.morphAge()+partialTick)/20f);
             shadowRadius=seconds<3.78f?0.55f:0.25f;
@@ -28,7 +29,7 @@ final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
         }
         // Preserve the full silhouette scale; the texture erodes into smoke.
         float visible=entity.repelling()?PursuerPresentation.visibleScale(entity.presentationRepelAge()+partialTick):1.0f;
-        withScale(0.70f*(entity.repelling()?entity.getScale():1.0f));
+        withScale(modelScale*(entity.repelling()?entity.getScale():1.0f));
         shadowRadius=0.55f*visible*(entity.repelling()?entity.getScale():1.0f);
         super.render(entity,yaw,partialTick,poses,buffers,light);
         if(entity.repelling())PursuerAudio.recoil(net.minecraft.client.Minecraft.getInstance(),entity,true);
