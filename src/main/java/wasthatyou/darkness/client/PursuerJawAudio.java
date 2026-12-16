@@ -61,11 +61,10 @@ final class PursuerJawAudio {
                 }
                 keys.sort(java.util.Comparator.comparingDouble(PursuerJawContacts.Key::tick));
                 if(keys.isEmpty())continue;
-                var contacts=PursuerJawContacts.contacts(keys);
-                if(contacts.isEmpty())continue;
                 double length=clip.has("animation_length")?clip.get("animation_length").getAsDouble()*20.0:keys.getLast().tick();
                 boolean loop=clip.has("loop")&&clip.get("loop").isJsonPrimitive()&&"true".equals(clip.get("loop").getAsString());
-                result.put(entry.getKey(),new Clip(length,loop,contacts));
+                var contacts=PursuerJawContacts.contacts(keys,loop);
+                if(!contacts.isEmpty())result.put(entry.getKey(),new Clip(length,loop,contacts));
             }
             if(ListeningEntity.TRACE_MOTION)System.out.println("[WTY PURSUER JAW] loaded "+result.size()+" jaw-contact tracks");
         }catch(Exception error){
@@ -83,9 +82,12 @@ final class PursuerJawAudio {
                 ||mob.distanceToSqr(mc.player)>32*32){
             cursors.remove(id);return;
         }
-        double now=mob.tickCount+partial;
-        // Bound the cache to recently evaluated entities.
-        if(cursors.size()>32)cursors.entrySet().removeIf(entry->now-entry.getValue().sampleTick()>40);
+        // Entity ages restart between manifestations. Use one clock across UUIDs.
+        double now=mc.level.getGameTime()+partial;
+        if(cursors.size()>=32&&!cursors.containsKey(id)){
+            cursors.entrySet().removeIf(entry->now-entry.getValue().sampleTick()>40);
+            if(cursors.size()>=32)cursors.remove(cursors.keySet().iterator().next());
+        }
         var manager=mob.getAnimatableInstanceCache().<ListeningEntity>getManagerForId(instance);
         if(!(manager.getAnimationControllers().get("presence") instanceof PursuerMobilityController controller)){
             cursors.remove(id);return;

@@ -8,8 +8,18 @@ public final class PursuerJawContacts {
     private PursuerJawContacts(){}
     public record Key(double tick,double openingDegrees){}
     public static List<Double> contacts(List<Key> keys){
+        return contacts(keys,false);
+    }
+    public static List<Double> contacts(List<Key> keys,boolean loop){
         var result=new ArrayList<Double>();
         boolean armed=false;
+        // A loop may end open and close at its first key. Carry only the
+        // hysteresis state across the seam, never a previous render event.
+        if(loop)for(Key key:keys){
+            if(!Double.isFinite(key.tick())||!Double.isFinite(key.openingDegrees()))continue;
+            if(key.openingDegrees()>=2.0)armed=true;
+            if(key.openingDegrees()<=.5)armed=false;
+        }
         Key prior=null;
         for(Key key:keys){
             if(!Double.isFinite(key.tick())||!Double.isFinite(key.openingDegrees()))continue;

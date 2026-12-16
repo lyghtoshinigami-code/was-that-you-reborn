@@ -4,6 +4,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
+import java.util.List;
+import java.util.Locale;
+import software.bernie.geckolib.animation.Animation;
+import software.bernie.geckolib.animation.AnimationController;
+import wasthatyou.darkness.events.PursuerFootfalls;
+import wasthatyou.darkness.events.PursuerMobilityController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -17,7 +23,36 @@ import wasthatyou.darkness.events.PursuerPresentation;
 
 /** Physical footfalls: the same V4 asset bank, at the moving creature, not at the player. */
 final class PursuerAudio {
-    private record Step(Vec3 position,int movingTicks,boolean running){}
+    private static final class Step {
+        Vec3 position;
+        final PursuerFootfalls clock=new PursuerFootfalls();
+        Animation clip;
+        List<Double> markers=List.of();
+        Step(Vec3 position){this.position=position;}
+
+        boolean due(ListeningEntity mob,int fallback){
+            if(mob.v10Model()){
+                var manager=mob.getAnimatableInstanceCache().<ListeningEntity>getManagerForId(mob.getId());
+                if(manager.getAnimationControllers().get("presence") instanceof PursuerMobilityController controller
+                        &&controller.getAnimationState()==AnimationController.State.RUNNING
+                        &&controller.getCurrentAnimation()!=null){
+                    var current=controller.getCurrentAnimation().animation();
+                    String name=current.name();
+                    if(name.equals("animation.pursuer.run")||name.equals("animation.pursuer.walk")
+                            ||name.equals("animation.pursuer.true_darkness_stalk")){
+                        if(clip!=current){
+                            clip=current;
+                            markers=java.util.Arrays.stream(clip.keyFrames().sounds())
+                                    .filter(key->key.getSound().toLowerCase(Locale.ROOT).contains("step"))
+                                    .map(key->key.getStartTick()).distinct().sorted().toList();
+                        }
+                        return clock.sample(name,controller.clipTick(),current.length(),markers,fallback);
+                    }
+                }
+            }
+            return clock.sample(null,0,0,List.of(),fallback);
+        }
+    }
     private static final Map<UUID,Step> steps=new HashMap<>();
     private static UUID recoilPlayed;
     private static boolean warnedMissingStoneStep,playedStoneStep;
@@ -51,22 +86,19 @@ final class PursuerAudio {
                 if(roaring.add(mob.getUUID()))emit(mc,mob,ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.boundary_roar"),mob.silenceIntro()?1.0f:0.9f,1.0f);
                 continue;
             }
-            if(mob.targeting()||mob.transforming())continue;
+            if(mob.targeting()||mob.transforming()||mob.uprightStage()!=0||mob.attackPoseTicks()>0||mob.comparisonPreview())continue;
             UUID id=mob.getUUID();seen.add(id);
-            var old=steps.get(id);Vec3 pos=mob.position();
+            Vec3 pos=mob.position();
+            var step=steps.get(id);
+            double motion=step==null?0:pos.subtract(step.position).horizontalDistance();
+            if(step==null||motion<.008||motion>1.5||!mob.onGround()||mob.v10Model()&&mob.motionSpeed()<.15f){
+                steps.put(id,new Step(pos));
+                continue;
+            }
+            step.position=pos;
             boolean running=mob.runningAnimation();
-            double motion=old==null?0:pos.subtract(old.position()).horizontalDistance();
-            if(old==null||motion<0.008||motion>1.5||!mob.onGround()){
-                steps.put(id,new Step(pos,0,running));continue;
-            }
-            int ticks=old.movingTicks()+1;
-            if(old.running()!=running)ticks=Math.min(ticks,PursuerPresentation.stepInterval(running));
             int interval=mob.v9Preview()?(running?9:mob.stalking()?14:11):PursuerPresentation.stepInterval(running);
-            if(ticks>=interval){
-                play(mc,mob,running);
-                ticks=0;
-            }
-            steps.put(id,new Step(pos,ticks,running));
+            if(step.due(mob,interval))play(mc,mob,running);
         }
         steps.keySet().retainAll(seen);roaring.retainAll(roarSeen);
     }

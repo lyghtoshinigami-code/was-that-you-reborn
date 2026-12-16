@@ -18,6 +18,14 @@ class PursuerJawContactsTest {
         assertEquals(0,PursuerJawContacts.crossed(contacts,4,4,8,false));
         assertEquals(1,PursuerJawContacts.crossed(contacts,7,1.5,8,true));
     }
+    @Test void loopEndingOpenMayCloseAtZeroExactlyOnce(){
+        var track=List.of(new Key(0,0),new Key(2,0),new Key(5,4),new Key(8,3));
+        assertTrue(PursuerJawContacts.contacts(track).isEmpty());
+        var hits=PursuerJawContacts.contacts(track,true);
+        assertEquals(List.of(0.0),hits);
+        assertEquals(1,PursuerJawContacts.crossed(hits,7.9,0,8,true));
+        assertEquals(0,PursuerJawContacts.crossed(hits,0,1,8,false));
+    }
     @Test void smallBreathingDoesNotClatter(){
         assertTrue(PursuerJawContacts.contacts(List.of(new Key(0,0),new Key(1,1.4),new Key(2,0))).isEmpty());
     }

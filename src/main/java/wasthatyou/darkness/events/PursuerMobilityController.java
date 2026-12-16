@@ -61,6 +61,7 @@ public final class PursuerMobilityController extends AnimationController<Listeni
         }
         if (ground && speed >= PursuerMotionPolicy.TURN_ENTRY_SPEED) lastFastTick = now;
         if (active == TURN && speed > PursuerMotionPolicy.TURN_PLANT_SPEED) active = null;
+        if (active == STOP && motion > 0) active = null;
         if (motion == 2 || (motion > 0 && mob.stalking()) || !ground) {
             active = null;
         } else if (active == null && now >= cooldown) {
