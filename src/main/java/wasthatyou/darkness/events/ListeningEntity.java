@@ -86,6 +86,16 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         controllers.add(new AnimationController<ListeningEntity>(this,"presence",3,state->{
             state.getController().transitionLength(repelling()||v9Preview()&&attackPoseTicks()>0?0:3);
             if(comparisonPreview())return state.setAndContinue(v10Preview()?V10_MANIFESTATION:IDLE);
+            if(v10Preview()){
+                if(repelling())return state.setAndContinue(REPEL);
+                if(lightRoaring()||silenceIntro())return state.setAndContinue(ROAR);
+                if(v10Manifesting())return state.setAndContinue(V10_INTRO_CLIP);
+                if(attackPoseTicks()>0)return state.setAndContinue(V10_ATTACK);
+                int motion=entityData.get(LOCOMOTION);
+                if(motion>0)return state.setAndContinue(motion==2?RUN:WALK);
+                if(investigating()||targeting())return state.setAndContinue(V10_CURIOUS);
+                return state.setAndContinue(IDLE);
+            }
             if(transforming())return state.setAndContinue(v9Preview()?V9_MORPH:MORPH);
             if(repelling())return state.setAndContinue(v9DarkRepel()?V9_REPEL_DARK:REPEL);
             if(lightRoaring()||silenceIntro())return state.setAndContinue(ROAR);
@@ -109,6 +119,19 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }));
     }
     private static final RawAnimation V10_MANIFESTATION=RawAnimation.begin().thenPlay("animation.pursuer.manifestation").thenLoop("animation.pursuer.idle");
+    private static final RawAnimation V10_INTRO_CLIP=RawAnimation.begin().thenPlayAndHold("animation.pursuer.manifestation");
+    private static final RawAnimation V10_ATTACK=RawAnimation.begin().thenPlayAndHold("animation.pursuer.attack_standing");
+    private static final RawAnimation V10_CURIOUS=RawAnimation.begin().thenLoop("animation.pursuer.idle_curiosity");
+    private static final int V10_INTRO_TICKS=150,V10_ATTACK_TICKS=37;
+    private static final EntityDataAccessor<Integer> V10_INTRO=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
+    public boolean v10Manifesting(){return v10Preview()&&entityData.get(V10_INTRO)>0;}
+    void prepareV10Spawn(){
+        entityData.set(V10_PREVIEW,true);
+        entityData.set(V10_INTRO,V10_INTRO_TICKS);
+        lockedBodyYaw=getYRot();
+        holdPosition();
+        refreshDimensions();
+    }
     private static final EntityDataAccessor<Boolean> V10_PREVIEW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     public boolean v10Preview(){return entityData.get(V10_PREVIEW);}
     void prepareV10Comparison(float yaw){
@@ -138,7 +161,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private void lowerPosture(){if(uprightStage()!=0){entityData.set(UPRIGHT_STAGE,0);uprightTicks=0;uprightCooldown=120;}}
     // Only rise while idle and with actual headroom. A fresh sensory event takes priority.
     private boolean idlePosture(){
-        if(!v9Preview()||acousticOnly()||targetMemory.active(tickCount))return false;
+        if(!v9Preview()||v10Preview()||acousticOnly()||targetMemory.active(tickCount))return false;
         if(uprightStage()!=0&&(!onGround()||!level().noCollision(this,getBoundingBox()))){
             lowerPosture();return false;
         }
@@ -257,7 +280,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0).add(Attributes.STEP_HEIGHT,0.6);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V10_PREVIEW,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(ADVANCED_ATTACK,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(V10_PREVIEW,false);builder.define(V10_INTRO,0);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(ATTACK_POSE,0);builder.define(ADVANCED_ATTACK,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     public boolean restingPose(){
         return entityData.get(LOCOMOTION)==0&&entityData.get(LIGHT_BEHAVIOR)==0
@@ -295,7 +318,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     public float targetYaw(){return entityData.get(TARGET_YAW);}
     public int repulsionAge(){return entityData.get(REPEL_AGE);}
     public boolean repelling(){return repulsionAge()>=0;}
-    public int presentationRepelAge(){int age=repulsionAge();return !v9DarkRepel()?age:age<=56?Math.min(age,48):age-8;}
+    public int presentationRepelAge(){int age=repulsionAge();return presentationRepelAge(age);}
+    private int presentationRepelAge(int age){if(v10Preview())return age<=65?Math.min(age,48):age-17;return !v9DarkRepel()?age:age<=56?Math.min(age,48):age-8;}
     public boolean localRepelSound(){return entityData.get(LOCAL_REPEL_SOUND);}
     void compactRepelPreview(){
         var scale=getAttribute(Attributes.SCALE);
@@ -305,7 +329,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private void beginRepulsion(ServerPlayer owner,boolean localSound){
         if(repelling()||transforming())return;
         lowerPosture();
-        entityData.set(V9_DARK_REPEL,v9Preview()&&owner!=null);
+        entityData.set(V10_INTRO,0);
+        entityData.set(V9_DARK_REPEL,v9Preview()&&!v10Preview()&&owner!=null);
         repulsionOwner=owner==null?null:owner.getUUID();
         targetMemory.clear();heard=null;heardPlayer=focusedPlayer=null;
         entityData.set(VISUAL_CONFIRMED,false);
@@ -328,7 +353,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(repulsionOwner!=null&&(owner==null||!owner.isAlive()||owner.serverLevel()!=server)){discard();return;}
         getNavigation().stop();setDeltaMovement(Vec3.ZERO);
         int age=repulsionAge()+1;
-        int presentationAge=v9DarkRepel()?(age<=56?Math.min(age,48):age-8):age;
+        int presentationAge=presentationRepelAge(age);
         int count=PursuerPresentation.smokeCount(presentationAge);
         if(count>0)server.sendParticles(ParticleTypes.LARGE_SMOKE,getX(),getY()+1.25,getZ(),count,0.58,0.78,0.58,0.035);
         if(presentationAge>=PursuerPresentation.END_TICK){
@@ -668,7 +693,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return false;
     }
     private void startStrike(LivingEntity target){
-        if(v9Preview()&&!acousticOnly()&&!nightPatrol()&&target instanceof ServerPlayer p){
+        if(v9Preview()&&!v10Preview()&&!acousticOnly()&&!nightPatrol()&&target instanceof ServerPlayer p){
             AdvancedAttack style=AdvancedAttack.NONE;
             if(p.isBlocking())style=(advancedSequence&1)==0?AdvancedAttack.BREAKER:AdvancedAttack.COMBO;
             // Running swipes start before contact so their authored impact meets the target.
@@ -684,8 +709,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private void beginSwipe(){
         entityData.set(ADVANCED_ATTACK,0);
         holdPosition();
-        attackPose=v9Preview()?V9_SWIPE_TICKS:16;entityData.set(ATTACK_POSE,attackPose);
-        attackDelay=v9Preview()?Math.max(V9_SWIPE_TICKS+4,PursuerHuntRules.ATTACK_COOLDOWN):PursuerHuntRules.ATTACK_COOLDOWN;
+        attackPose=v10Preview()?V10_ATTACK_TICKS:v9Preview()?V9_SWIPE_TICKS:16;entityData.set(ATTACK_POSE,attackPose);
+        attackDelay=v9Preview()?Math.max(attackPose+4,PursuerHuntRules.ATTACK_COOLDOWN):PursuerHuntRules.ATTACK_COOLDOWN;
     }
     private void resolveStrike(){
         var target=resolveLiving(pendingAttack);pendingAttack=null;
@@ -1073,7 +1098,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return true;
     }
     private boolean mobilityReady(){
-        return v9Preview()&&!acousticOnly()&&!nightPatrol()&&!comparisonPreview()&&!repelling()&&!transforming()
+        return v9Preview()&&!v10Preview()&&!acousticOnly()&&!nightPatrol()&&!comparisonPreview()&&!repelling()&&!transforming()
             &&!silenceIntro()&&lightMode==0&&attackPose==0&&onGround()&&!isInWater()&&!isInLava();
     }
     private boolean advancedReady(){return mobilityReady()&&attackDelay==0;}
@@ -1585,7 +1610,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private void tickCorneredExit(ServerLevel server){
         holdPosition();setDeltaMovement(Vec3.ZERO);clearFire();
-        if(++modeAge>=(v9Preview()?V9_CORNERED_ROAR_TICKS:CORNERED_ROAR_TICKS)){
+        if(++modeAge>=(v10Preview()?99:v9Preview()?V9_CORNERED_ROAR_TICKS:CORNERED_ROAR_TICKS)){
             server.sendParticles(ParticleTypes.SMOKE,getX(),getY()+1,getZ(),20,0.55,0.75,0.55,0.025);
             discard();
         }
@@ -1819,7 +1844,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         if(server&&!transforming()&&!repelling()){
-            if(lightMode==2||lightMode==3||uprightStage()>0||silenceIntro())holdPosition();
+            if(v10Manifesting()){holdPosition();lockBody();}
+            else if(lightMode==2||lightMode==3||uprightStage()>0||silenceIntro())holdPosition();
             else if(targeting())lockBody();
             else if(attackPose>0&&!mobilePose()){lockBody();holdPosition();}
             else if(!getNavigation().isDone()&&!darkPath(getNavigation().getPath(),2))getNavigation().stop();
@@ -1839,6 +1865,18 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(LOCOMOTION,horizontalMotion>0.008&&!targeting()&&!repelling()&&!transforming()?(runIntent?2:1):0);
         if(visualReactionCooldown>0)visualReactionCooldown--;
         if(!ManifestationController.owns(this)){discard();return;}
+        if(v10Manifesting()&&!repelling()&&!lightRoaring()){
+            holdPosition();lockBody();
+            entityData.set(V10_INTRO,entityData.get(V10_INTRO)-1);
+            int light=bodyLight(position());
+            repelLightTicks=PursuerLightRules.directlyRepelled(light,PursuerAdaptation.repelThreshold())?repelLightTicks+1:0;
+            if(repelLightTicks>=3){
+                entityData.set(V10_INTRO,0);
+                wasthatyou.darkness.LightPlacement.awardPhysicalRepel((ServerLevel)level(),blockPosition(),BlockPos.containing(getX(),getY()+1,getZ()),PursuerAdaptation.repelThreshold());
+                beginRepulsion(null,true);
+            }
+            return;
+        }
         if(transforming()){
             setDeltaMovement(Vec3.ZERO);getNavigation().stop();
             int age=morphAge()+1;
@@ -1902,7 +1940,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                     finishMobilePose();return;
                 }
                 if(attackPose==0){clearTowerGrip();endAuthoredLeap();pendingAttack=null;entityData.set(ADVANCED_ATTACK,0);}
-            }else if(v9Preview()&&PursuerHuntRules.impact(attackPose)&&pendingAttack!=null)resolveStrike();
+            }else if(v9Preview()&&(v10Preview()?attackPose==19:PursuerHuntRules.impact(attackPose))&&pendingAttack!=null)resolveStrike();
             if(acousticOnly()){selectAcousticNoise();entityData.set(VISUAL_CONFIRMED,false);updateEyes(false);return;}
             var seen=senseTarget();
             boolean stillVisible=seen!=null;
@@ -1952,8 +1990,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             getLookControl().setLookAt(target,30,30);
             double horizontal=target.position().subtract(position()).horizontalDistance();
             boolean inReach=v9Preview()?swipeReach(target,false):PursuerHuntRules.attack(horizontal,target.getY()-getY(),true);
-            if(v9Preview()){
-                // Ordinary pursuit never falls back to a stationary swipe or bite.
+            if(v9Preview()&&!v10Preview()){
+                // Ordinary V9 pursuit never falls back to a stationary swipe or bite.
                 if(!tryRouteLeap(heard,false)&&!tryAdvancedPursuit(target))pursueOrWait(heard);
             }else if(inReach&&PursuerLightRules.canAttack(ownLight,targetLight,safe)){
                 if(attackDelay==0&&turnForStrike(target.position()))startStrike(target);

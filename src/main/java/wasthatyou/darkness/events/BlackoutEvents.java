@@ -144,7 +144,13 @@ public final class BlackoutEvents {
         }
         return null;
     }
-    private static boolean spawnPreview(ServerPlayer p){return spawnPreview(p,false);}
+    private static boolean spawnPreview(ServerPlayer p){
+        if(!PursuerV10Assets.available()){
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("V10 4.5H ausente. Execute scripts/install-pursuer-v10.ps1 e reinicie."));
+            return false;
+        }
+        return spawnPreview(p,false,true,true);
+    }
     private static boolean spawnV9Preview(ServerPlayer p){
         if(!PursuerV9Assets.available()){
             p.sendSystemMessage(net.minecraft.network.chat.Component.literal("V9.7 ausente. Instale os quatro assets com scripts/install-pursuer-v9.ps1 e reinicie."));
@@ -157,7 +163,8 @@ public final class BlackoutEvents {
         return spawnPreview(p,false,true);
     }
     private static boolean spawnPreview(ServerPlayer p,boolean morph){return spawnPreview(p,morph,true);}
-    private static boolean spawnPreview(ServerPlayer p,boolean morph,boolean v9){
+    private static boolean spawnPreview(ServerPlayer p,boolean morph,boolean v9){return spawnPreview(p,morph,v9,false);}
+    private static boolean spawnPreview(ServerPlayer p,boolean morph,boolean v9,boolean v10){
         if(!ManifestationController.free()||eventActive())return false;
         var level=p.serverLevel();
         var forward=p.getLookAngle();
@@ -173,6 +180,7 @@ public final class BlackoutEvents {
                     if(mob==null)return false;
                     mob.moveTo(q.getX()+0.5,q.getY(),q.getZ()+0.5,p.getYRot()+180,0);
                     mob.v9Preview(v9);
+                    if(v10)mob.prepareV10Spawn();
                     if(level.noCollision(mob)&&!level.containsAnyLiquid(mob.getBoundingBox())
                             &&!mob.getBoundingBox().intersects(p.getBoundingBox())){
                         mob.markTemporary();
