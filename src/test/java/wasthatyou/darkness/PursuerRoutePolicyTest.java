@@ -28,11 +28,12 @@ class PursuerRoutePolicyTest {
         assertEquals(Math.PI/3,sweepAngle(0,1)-sweepAngle(0,0),0.0001);
         assertEquals(2*Math.PI,sweepAngle(0,5),0.0001);
     }
-    @Test void uprightListeningRequiresCompletedPatrolAndCooldown(){
-        assertFalse(patrolStandReady(1799,1800,50,true));
-        assertFalse(patrolStandReady(1800,1800,49,true));
-        assertFalse(patrolStandReady(1800,1800,50,false));
-        assertTrue(patrolStandReady(1800,1800,50,true));
+    @Test void uprightListeningUsesDistinctSoundDiscoveriesWithoutCooldown(){
+        assertTrue(newStandSound(false,true,0));
+        assertFalse(newStandSound(true,true,0));
+        assertFalse(newStandSound(true,true,9));
+        assertTrue(newStandSound(true,true,9.01));
+        assertTrue(newStandSound(true,false,0));
     }
     @Test void ordinaryDropIsSeparateFromFutureDescent(){
         assertTrue(ordinaryDrop(1));

@@ -8,16 +8,15 @@ public final class PursuerRoutePolicy {
             ROAM_RETRY_TICKS=12, RECOVERY_TICKS=40, FAILED_NODE_TICKS=600;
     public static final int V10_ROAM_RETRY_TICKS=4;
     public static final int SEARCH_LISTEN_TICKS=4, SEARCH_MAX_POINTS=6, SEARCH_LIMIT_TICKS=100;
-    public static final int STAND_INTERVAL_TICKS=1800;
-    public static final double STAND_MIN_PATROL_DISTANCE=50;
     public static final int EDGE_RETRY_TICKS=30, EDGE_ESCAPE_TICKS=120, MAX_DESCENT_PROBE=10;
     public static final int ORDINARY_DROP_BLOCKS=3, ORDINARY_DROP_TIMEOUT=100;
     public static boolean ordinaryDrop(double height){return height>0&&height<=ORDINARY_DROP_BLOCKS;}
     private PursuerRoutePolicy(){}
     /** Prefer solid destinations away from an unsupported edge, with short paths as tie breaker. */
     public static double edgeEscapeScore(double awayAlignment,double distance){return 4*awayAlignment-0.15*distance;}
-    public static boolean patrolStandReady(int tick,int nextStand,double walked,boolean arrived){
-        return tick>=nextStand&&walked>=STAND_MIN_PATROL_DISTANCE&&arrived;
+    /** Distinct acoustic discovery, not a time/distance-of-patrol gate. */
+    public static boolean newStandSound(boolean previous,boolean sameSource,double originShiftSquared){
+        return !previous||!sameSource||originShiftSquared>9;
     }
     /** Small updates refresh evidence without restarting an established sweep. */
     public static boolean newSearchOrigin(double shiftSquared){return shiftSquared>9;}

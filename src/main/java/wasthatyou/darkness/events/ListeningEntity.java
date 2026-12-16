@@ -101,18 +101,19 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Boolean> V9_STALKING=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> V9_DARK_REPEL=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private int uprightTicks,uprightCooldown=80;
-    private int nextPatrolStand=PursuerRoutePolicy.STAND_INTERVAL_TICKS;
-    private double patrolDistanceSinceStand;
+    private UUID lastStandTarget,lastStandSoundSource;
+    private Vec3 lastStandSound;
+    private boolean soundSearchReached;
     public int uprightStage(){return entityData.get(UPRIGHT_STAGE);}
     public boolean stalking(){return v9Preview()&&entityData.get(V9_STALKING);}
     public boolean v9DarkRepel(){return v9Preview()&&entityData.get(V9_DARK_REPEL);}
     public int attackPoseTicks(){return entityData.get(ATTACK_POSE);}
-    private void lowerPosture(){if(uprightStage()!=0){entityData.set(UPRIGHT_STAGE,0);uprightTicks=0;uprightCooldown=120;
-        if(v10Model()){nextPatrolStand=tickCount+PursuerRoutePolicy.STAND_INTERVAL_TICKS;patrolDistanceSinceStand=0;}
-    }}
+    private void lowerPosture(){if(uprightStage()!=0){entityData.set(UPRIGHT_STAGE,0);uprightTicks=0;uprightCooldown=120;}}
     // Only rise while idle and with actual headroom. A fresh sensory event takes priority.
     private boolean idlePosture(){return idlePosture(false);}
     private boolean idlePosture(boolean forced){
+        // V10 upright listening is a sensory event, never a periodic patrol idle.
+        if(v10Model())return forced&&beginSensoryStand(null);
         if(!v9Preview()||acousticOnly()||targetMemory.active(tickCount))return false;
         if(uprightStage()!=0&&(!onGround()||!level().noCollision(this,getBoundingBox()))){
             lowerPosture();return false;
@@ -120,8 +121,6 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(uprightStage()==0){
             if(uprightCooldown>0){uprightCooldown--;return false;}
             if(!getNavigation().isDone()||!onGround()||bodyLight(position())>tolerance())return false;
-            if(v10Model()&&!forced&&!PursuerRoutePolicy.patrolStandReady(tickCount,nextPatrolStand,patrolDistanceSinceStand,
-                    roamGoal!=null&&position().distanceToSqr(roamGoal)<=6.25))return false;
             if(!level().noCollision(this,getBoundingBox().expandTowards(0,0.85,0))){uprightCooldown=80;return false;}
             holdPosition();entityData.set(UPRIGHT_STAGE,1);uprightTicks=0;return true;
         }
@@ -133,6 +132,51 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             entityData.set(UPRIGHT_STAGE,stage+1);
         }
         return true;
+    }
+    /** Begin the authored stand cycle only on a sensory discovery, or explicit debug request. */
+    private boolean beginSensoryStand(Vec3 focus){
+        if(!v10Model()||uprightStage()!=0||!onGround()||lightMode!=0||repelling()||transforming()
+                ||attackPose>0||silenceIntro()||isInWater()||isInLava()||bodyLight(position())>tolerance()
+                ||!level().noCollision(this,getBoundingBox().expandTowards(0,0.85,0)))return false;
+        holdPosition();
+        if(targetMemory.active(tickCount))attention.resumePursuit();
+        entityData.set(TARGET_AGE,-1);
+        if(focus!=null)lookAtEvidence(focus);
+        entityData.set(UPRIGHT_STAGE,1);uprightTicks=0;
+        if(TRACE_MOTION)System.out.println("[WTY PURSUER STAND] sensory focus="+focus);
+        return true;
+    }
+    private boolean tickSensoryStand(){
+        if(!v10Model()||uprightStage()==0)return false;
+        if(!onGround()||!level().noCollision(this,getBoundingBox())||lightMode!=0||repelling()
+                ||transforming()||isInWater()||isInLava()||attackPose>0){
+            lowerPosture();return false;
+        }
+        holdPosition();
+        int stage=uprightStage();
+        if(++uprightTicks>=(stage==1?31:stage==2?40:25)){
+            uprightTicks=0;
+            if(stage==3){lowerPosture();return false;}
+            entityData.set(UPRIGHT_STAGE,stage+1);
+        }
+        return true;
+    }
+    private boolean soundLocationReached(Vec3 origin){
+        return origin!=null&&position().subtract(origin).horizontalDistance()<=2.8
+                &&Math.abs(origin.y-getY())<=1.6&&clearStrikeRay(origin.add(0,0.5,0));
+    }
+    private boolean finishSoundInvestigation(){
+        Vec3 origin=searchAnchor;
+        UUID source=heardPlayer;
+        boolean reached=soundSearchReached||soundLocationReached(origin);
+        boolean newOrigin=PursuerRoutePolicy.newStandSound(lastStandSound!=null,
+                java.util.Objects.equals(lastStandSoundSource,source),
+                lastStandSound==null||origin==null?Double.POSITIVE_INFINITY:lastStandSound.distanceToSqr(origin));
+        clearHuntEvidence();entityData.set(INVESTIGATING,false);everEngaged=false;
+        if(reached&&newOrigin&&beginSensoryStand(origin)){
+            lastStandSound=origin;lastStandSoundSource=source;return true;
+        }
+        return false;
     }
     private static final EntityDataAccessor<Boolean> V9_PREVIEW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     public boolean v9Preview(){return entityData.get(V9_PREVIEW);}
@@ -184,9 +228,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private int searchStarted=-1;
     private double searchHeading;
     private int nextHuntRoute;
-    private void resetSearch(){searchAnchor=null;searchStarted=-1;}
+    private void resetSearch(){searchAnchor=null;searchStarted=-1;soundSearchReached=false;}
     private void beginSoundSearch(Vec3 anchor){
-        resetSearch();searchAnchor=anchor;searchStarted=tickCount;
+        resetSearch();searchAnchor=anchor;searchStarted=tickCount;soundSearchReached=soundLocationReached(anchor);
         Vec3 offset=position().subtract(anchor);
         searchHeading=offset.horizontalDistanceSqr()>0.01?Math.atan2(offset.z,offset.x):Math.toRadians(getYRot()+90);
         roamIndex=0;roamGoal=null;roamRetry=0;plannedDestination=null;
@@ -584,7 +628,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         attackPose=0;entityData.set(ATTACK_POSE,0);
     }
     private void clearHuntEvidence(){
-        cancelShortDrop();clearDirectPursuit();edgeEscapeGoal=null;descentCandidate=null;
+        cancelShortDrop();clearDirectPursuit();edgeEscapeGoal=null;descentCandidate=null;lastStandTarget=null;
         targetMemory.clear();attention.clear();heard=null;heardPlayer=null;resetSearch();
         entityData.set(INVESTIGATING,false);
         entityData.set(TARGET_AGE,-1);acousticPriority=0;repath=0;nextHuntRoute=0;
@@ -648,7 +692,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(acousticSearchSince<0||searchAnchor==null){beginSoundSearch(sample);acousticSearchSince=tickCount;}
             if(tickCount-acousticSearchSince>=DeadSilenceHearing.SEARCH_TICKS){
                 unreachableSounds.put(soundKey(heardPlayer,sample),tickCount+12);
-                clearHuntEvidence();entityData.set(INVESTIGATING,false);roam(null);return;
+                if(!finishSoundInvestigation())roam(null);
+                return;
             }
             entityData.set(INVESTIGATING,true);tickSoundSweep();return;
         }
@@ -737,7 +782,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         if(!targetMemory.observe(id,source,tickCount,PursuerTargetMemory.Sense.SOUND))return;
         if(newEvidence)System.out.println("[WTY PURSUER SENSOR] HEARD distance="+String.format(java.util.Locale.ROOT,"%.1f",position().distanceTo(source)));
-        lowerPosture();
+        if(!v10Model())lowerPosture();
         everEngaged=true;heard=source;heardPlayer=id;
         // Repeated footsteps near the same search origin must not restart the sweep.
         if(newEvidence||searchAnchor!=null&&PursuerRoutePolicy.newSearchOrigin(searchAnchor.distanceToSqr(source))){
@@ -746,6 +791,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         // Sound refreshes evidence without interrupting a committed light reaction or attack.
         if(lightMode!=0||attackPose>0)return;
+        if(v10Model()&&uprightStage()>0){
+            attention.resumePursuit();entityData.set(TARGET_AGE,-1);entityData.set(INVESTIGATING,true);return;
+        }
         boolean first=attention.hearNormal();
         if(first){
             lockedBodyYaw=yBodyRot;
@@ -785,7 +833,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!targetMemory.observe(p.getUUID(),p.position(),tickCount,PursuerTargetMemory.Sense.SIGHT))return;
         if(old==null||old.sense()!=PursuerTargetMemory.Sense.SIGHT||!p.getUUID().equals(old.player()))
             System.out.println("[WTY PURSUER SENSOR] SEEN distance="+String.format(java.util.Locale.ROOT,"%.1f",distanceTo(p)));
-        lowerPosture();
+        if(!v10Model())lowerPosture();
         everEngaged=true;focusedPlayer=heardPlayer=p.getUUID();heard=p.position();resetSearch();
     }
     private boolean turnForStrike(Vec3 point){
@@ -1203,6 +1251,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private void tickSoundSweep(){
         if(searchAnchor==null)return;
+        soundSearchReached|=soundLocationReached(searchAnchor);
         if(tickCount-searchStarted<PursuerRoutePolicy.SEARCH_LISTEN_TICKS){holdPosition();return;}
         if(roamIndex>=PursuerRoutePolicy.SEARCH_MAX_POINTS&&getNavigation().isDone()){holdPosition();return;}
         roam(searchAnchor);
@@ -1210,8 +1259,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private void searchAroundEvidence(Vec3 anchor){
         if(v10Model()){
             if(searchAnchor==null){beginSoundSearch(anchor);}
-            if(tickCount-searchStarted>=PursuerRoutePolicy.SEARCH_LIMIT_TICKS){
-                clearHuntEvidence();entityData.set(INVESTIGATING,false);roam(null);return;
+            if(tickCount-searchStarted>=PursuerRoutePolicy.SEARCH_LIMIT_TICKS
+                    ||roamIndex>=PursuerRoutePolicy.SEARCH_MAX_POINTS&&getNavigation().isDone()){
+                if(!finishSoundInvestigation())roam(null);
+                return;
             }
             entityData.set(INVESTIGATING,true);tickSoundSweep();return;
         }
@@ -1633,9 +1684,6 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         double horizontalMotion=position().subtract(before).horizontalDistance();
         if(v10Model()){
-            if(roamGoal!=null&&!nightPatrol()&&!acousticOnly()&&!targetMemory.active(tickCount)
-                    &&!runIntent&&!repelling()&&!transforming()&&uprightStage()==0&&lightMode==0&&onGround())
-                patrolDistanceSinceStand=Math.min(100,patrolDistanceSinceStand+horizontalMotion);
             entityData.set(MOTION_SPEED,(float)(horizontalMotion*20));
             int previous=entityData.get(LOCOMOTION);
             if(horizontalMotion>=0.015){movingTicks=Math.min(4,movingTicks+1);stationaryTicks=0;}
@@ -1700,6 +1748,16 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             entityData.set(VISUAL_CONFIRMED,stillVisible);updateEyes(stillVisible);
             return;
         }
+        if(v10Model()&&uprightStage()>0){
+            // Continue sensing during the pose; don't restart it on every sample.
+            if(acousticOnly())selectAcousticNoise();
+            else {
+                ServerPlayer seen=tickCount>=ignoreUntil?senseTarget():null;
+                entityData.set(VISUAL_CONFIRMED,seen!=null);updateEyes(seen!=null);
+                if(seen!=null){rememberSight(seen);lastStandTarget=seen.getUUID();lookAtEvidence(seen.getEyePosition());}
+            }
+            if(tickSensoryStand())return;
+        }
         updateRoamMotion();
         if(shortDropGoal!=null)return;
         if(acousticOnly()){tickAcousticHunt();return;}
@@ -1712,6 +1770,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(v10Model())lookAtEvidence(candidate.getEyePosition());
             rememberSight(candidate);
             if(tickCount%20==0)PresenceMemory.get((ServerLevel)level()).observe(this,candidate,PresenceRules.mayLearn(PursuerAdaptation.day((ServerLevel)level())));
+            if(v10Model()&&!candidate.getUUID().equals(lastStandTarget)){
+                lastStandTarget=candidate.getUUID();
+                // Do not interrupt immediate contact, or repeat the pose on sight refresh.
+                if(!swipeReach(candidate,false)&&beginSensoryStand(candidate.getEyePosition()))return;
+            }
         }else focusedPlayer=null;
         var phase=attention.decideNormal(targetMemory.active(tickCount),confirmed,allowReaction);
         entityData.set(INVESTIGATING,!confirmed&&phase!=PursuerAttention.Phase.PATROL);
