@@ -5,12 +5,21 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.Vec3;
 
-/** Native ground A* with V10-specific waypoint arrival and shortcut rules. */
+/** One executor for paths from either planner. A probe is never a movement command. */
 final class PursuerGroundNavigation extends GroundPathNavigation {
     private final ListeningEntity pursuer;
     PursuerGroundNavigation(ListeningEntity mob,Level level){
         super(mob,level);
         pursuer=mob;
+    }
+    @Override public void stop(){
+        super.stop();
+        hasDelayedRecomputation=false;
+    }
+    @Override public void recomputePath(){
+        // Vanilla's targetPos can belong to a rejected speculative path. V10 validates
+        // the next two legs before each movement and replans from its actual objective.
+        if(!pursuer.v10Model())super.recomputePath();
     }
     @Override public boolean canCutCorner(PathType type){
         return !pursuer.v10Model()&&super.canCutCorner(type);
@@ -19,6 +28,16 @@ final class PursuerGroundNavigation extends GroundPathNavigation {
         if(!pursuer.v10Model())return super.canMoveDirectly(from,to);
         return PursuerTerrain.flatClear(pursuer,from,to,true);
     }
+    @Override protected double getGroundY(Vec3 point){
+        return pursuer.v10Model()?PursuerTerrain.groundPoint(pursuer,point).y:super.getGroundY(point);
+    }
+    @Override public void tick(){
+        // Vanilla may skip the landing node solely on matching X/Z during a fall.
+        // Retain the node until real contact so it cannot turn in midair.
+        if(pursuer.v10Model()&&!isDone()&&!pursuer.onGround()&&!pursuer.isInWater()
+                &&!pursuer.isInLava())return;
+        super.tick();
+    }
     @Override protected void followThePath(){
         if(!pursuer.v10Model()||pursuer.isInWater()||pursuer.isInLava()){
             super.followThePath();return;
@@ -26,21 +45,51 @@ final class PursuerGroundNavigation extends GroundPathNavigation {
         var active=getPath();
         if(active==null||active.isDone())return;
         Vec3 current=pursuer.position();
-        Vec3 next=PursuerTerrain.groundPoint(pursuer,active.getEntityPosAtNode(pursuer,active.getNextNodeIndex()));
+        int index=active.getNextNodeIndex();
+        Vec3 next=PursuerTerrain.groundPoint(pursuer,active.getEntityPosAtNode(pursuer,index));
         Vec3 delta=next.subtract(current);
-        // A large body must actually arrive at the center of a passage before turning.
-        // The native width-derived acceptance radius skips too early at tight corners.
         maxDistanceToWaypoint=(float)PursuerNavigationSize.NODE_TOLERANCE;
-        if(PursuerNavigationSize.arrived(delta.x,delta.y,delta.z)){
-            // Do not leave a corner until the next body-wide leg is actually clear.
+        if(PursuerNavigationSize.arrived(delta.x,delta.y,delta.z)&&Math.abs(delta.y)<.06){
             boolean advance=true;
-            if(active.getNextNodeIndex()+1<active.getNodeCount()){
-                Vec3 following=PursuerTerrain.groundPoint(pursuer,active.getEntityPosAtNode(pursuer,active.getNextNodeIndex()+1));
-                if(Math.abs(following.y-current.y)<=0.05)
-                    advance=PursuerTerrain.flatClear(pursuer,current,following,false);
+            if(index+1<active.getNodeCount()){
+                Vec3 following=PursuerTerrain.groundPoint(pursuer,active.getEntityPosAtNode(pursuer,index+1));
+                advance=PursuerTerrain.passage(pursuer,current,following)
+                        &&pursuer.permittedLeg(current,following);
             }
-            if(advance)active.advance();
+            if(advance){
+                active.advance();
+                // Only shorten a level run of nodes. Revalidate the whole swept
+                // footprint, support and every light transition, including turns.
+                if(!active.isDone())shortenFlatTurn(current,active);
+            }
         }
-        doStuckDetection(getTempMobPos());
+        // ListeningEntity samples physical progress toward the node. Vanilla's
+        // independent timeout can invalidate the route before that sample.
+    }
+
+    private void shortenFlatTurn(Vec3 current,net.minecraft.world.level.pathfinder.Path active){
+        int first=active.getNextNodeIndex();
+        int limit=Math.min(first+8,active.getNodeCount()-1);
+        int turn=-1,far=first;
+        var a=active.getNode(first);
+        for(int i=first+1;i<=limit;i++){
+            var b=active.getNode(i);
+            if(b.y!=a.y)break;
+            if(i>first+1){
+                var prev=active.getNode(i-1);
+                if((prev.x-a.x)*(b.z-a.z)!=(prev.z-a.z)*(b.x-a.x)&&turn<0)turn=i;
+            }
+            far=i;
+        }
+        // Leave straight waypoints intact. They give us a new viewpoint just
+        // beyond an obstruction, and keep per-tick revalidation local.
+        if(turn<0)return;
+        for(int i=far;i>=turn;i--){
+            Vec3 goal=PursuerTerrain.groundPoint(pursuer,active.getEntityPosAtNode(pursuer,i));
+            if(PursuerTerrain.flatClear(pursuer,current,goal,true)&&pursuer.permittedLeg(current,goal)){
+                active.setNextNodeIndex(i);
+                return;
+            }
+        }
     }
 }

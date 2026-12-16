@@ -2,6 +2,14 @@ package wasthatyou.darkness.events;
 
 /** Pure locomotion controls for the V10 Minecraft rig. */
 public final class PursuerMotionPolicy {
+    public enum Driver { HOLD, VANILLA, DROP, DIRECT, PATH }
+    public static Driver driver(boolean locked,boolean fluid,boolean drop,boolean direct,boolean path){
+        if(locked)return Driver.HOLD;
+        if(fluid)return Driver.VANILLA;
+        if(drop)return Driver.DROP;
+        if(path)return Driver.PATH;
+        return direct?Driver.DIRECT:Driver.HOLD;
+    }
     // Restore the original V10 speed limits while retaining the corrected steering.
     public static final double WALK_STEP=3.5/20.0, RUN_STEP=6.8/20.0, STALK_STEP=2.0/20.0;
     public static final double WALK_MODIFIER=0.80, RUN_MODIFIER=1.47, STALK_MODIFIER=0.48;

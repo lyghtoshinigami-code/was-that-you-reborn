@@ -12,7 +12,12 @@ public final class PursuerSpatialMemory {
     private final LinkedHashMap<Cell,Visit> visits=new LinkedHashMap<>();
     private final LinkedHashMap<Edge,Transition> edges=new LinkedHashMap<>();
     public static boolean adjacent(Cell a,Cell b){
-        return Math.abs(a.x()-b.x())+Math.abs(a.z()-b.z())==1&&Math.abs(a.y()-b.y())<=1;
+        long dy=(long)b.y()-a.y();
+        return Math.abs((long)a.x()-b.x())+Math.abs((long)a.z()-b.z())==1
+                &&dy<=1&&dy>=-PursuerRoutePolicy.ORDINARY_DROP_BLOCKS;
+    }
+    public static boolean continuous(double horizontalSquared,double dy){
+        return horizontalSquared>=0&&horizontalSquared<=.75*.75&&Math.abs(dy)<=1.05;
     }
     private static int decay(int value,long age,long interval){
         return Math.max(0,value-(int)Math.min(value,Math.max(0,age)/interval));
@@ -36,7 +41,7 @@ public final class PursuerSpatialMemory {
     public boolean success(Cell a,Cell b,long now){
         if(!adjacent(a,b))return false;
         Edge edge=new Edge(a,b);Transition old=edges.get(edge);
-        restore(new Transition(edge,Math.min(12,(old==null?0:old.successes())+1),
+        restore(new Transition(edge,Math.min(12,(old==null?0:decay(old.successes(),now-old.last(),12000))+1),
                 old==null?0:Math.max(0,decay(old.failures(),now-old.last(),1200)-2),now,0));
         return true;
     }
@@ -44,12 +49,16 @@ public final class PursuerSpatialMemory {
         if(!adjacent(a,b))return false;
         Edge edge=new Edge(a,b);Transition old=edges.get(edge);
         int failures=Math.min(8,(old==null?0:decay(old.failures(),now-old.last(),1200))+1);
-        restore(new Transition(edge,old==null?0:old.successes(),failures,now,now+Math.min(400,60*failures)));
+        restore(new Transition(edge,old==null?0:decay(old.successes(),now-old.last(),12000),failures,now,now+Math.min(400,60*failures)));
         return true;
     }
     public boolean blocked(Cell a,Cell b,long now){
         Transition t=edges.get(new Edge(a,b));
-        return t!=null&&now<t.blockedUntil();
+        return t!=null&&now>=t.last()&&now<t.blockedUntil()&&now-t.last()<400;
+    }
+    public boolean canRecheck(Cell a,Cell b,long now){
+        Transition t=edges.get(new Edge(a,b));
+        return t==null||now-t.last()>=12;
     }
     public double cost(Cell a,Cell b,long now){
         Transition t=edges.get(new Edge(a,b));

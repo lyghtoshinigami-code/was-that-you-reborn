@@ -109,8 +109,9 @@ final class PursuerSensors {
     int light(Vec3 pos){
         return Math.max(light(BlockPos.containing(pos.x,pos.y,pos.z)),light(BlockPos.containing(pos.x,pos.y+1,pos.z)));
     }
+    double lightRadius(){return Math.max(.15,mob.getBbWidth()*.5-.04);}
     int bodyLight(Vec3 pos){
-        double r=Math.max(0.15,mob.getBbWidth()*0.5-0.04);
+        double r=lightRadius();
         int value=light(pos);
         for(double x:new double[]{-r,r})for(double z:new double[]{-r,r})
             value=Math.max(value,light(pos.add(x,0,z)));

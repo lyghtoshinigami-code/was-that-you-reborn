@@ -18,6 +18,18 @@ public final class PursuerLightRules {
         return to<=tolerance||from>tolerance&&to<=from;
     }
     public static boolean canAttack(int bodyLight,int playerLight,int tolerance){return bodyLight<=tolerance&&playerLight<=tolerance;}
+    // A fixed step can miss the instant one corner enters the next light
+    // cell before the other corner leaves. Partition the leg at voxel faces.
+    public static double nextFace(double start,double delta,double t){
+        if(Math.abs(delta)<1e-9)return 1;
+        double value=start+t*delta;
+        double face=delta>0?Math.floor(value+1e-7)+1:Math.ceil(value-1e-7)-1;
+        double next=(face-start)/delta;
+        return next>t?Math.min(1,next):1;
+    }
+    public static double nextFootprintChange(double axis,double delta,double r,double t){
+        return Math.min(nextFace(axis,delta,t),Math.min(nextFace(axis-r,delta,t),nextFace(axis+r,delta,t)));
+    }
     // Keep a dim visible edge, not the deepest black; zero is only a fallback.
     public static int edgeRank(int light,int tolerance){
         if(light<0||light>tolerance)return Integer.MAX_VALUE;
