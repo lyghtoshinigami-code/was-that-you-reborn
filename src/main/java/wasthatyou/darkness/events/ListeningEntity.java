@@ -1006,7 +1006,6 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             p.hurt(damageSources().mobAttack(this),4.0f);
     }
     private boolean lightBlockedMovement;
-    private int lightAt(BlockPos pos){return sensors.light(pos);}
     private int lightAt(Vec3 pos){return sensors.light(pos);}
     private int bodyLight(Vec3 pos){return sensors.bodyLight(pos);}
     private int playerLight(ServerPlayer p){return sensors.playerLight(p);}

@@ -1,5 +1,7 @@
 package wasthatyou.darkness.events;
 
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import net.minecraft.util.Mth;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -19,13 +21,13 @@ import wasthatyou.darkness.FunctionalDynamicLight;
 /** Read-only server sensors. No navigation, animation, memory mutation or behavior decisions. */
 final class PursuerSensors {
     private final ListeningEntity mob;
-    private final Map<BlockPos,Integer> samples=new HashMap<>();
+    private final Long2IntOpenHashMap samples=new Long2IntOpenHashMap(64);
     private final FunctionalDynamicLight.ItemSamples items=new FunctionalDynamicLight.ItemSamples();
     private long sampleTick=Long.MIN_VALUE;
     private record FootSample(Vec3 position,long tick){}
     private final Map<UUID,FootSample> footsteps=new HashMap<>();
     record HeardStep(ServerPlayer player,Vec3 position){}
-    PursuerSensors(ListeningEntity mob){this.mob=mob;}
+    PursuerSensors(ListeningEntity mob){this.mob=mob;samples.defaultReturnValue(-1);}
 
     private boolean clearRay(Vec3 end){
         return mob.level().clip(new ClipContext(mob.getEyePosition(),end,ClipContext.Block.COLLIDER,
@@ -98,29 +100,37 @@ final class PursuerSensors {
         footsteps.keySet().retainAll(present);
         return nearest;
     }
-    int light(BlockPos pos){
+    // A sweep repeatedly crosses the same columns. Keep the hit path free
+    // of bound method references, boxed keys and temporary BlockPos objects.
+    private int light(long key){
         long now=mob.level().getGameTime();
         if(now!=sampleTick){samples.clear();sampleTick=now;}
-        if(samples.size()>=4096&&!samples.containsKey(pos))return sample(pos);
-        return samples.computeIfAbsent(pos.immutable(),this::sample);
+        int known=samples.get(key);
+        if(known>=0)return known;
+        int value=sample(BlockPos.of(key));
+        if(samples.size()<4096)samples.put(key,value);
+        return value;
     }
     private int sample(BlockPos pos){
         if(!(mob.level() instanceof ServerLevel level)||!level.hasChunkAt(pos))return DarknessRuntime.safeLightThreshold();
         return DarknessRules.effectiveLight(FunctionalDynamicLight.blockLight(level,pos,items),
                 level.getBrightness(LightLayer.SKY,pos),level.getDayTime());
     }
-    int light(Vec3 pos){
-        return Math.max(light(BlockPos.containing(pos.x,pos.y,pos.z)),light(BlockPos.containing(pos.x,pos.y+1,pos.z)));
+    private int column(double x,double y,double z){
+        int bx=Mth.floor(x),by=Mth.floor(y),bz=Mth.floor(z);
+        return Math.max(light(BlockPos.asLong(bx,by,bz)),light(BlockPos.asLong(bx,by+1,bz)));
     }
+    int light(Vec3 pos){return column(pos.x,pos.y,pos.z);}
     double lightRadius(){return Math.max(.15,mob.getBbWidth()*.5-.04);}
     int bodyLight(Vec3 pos){
         double r=lightRadius();
         int value=light(pos);
-        for(double x:new double[]{-r,r})for(double z:new double[]{-r,r})
-            value=Math.max(value,light(pos.add(x,0,z)));
-        return value;
+        value=Math.max(value,column(pos.x-r,pos.y,pos.z-r));
+        value=Math.max(value,column(pos.x-r,pos.y,pos.z+r));
+        value=Math.max(value,column(pos.x+r,pos.y,pos.z-r));
+        return Math.max(value,column(pos.x+r,pos.y,pos.z+r));
     }
     int playerLight(ServerPlayer p){
-        return Math.max(light(p.blockPosition()),light(BlockPos.containing(p.getEyePosition())));
+        return Math.max(light(p.blockPosition().asLong()),light(BlockPos.containing(p.getEyePosition()).asLong()));
     }
 }
