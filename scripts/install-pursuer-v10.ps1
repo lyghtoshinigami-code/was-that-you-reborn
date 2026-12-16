@@ -1,4 +1,4 @@
-param([string]$Source = (Join-Path $env:USERPROFILE 'Downloads/Pursuer_V10_Titan_assets.zip'))
+param([string]$Source = (Join-Path $env:USERPROFILE 'Downloads/Pursuer_V10_4_5H_assets.zip'))
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $dest = Join-Path $root 'src/main/resources/assets/was-that-you'
@@ -23,10 +23,10 @@ try {
         New-Item -ItemType Directory -Path (Split-Path -Parent $output) -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $temp $name) -Destination $output -Force
     }
-    $marker = Join-Path $dest 'pursuer/v10_titan.marker'
+    $marker = Join-Path $dest 'pursuer/v10_4_5h.marker'
     New-Item -ItemType Directory -Path (Split-Path -Parent $marker) -Force | Out-Null
-    Set-Content -LiteralPath $marker -Value 'V10 Titan 7.5 blocks 16 animations' -Encoding ASCII
-    Write-Host '[WTY] V10 Titan instalado no terceiro slot. Original e V9.7 preservados.'
+    Set-Content -LiteralPath $marker -Value 'V10 4.5H 4.5 blocks 16 animations' -Encoding ASCII
+    Write-Host '[WTY] V10 4.5H instalado no terceiro slot. Original e V9.7 preservados.'
 } finally {
     if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
 }
