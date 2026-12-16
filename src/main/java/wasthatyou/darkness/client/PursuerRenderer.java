@@ -1,5 +1,8 @@
 package wasthatyou.darkness.client;
 
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.RenderType;
+import software.bernie.geckolib.cache.object.GeoBone;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -9,6 +12,7 @@ import wasthatyou.darkness.events.ListeningEntity;
 
 /** Pursuer V5.1: original exported rig and base texture. No emissive layer in DEAD SILENCE. */
 final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
+    private final PursuerGroundContactIK contact = new PursuerGroundContactIK();
     private final PursuerMorphPlayer morphPlayer;
     PursuerRenderer(EntityRendererProvider.Context context){
         super(context,new PursuerModel());
@@ -18,6 +22,29 @@ final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
         shadowRadius=0.55f;
     }
     @Override public void render(ListeningEntity entity,float yaw,float partialTick,PoseStack poses,MultiBufferSource buffers,int light){
+        contact.begin(entity, getInstanceId(entity), partialTick);
+        try {
+            renderBody(entity, yaw, partialTick, poses, buffers, light);
+        } finally {
+            contact.end(poses, buffers);
+        }
+    }
+
+    // The first root is visited after handleAnimations and before any cubes are submitted.
+    @Override public void renderRecursively(PoseStack poses, ListeningEntity mob, GeoBone bone, RenderType type,
+            MultiBufferSource buffers, VertexConsumer vertices, boolean reRender, float partial, int light,
+            int overlay, int colour) {
+        if (!reRender && contact.pending())
+            contact.evaluate(mob, (PursuerModel)getGeoModel(), entityRenderTranslations, modelRenderTranslations, partial);
+        boolean pushed = contact.push(poses, bone);
+        try {
+            super.renderRecursively(poses, mob, bone, type, buffers, vertices, reRender, partial, light, overlay, colour);
+        } finally {
+            if (pushed) poses.popPose();
+        }
+    }
+
+    private void renderBody(ListeningEntity entity,float yaw,float partialTick,PoseStack poses,MultiBufferSource buffers,int light){
         float modelScale=entity.v10Model()?1.0f:0.70f;
         withScale(modelScale);
         if(entity.transforming()){
