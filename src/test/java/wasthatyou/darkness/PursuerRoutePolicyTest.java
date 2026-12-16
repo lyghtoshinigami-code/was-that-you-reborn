@@ -11,6 +11,17 @@ class PursuerRoutePolicyTest {
         assertTrue(keepRoute(1,100));
         assertFalse(keepRoute(0,2.26));
     }
+    @Test void nearbyPursuitDoesNotOscillateBetweenGaits(){
+        assertFalse(pursuitRun(false,4.8));
+        assertTrue(pursuitRun(true,4.8));
+        assertFalse(pursuitRun(true,3.9));
+        assertTrue(pursuitRun(false,5.5));
+    }
+    @Test void failedReplanRetainsOnlyNearbyGoal(){
+        assertTrue(keepAfterFailedReplan(9));
+        assertFalse(keepAfterFailedReplan(16.01));
+        assertFalse(keepAfterFailedReplan(Double.POSITIVE_INFINITY));
+    }
     @Test void slowMovementStillCountsAsProgress(){
         var progress=new Progress();
         for(int tick=0;tick<=100;tick++)

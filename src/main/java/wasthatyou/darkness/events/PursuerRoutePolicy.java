@@ -12,6 +12,14 @@ public final class PursuerRoutePolicy {
         return remaining>0||destinationShiftSquared<=2.25;
     }
 
+    /** Reuse a safe, slightly stale route while a replacement is unavailable. */
+    public static boolean keepAfterFailedReplan(double destinationShiftSquared){return destinationShiftSquared<=16;}
+
+    /** Approach a nearby visible target at a walk; hysteresis avoids gait oscillation. */
+    public static boolean pursuitRun(boolean alreadyRunning,double distance){
+        return distance>=(alreadyRunning?4.0:5.5);
+    }
+
     /** Measure meaningful progress toward a path node, not tiny per-tick movements. */
     public static final class Progress {
         private int lastTick=-1,lastProgress;

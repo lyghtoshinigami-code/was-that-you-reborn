@@ -487,7 +487,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private boolean roam(Vec3 anchor){
         setRunIntent(false);
-        if(!getNavigation().isDone()&&roamGoal!=null&&roamStall<PursuerRoutePolicy.STALL_TICKS&&darkPath(getNavigation().getPath(),2))return true;
+        if(!getNavigation().isDone()&&roamGoal!=null&&(anchor==null||roamGoal.distanceToSqr(anchor)<=36)
+                &&roamStall<PursuerRoutePolicy.STALL_TICKS&&darkPath(getNavigation().getPath(),2))return true;
         getNavigation().stop();roamGoal=null;
         if(tickCount<roamRetry)return false;
         roamRetry=tickCount+PursuerRoutePolicy.ROAM_RETRY_TICKS;
@@ -597,7 +598,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!targetMemory.observe(id,source,tickCount,PursuerTargetMemory.Sense.SOUND))return;
         if(newEvidence)System.out.println("[WTY PURSUER SENSOR] HEARD distance="+String.format(java.util.Locale.ROOT,"%.1f",position().distanceTo(source)));
         lowerPosture();
-        everEngaged=true;heard=source;heardPlayer=id;resetSearch();
+        everEngaged=true;heard=source;heardPlayer=id;
+        // Repeated footsteps near the same search origin must not restart the sweep.
+        if(newEvidence||searchAnchor!=null&&searchAnchor.distanceToSqr(source)>4)resetSearch();
         // Sound refreshes evidence without interrupting a committed light reaction or attack.
         if(lightMode!=0||attackPose>0)return;
         boolean first=attention.hearNormal();
@@ -1049,21 +1052,36 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private boolean navigate(Vec3 destination,double speed){
         if(repath>0)repath--;
-        boolean valid=roamGoal==null&&plannedDestination!=null&&plannedSpeed==speed
-                &&!getNavigation().isDone()&&darkPath(getNavigation().getPath(),2);
-        if(valid&&PursuerRoutePolicy.keepRoute(repath,plannedDestination.distanceToSqr(destination)))return true;
-        if(tickCount<nextHuntRoute)return false;
+        var oldPath=getNavigation().getPath();
+        boolean valid=roamGoal==null&&plannedDestination!=null
+                &&!getNavigation().isDone()&&darkPath(oldPath,2);
+        double shift=valid?plannedDestination.distanceToSqr(destination):Double.POSITIVE_INFINITY;
+        if(valid){
+            // Changing gait is not a new navigation objective.
+            if(plannedSpeed!=speed){
+                getNavigation().setSpeedModifier(speed);
+                plannedSpeed=speed;
+            }
+            if(PursuerRoutePolicy.keepRoute(repath,shift))return true;
+        }
+        if(tickCount<nextHuntRoute)
+            return valid&&PursuerRoutePolicy.keepAfterFailedReplan(shift);
         repath=PursuerRoutePolicy.REPLAN_TICKS;
         var path=huntRoute(destination);
         if(path==null||!getNavigation().moveTo(path,speed)){
             nextHuntRoute=tickCount+PursuerRoutePolicy.RETRY_TICKS;
-            routeFailures++;plannedDestination=null;holdPosition();return false;
+            routeFailures++;
+            // Do not destroy a usable path merely because a speculative update failed.
+            if(valid&&getNavigation().getPath()==oldPath&&!getNavigation().isDone()
+                    &&PursuerRoutePolicy.keepAfterFailedReplan(shift))return true;
+            plannedDestination=null;holdPosition();return false;
         }
         plannedDestination=destination;plannedSpeed=speed;roamGoal=null;routeFailures=0;return true;
     }
-    private void pursueOrWait(Vec3 destination,boolean running){
-        if(recoveryAnchor!=null&&recoveryAnchor.distanceToSqr(destination)>16){
+    private void pursueOrWait(Vec3 destination,boolean visiblePursuit){
+        if(recoveryAnchor!=null&&(visiblePursuit||recoveryAnchor.distanceToSqr(destination)>16)){
             recoveryAnchor=null;recoveryUntil=0;routeFailures=0;nextHuntRoute=0;
+            roamGoal=null;plannedDestination=null;getNavigation().stop();
         }
         if(recoveryAnchor!=null&&tickCount<recoveryUntil){
             roam(recoveryAnchor);return;
@@ -1071,9 +1089,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(recoveryAnchor!=null){
             recoveryAnchor=null;roamGoal=null;getNavigation().stop();routeFailures=0;
         }
+        boolean running=visiblePursuit&&(!v10Model()||PursuerRoutePolicy.pursuitRun(runIntent,
+                position().subtract(destination).horizontalDistance()));
         double speed=running?PursuerHuntRules.RUN_SPEED:PursuerHuntRules.PATROL_SPEED;
         if(navigate(destination,speed)){setRunIntent(running);return;}
-        if(routeFailures>=3){
+        // A visible target is still a pursuit objective. Never replace it with a random sweep.
+        if(!visiblePursuit&&routeFailures>=3){
             recoveryAnchor=destination;recoveryUntil=tickCount+PursuerRoutePolicy.RECOVERY_TICKS;
             entityData.set(INVESTIGATING,true);roam(recoveryAnchor);return;
         }
