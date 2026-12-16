@@ -101,10 +101,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Boolean> V9_STALKING=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> V9_DARK_REPEL=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private int uprightTicks,uprightCooldown=80;
-    private UUID lastStandTarget,lastStandSoundSource;
+    private UUID lastStandSoundSource;
     private Vec3 lastStandSound;
     private boolean soundSearchReached;
     public int uprightStage(){return entityData.get(UPRIGHT_STAGE);}
+    public double hearingMultiplier(){return PursuerHuntRules.hearingMultiplier(v10Model()&&uprightStage()==2);}
     public boolean stalking(){return v9Preview()&&entityData.get(V9_STALKING);}
     public boolean v9DarkRepel(){return v9Preview()&&entityData.get(V9_DARK_REPEL);}
     public int attackPoseTicks(){return entityData.get(ATTACK_POSE);}
@@ -518,7 +519,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     boolean canHearVoice(ServerPlayer player){
         ensureBounds();
         return !nightPatrol()&&!acousticOnly()&&!repelling()&&!transforming()&&!lightRoaring()&&tickCount>=ignoreUntil
-            &&eligibleMemoryTarget(player)&&PursuerPerception.canHear(true,true,position().distanceTo(player.position()),PursuerHuntRules.ACTION_HEARING);
+            &&eligibleMemoryTarget(player)&&PursuerPerception.canHear(true,true,position().distanceTo(player.position()),PursuerHuntRules.ACTION_HEARING*hearingMultiplier());
     }
     private double acousticPriority;
     private int acousticSampleTick=-10000,strikeSampleTick=-10000,nextNoiseCheck;
@@ -544,7 +545,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(!acousticOnly()||silenceIntro()||comparisonPreview()||repelling()||transforming()||lightRoaring()||!isAlive())return;
         ensureBounds();
         if(!inside(source)||emitter!=null&&!eligibleAcoustic(emitter))return;
-        double priority=DeadSilenceHearing.priority(score,position().distanceTo(source));
+        double priority=DeadSilenceHearing.priority(score,position().distanceTo(source)/hearingMultiplier());
         if(priority<=0)return;
         UUID id=emitter==null?null:emitter.getUUID();
         Object key=soundKey(id,source);
@@ -628,7 +629,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         attackPose=0;entityData.set(ATTACK_POSE,0);
     }
     private void clearHuntEvidence(){
-        cancelShortDrop();clearDirectPursuit();edgeEscapeGoal=null;descentCandidate=null;lastStandTarget=null;
+        cancelShortDrop();clearDirectPursuit();edgeEscapeGoal=null;descentCandidate=null;
         targetMemory.clear();attention.clear();heard=null;heardPlayer=null;resetSearch();
         entityData.set(INVESTIGATING,false);
         entityData.set(TARGET_AGE,-1);acousticPriority=0;repath=0;nextHuntRoute=0;
@@ -1754,7 +1755,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             else {
                 ServerPlayer seen=tickCount>=ignoreUntil?senseTarget():null;
                 entityData.set(VISUAL_CONFIRMED,seen!=null);updateEyes(seen!=null);
-                if(seen!=null){rememberSight(seen);lastStandTarget=seen.getUUID();lookAtEvidence(seen.getEyePosition());}
+                if(seen!=null){
+                    rememberSight(seen);lookAtEvidence(seen.getEyePosition());
+                    // Sight supersedes acoustic sampling; no stand-up before a chase.
+                    lowerPosture();attention.resumePursuit();entityData.set(TARGET_AGE,-1);
+                }
             }
             if(tickSensoryStand())return;
         }
@@ -1770,11 +1775,6 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(v10Model())lookAtEvidence(candidate.getEyePosition());
             rememberSight(candidate);
             if(tickCount%20==0)PresenceMemory.get((ServerLevel)level()).observe(this,candidate,PresenceRules.mayLearn(PursuerAdaptation.day((ServerLevel)level())));
-            if(v10Model()&&!candidate.getUUID().equals(lastStandTarget)){
-                lastStandTarget=candidate.getUUID();
-                // Do not interrupt immediate contact, or repeat the pose on sight refresh.
-                if(!swipeReach(candidate,false)&&beginSensoryStand(candidate.getEyePosition()))return;
-            }
         }else focusedPlayer=null;
         var phase=attention.decideNormal(targetMemory.active(tickCount),confirmed,allowReaction);
         entityData.set(INVESTIGATING,!confirmed&&phase!=PursuerAttention.Phase.PATROL);

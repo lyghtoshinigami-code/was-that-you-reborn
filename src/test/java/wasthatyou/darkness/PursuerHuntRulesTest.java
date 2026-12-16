@@ -3,6 +3,11 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import wasthatyou.darkness.events.PursuerHuntRules;
 class PursuerHuntRulesTest {
+    @Test void uprightListeningDoublesHearingOnlyWhileRaised(){
+        assertEquals(1.0,PursuerHuntRules.hearingMultiplier(false),0.0001);
+        assertEquals(100.0,PursuerHuntRules.ACTION_HEARING*PursuerHuntRules.hearingMultiplier(true),0.0001);
+    }
+
  @Test void yawDirection(){
     float center=PursuerHuntRules.modelYaw(0,1);
     assertTrue(PursuerHuntRules.modelYaw(90,1)<center);
