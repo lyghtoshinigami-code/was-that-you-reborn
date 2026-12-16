@@ -16,8 +16,23 @@ loom {
             vmArg "-Dfabric-api.gametest"
             vmArg "-Dfabric-api.gametest.report-file=${layout.buildDirectory.get()}/pursuer-lab.xml"
             vmArg "-Dlab.seeds=" + providers.gradleProperty("labSeeds").orElse("17,83").get()
+            vmArg "-Dlab.soak=" + providers.gradleProperty("labSoak").orElse("2400").get()
             vmArg "-Dlab.scenes=" + providers.gradleProperty("labScenes").orElse("").get()
+            if (providers.gradleProperty("labProfile").isPresent()) {
+                vmArg "-XX:StartFlightRecording=settings=profile,dumponexit=true,filename=${layout.buildDirectory.get()}/pursuer-lab.jfr"
+            }
             vmArg "-Xmx2G"
+        }
+    }
+}
+
+// Keep the same startup and warmup sequence when comparing navigation revisions.
+def routesOnly = providers.gradleProperty("labRoutesOnly").isPresent()
+tasks.named("processGametestResources") {
+    inputs.property("routesOnly", routesOnly)
+    if (routesOnly) {
+        filesMatching("fabric.mod.json") {
+            filter { line -> line.replace(', "wasthatyou.darkness.events.PursuerLifecycleLab"', '') }
         }
     }
 }
