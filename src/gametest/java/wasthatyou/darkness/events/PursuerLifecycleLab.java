@@ -292,6 +292,7 @@ public final class PursuerLifecycleLab implements FabricGameTest {
             }
             if(t==27){
                 check(!mob.visualConfirmed()&&previous.equals(evidence()),"Tracked hidden player");
+                check(probe().evidence().continuingPursuit(mob.tickCount),"Occlusion prematurely ended chase gait commitment");
                 wall(12,AIR);
                 actor.moveTo(mob.getX()+4,mob.getY(),mob.getZ(),90,0);
             }

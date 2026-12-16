@@ -1551,6 +1551,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         roam(searchAnchor);
     }
     private void searchAroundEvidence(Vec3 anchor){
+        targetMemory.endPursuit();
         if(v10Model()){
             if(searchAnchor==null){beginSoundSearch(anchor);}
             if(tickCount-searchStarted>=PursuerRoutePolicy.SEARCH_LIMIT_TICKS
@@ -1833,8 +1834,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(recoveryAnchor!=null){
             recoveryAnchor=null;roamGoal=null;getNavigation().stop();routeFailures=0;
         }
-        // Keep the chase gait until the combat state actually takes ownership.
-        boolean running=visiblePursuit;
+        // Occlusion changes perception, not the gait of an established pursuit.
+        // Unknown positions still require normal navigation; direct movement still requires sight.
+        boolean running=visiblePursuit||targetMemory.continuingPursuit(tickCount);
         if(continueEdgeEscape())return;
         if(visiblePursuit&&directVisiblePursuit(destination,running))return;
         clearDirectPursuit();
@@ -1856,7 +1858,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         String state=repelling()?"REPEL":transforming()?"MORPH":silenceIntro()?"INTRO":
             lightMode!=0?"LIGHT "+lightMode:nightPatrol()?(observing()?"OBSERVE":"ORBIT"):
             attackPose>0?"SWIPE":uprightStage()>0?"STAND":searchAnchor!=null||acousticSearchSince>=0?"SEARCH":
-            targeting()?"TARGET":evidence==null?"PATROL":visualConfirmed()?"PURSUE":"INVESTIGATE";
+            targeting()?"TARGET":evidence==null?"PATROL":visualConfirmed()?"PURSUE":targetMemory.continuingPursuit(tickCount)?"PURSUE_MEMORY":"INVESTIGATE";
         return state+" acoustic="+acousticOnly()+" stalk="+stalking()+" light="+bodyLight(position())+"/"+tolerance()
             +" evidence="+(evidence==null?"-":evidence.sense()+"@"+(tickCount-evidence.tick()))
             +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone()
@@ -2110,6 +2112,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(heard==null){patrol();return;}
 
         if(confirmed){
+            targetMemory.commitVisualPursuit(tickCount);
             ServerPlayer target=candidate;
             safe=tolerance();
             int targetLight=playerLight(target);
