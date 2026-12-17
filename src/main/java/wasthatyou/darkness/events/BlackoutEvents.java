@@ -54,7 +54,7 @@ public final class BlackoutEvents {
             .then(Commands.literal("ai").requires(s->s.hasPermission(2))
                 .then(Commands.argument("action",com.mojang.brigadier.arguments.StringArgumentType.word())
                     .suggests((ctx,builder)->net.minecraft.commands.SharedSuggestionProvider.suggest(
-                        java.util.List.of("status","night","observe","patrol","stand","noise","search","sight","swipe","route"),builder))
+                        java.util.List.of("status","night","observe","patrol","stand","noise","search","sight","swipe","route","vertical"),builder))
                     .executes(ctx->diagnose(ctx.getSource().getPlayerOrException(),
                         com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"action")))))
             .then(Commands.literal("spawn").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException())?1:0))

@@ -60,6 +60,21 @@ final class PursuerTerrain {
         return loaded(mob,box)&&!mob.level().getBlockCollisions(mob,box).iterator().hasNext()&&noLava(mob,box);
     }
 
+    /** Full collision volume for one axis-aligned, unsupported movement leg. */
+    static boolean verticalSweep(ListeningEntity mob,Vec3 from,Vec3 to){
+        AABB swept=body(mob,from).expandTowards(to.subtract(from));
+        if(!empty(mob,swept)||!mob.level().getEntityCollisions(mob,swept).isEmpty())return false;
+        BlockPos.MutableBlockPos cursor=new BlockPos.MutableBlockPos();
+        for(int x=Mth.floor(swept.minX);x<=Mth.floor(swept.maxX-EPS);x++)
+            for(int z=Mth.floor(swept.minZ);z<=Mth.floor(swept.maxZ-EPS);z++)
+                for(int y=Mth.floor(swept.minY);y<=Mth.floor(swept.maxY-EPS);y++)
+                    if(mob.level().getFluidState(cursor.set(x,y,z)).is(FluidTags.WATER))return false;
+        return true;
+    }
+    static boolean blockObstruction(ListeningEntity mob,Vec3 feet){
+        AABB at=body(mob,feet);
+        return loaded(mob,at)&&mob.level().getBlockCollisions(mob,at).iterator().hasNext();
+    }
     static boolean clear(ListeningEntity mob,Vec3 feet){
         return empty(mob,body(mob,feet));
     }

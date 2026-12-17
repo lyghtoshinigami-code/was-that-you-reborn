@@ -29,9 +29,7 @@ WTY_PURSUER_FERAL_TRANSITIONS=0 in the environment.
   corresponding transition; running may immediately reclaim the controller.
 * Crawl enter/loop/fast/exit own the existing bounded low-corridor fallback,
   including standing-space checks, 1.99-block hitbox and native collision.
-* Leap and descent presentation follows actual airborne movement; it does not
-  teleport, change gravity or add root displacement to the physics. Short-drop
-  presentation chooses drop_down or deliberate_descent by real planned height.
+* A real vertical traversal fallback plans a checked two-block Leap Up, 3–4-block climb (Leap Up, Ledge Grab, Pull Up), or 2–10-block descent. The complete standing footprint must fit every leg. Server-side staged moves use the vanilla collision resolver, suspend gravity only during the committed action, restore gravity on interruption/landing, and compensate authored root translation only in rendering. No teleport or block modification. Normal one-block stepping and native short drops still work.
 * testing_light uses the existing first witnessed adaptation crossing when the
   body can safely stop. Light/repulsion retains higher priority.
 * shadow_vanish plays after the existing terminal cornered roar, adding its
@@ -39,10 +37,7 @@ WTY_PURSUER_FERAL_TRANSITIONS=0 in the environment.
   using their dedicated existing clips.
 * The transformation-to-humanoid sequence remains unchanged. Stand-up/idle/down
   and other existing event-only legacy clips are preserved.
-* ledge_grab, pull_up, manifestation, wall/window/low-window/upside-down peek
-  and peek_withdrawal are installed and individually previewable. Their
-  dedicated world staging or climbing action is not connected automatically
-  by this changeset; don't substitute them for ordinary walk/run.
+* Ledge Grab and Pull Up are connected to real supported climb phases. Manifestation, wall/window/low-window/upside-down peek and peek_withdrawal remain scene-specific previews; don't substitute them for ordinary walk/run.
 
 ## Preview every authored clip
 
@@ -66,3 +61,7 @@ body and rendered model match. Verify the updated V10 geometry is compatible.
 The old arm-contact IK calibration is disabled for the new package by default;
 use WTY_PURSUER_CONTACT_IK=1 only for recalibration tests. The authored bone
 tracks remain intact.
+
+## Vertical traversal test
+
+With the full V10 pack installed, in an open test world place the creature at the base of a two-wide ledge or above a clear descent with room for its complete standing body at both ends. The admin `/wtydark ai vertical` requests the actual checked vertical move toward the command player's current position. It rejects flat ground, missing landing support, obstruction, liquids, light constraints and out-of-range height. Use `/wtydark ai status` to view vertical phase and clip. The automatic fallback uses its normal navigational evidence instead. Test a 2-block rise, a 3–4-block climb, a 3-block drop, a 5–10-block deliberate descent, a blocked landing and a newly obstructed segment. Server movement and visual playback still need in-game testing.
