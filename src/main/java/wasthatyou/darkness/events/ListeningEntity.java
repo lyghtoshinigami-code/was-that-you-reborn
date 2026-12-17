@@ -99,7 +99,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 if(testingLight())return state.setAndContinue(authoredClip("testing_light"));
                 if(physicalAnimation()>0){
                     // The real physics owns movement; the selected authored pose follows it.
-                    mobility.setAnimationSpeed(verticalSkill()?entityData.get(VERTICAL_RATE):physicalAnimation()==5?1.0:1.8);
+                    mobility.setAnimationSpeed(1.0);
                     return state.setAndContinue(TRAVERSAL_CLIPS[physicalAnimation()]);
                 }
                 if(!acousticOnly()&&targeting())return state.setAndContinue(authoredClip(visualConfirmed()?"idle_uneasy":"idle_curiosity"));
@@ -241,7 +241,6 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Boolean> TESTING_LIGHT=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> TERMINAL_VANISH=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> VERTICAL_SKILL=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
-    private static final EntityDataAccessor<Float> VERTICAL_RATE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.FLOAT);
     public boolean verticalSkill(){return entityData.get(VERTICAL_SKILL);}
     public int physicalAnimation(){return entityData.get(PHYSICAL_ANIMATION);}
     public boolean testingLight(){return entityData.get(TESTING_LIGHT);}
@@ -414,7 +413,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private String traversalProbe="not tried";
     private int testingLightTicks;
     private PursuerVerticalPassage.Plan verticalPlan;
-    private int verticalPhase,verticalRemaining,verticalRetry;
+    private int verticalPhase,verticalRetry;
     private int lastRunningMotion=-1000;
     private Vec3 verticalExpected;
     private PursuerCrawlPassage.Plan crawlPlan;
@@ -539,7 +538,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0).add(Attributes.STEP_HEIGHT,0.6);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(TRAVERSAL_STAGE,0);builder.define(TRAVERSAL_PREVIEW,0);builder.define(PHYSICAL_ANIMATION,0);builder.define(FERAL_CLIP,0);builder.define(GRAB_FRAME,0);builder.define(GRAB_PLAYER,-1);builder.define(VERTICAL_SKILL,false);builder.define(VERTICAL_RATE,1f);builder.define(TESTING_LIGHT,false);builder.define(TERMINAL_VANISH,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(GAZE_YAW,0f);builder.define(GAZE_PITCH,0f);builder.define(GAZE_WEIGHT,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(MOTION_SPEED,0f);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(TRAVERSAL_STAGE,0);builder.define(TRAVERSAL_PREVIEW,0);builder.define(PHYSICAL_ANIMATION,0);builder.define(FERAL_CLIP,0);builder.define(GRAB_FRAME,0);builder.define(GRAB_PLAYER,-1);builder.define(VERTICAL_SKILL,false);builder.define(TESTING_LIGHT,false);builder.define(TERMINAL_VANISH,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(GAZE_YAW,0f);builder.define(GAZE_PITCH,0f);builder.define(GAZE_WEIGHT,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(MOTION_SPEED,0f);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     public boolean restingPose(){
         return entityData.get(LOCOMOTION)==0&&entityData.get(LIGHT_BEHAVIOR)==0
@@ -2035,6 +2034,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         plannedDestination=destination;plannedSpeed=speed;roamGoal=null;routeFailures=0;return true;
     }
+    @Override public void jumpFromGround(){
+        if(!v10Model())super.jumpFromGround();
+    }
     /** One movement owner for authored vertical actions; no teleport or blocks altered. */
     private boolean verticalAllowed(){
         return AUTO_TRAVERSAL&&v10Model()&&PursuerV9Assets.fullAnimations()
@@ -2048,7 +2050,13 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return tryBeginVertical(destination,running,null,false);
     }
     private boolean tryBeginVertical(Vec3 destination,boolean running,Path ordinary,boolean compare){
-        if(destination==null||Math.abs(destination.y-getY())<1.25||!verticalAllowed()||verticalPlan!=null||!onGround()||tickCount<verticalRetry)return false;
+        if(destination==null||!verticalAllowed()||verticalPlan!=null||!onGround()||tickCount<verticalRetry)return false;
+        // Ordinary steps and an unobstructed short chase keep their normal gait.
+        boolean levelGoal=Math.abs(destination.y-getY())<1.25;
+        if(levelGoal&&compare&&ordinary!=null&&ordinary.canReach()&&ordinary.getNodeCount()>0
+                &&ordinary.getEntityPosAtNode(this,ordinary.getNodeCount()-1).distanceTo(destination)<1.6
+                &&ordinary.getNodeCount()<=position().distanceTo(destination)*1.35+2)return false;
+        if(levelGoal&&position().distanceTo(destination)<.01)return false;
         verticalRetry=tickCount+16;
         var plan=PursuerVerticalPassage.find(position(),destination,running,PursuerVerticalPassage.world(this));
         if(plan==null){traversalProbe="vertical: no valid landing/clearance";return false;}
@@ -2064,68 +2072,75 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 traversalProbe="vertical: standing route shorter";return false;
             }
         }
-        traversalProbe="vertical: selected "+plan.kind()+" height="+Math.abs(plan.landing().y-plan.entry().y);
+        traversalProbe="vertical: selected leap_impact height="+Math.abs(plan.landing().y-plan.entry().y);
         holdPosition();verticalPlan=plan;verticalPhase=0;verticalExpected=position();
         plannedDestination=null;roamGoal=null;routeFailures=0;roamStall=0;
-        setRunIntent(plan.kind()==PursuerVerticalPassage.Kind.DROP);
-        verticalRemaining=plan.phases().getFirst().ticks();
         setNoGravity(true);setDeltaMovement(Vec3.ZERO);
-        entityData.set(VERTICAL_SKILL,true);entityData.set(PHYSICAL_ANIMATION,0);entityData.set(VERTICAL_RATE,1f);
-        if(TRACE_MOTION)System.out.println("[WTY PURSUER VERTICAL] "+plan.kind()+" "+plan.entry()+" -> "+plan.landing());
+        entityData.set(VERTICAL_SKILL,true);
+        entityData.set(PHYSICAL_ANIMATION,PursuerVerticalPassage.CLIP);
+        if(TRACE_MOTION)System.out.println("[WTY PURSUER VERTICAL] leap_impact "+plan.entry()+" -> "+plan.landing());
         return true;
     }
     private void cancelVertical(boolean landed){
         if(verticalPlan==null)return;
-        var kind=verticalPlan.kind();
-        verticalPlan=null;verticalExpected=null;verticalPhase=verticalRemaining=0;
-        entityData.set(VERTICAL_SKILL,false);entityData.set(PHYSICAL_ANIMATION,0);entityData.set(VERTICAL_RATE,1f);
+        verticalPlan=null;verticalExpected=null;verticalPhase=0;
+        entityData.set(VERTICAL_SKILL,false);entityData.set(PHYSICAL_ANIMATION,0);
         setNoGravity(false);setDeltaMovement(Vec3.ZERO);setRunIntent(false);
         getNavigation().stop();plannedDestination=null;roamGoal=null;nextHuntRoute=0;repath=0;
-        verticalRetry=tickCount+(landed?8:PursuerVerticalPassage.RETRY_TICKS);
+        verticalRetry=tickCount+(landed?80:PursuerVerticalPassage.RETRY_TICKS);
         if(landed){routeFailures=0;fallDistance=0;}
-        if(TRACE_MOTION)System.out.println("[WTY PURSUER VERTICAL] "+kind+" "+(landed?"landed":"aborted")+" at "+position());
+        if(TRACE_MOTION)System.out.println("[WTY PURSUER VERTICAL] leap_impact "+(landed?"landed":"aborted")+" at "+position());
+    }
+    private void leapImpact(){
+        if(!(level() instanceof ServerLevel world))return;
+        // Cosmetic blast only. No explosion simulation, damage or block updates.
+        double y=getY()+.12;
+        world.sendParticles(ParticleTypes.EXPLOSION,getX(),y+.25,getZ(),1,0,0,0,0);
+        world.sendParticles(ParticleTypes.CLOUD,getX(),y,getZ(),22,.85,.08,.85,.09);
+        playSound(net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value(),1.6f,.78f);
+        for(int i=0;i<12;i++){
+            double angle=i*Math.PI/6;
+            double x=getX()+Math.cos(angle)*.84,z=getZ()+Math.sin(angle)*.84;
+            BlockPos floor=BlockPos.containing(x,getY()-.05,z);
+            BlockState state=world.getBlockState(floor);
+            if(state.getCollisionShape(world,floor).isEmpty())continue;
+            world.sendParticles(new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK,state),
+                    x,y,z,4,.18,.06,.18,.18);
+        }
     }
     private void tickVertical(){
         if(verticalPlan==null)return;
-        if(!verticalAllowed()||position().distanceToSqr(verticalExpected)>0.0025){cancelVertical(false);return;}
+        if(!verticalAllowed()||position().distanceToSqr(verticalExpected)>.0025){cancelVertical(false);return;}
+        var plan=verticalPlan;
         var probe=PursuerVerticalPassage.world(this);
-        if(!probe.stand(verticalPlan.landing())||
-                verticalPlan.wallSample()!=null&&!probe.blocked(verticalPlan.wallSample())){
+        int age=++verticalPhase;
+        if(!probe.stand(plan.landing())||!probe.permitted(position(),position())
+                ||age<=PursuerVerticalPassage.TAKEOFF&&!probe.stand(position())){
             cancelVertical(false);return;
         }
-        var phase=verticalPlan.phases().get(verticalPhase);
-        Vec3 from=position(),remaining=phase.end().subtract(from);
-        Vec3 step=remaining.scale(1.0/Math.max(1,verticalRemaining));
-        Vec3 next=from.add(step);
-        if(!probe.permitted(from,next)||!probe.free(from,next)||phase.supported()&&!probe.flat(from,next)
-                ||tickCount%20==0&&(!probe.permitted(from,phase.end())||!probe.free(from,phase.end()))){
-            cancelVertical(false);return;
+        Vec3 direction=plan.landing().subtract(plan.entry());
+        if(direction.horizontalDistance()>.001){
+            float yaw=(float)Math.toDegrees(Math.atan2(-direction.x,direction.z));
+            setYRot(yaw);setYBodyRot(yaw);setYHeadRot(yaw);
         }
-        Vec3 direction=verticalPlan.landing().subtract(verticalPlan.entry());
-        float yaw=(float)Math.toDegrees(Math.atan2(-direction.x,direction.z));
-        setYRot(yaw);setYBodyRot(yaw);setYHeadRot(yaw);
-        entityData.set(PHYSICAL_ANIMATION,phase.clip());
-        // Native collision resolution: no coordinate snapping or teleport.
-        // A controlled descent is supported by the skill; a cancelled one falls normally.
-        fallDistance=0;
-        if(step.lengthSqr()>1e-12)super.move(MoverType.SELF,step);
         setDeltaMovement(Vec3.ZERO);
-        if(position().distanceToSqr(from.add(step))>0.000025||lightBlockedMovement){
-            cancelVertical(false);return;
-        }
-        verticalExpected=position();
-        if(--verticalRemaining<=0){
-            if(position().distanceToSqr(phase.end())>0.000025){cancelVertical(false);return;}
-            if(++verticalPhase>=verticalPlan.phases().size()){
-                if(!probe.stand(position())){cancelVertical(false);return;}
-                // Establish contact with the supporting blocks before restoring gravity.
-                fallDistance=0;super.move(MoverType.SELF,new Vec3(0,-.025,0));
-                cancelVertical(true);return;
+        if(age>PursuerVerticalPassage.TAKEOFF&&age<=PursuerVerticalPassage.CONTACT){
+            for(int i=1;i<=plan.subdivisions();i++){
+                Vec3 next=plan.point(age,i),from=position();
+                if(!probe.free(from,next)||!probe.permitted(from,next)){cancelVertical(false);return;}
+                fallDistance=0;
+                super.move(MoverType.SELF,next.subtract(from));
+                if(position().distanceToSqr(next)>.000025||lightBlockedMovement){cancelVertical(false);return;}
             }
-            verticalRemaining=verticalPlan.phases().get(verticalPhase).ticks();
-            entityData.set(PHYSICAL_ANIMATION,verticalPlan.phases().get(verticalPhase).clip());
-            entityData.set(VERTICAL_RATE,PursuerVerticalPassage.animationRate(verticalPlan,verticalPhase));
+            if(age==PursuerVerticalPassage.CONTACT){
+                fallDistance=0;
+                super.move(MoverType.SELF,new Vec3(0,-.025,0));
+                if(!onGround()||!probe.stand(position())){cancelVertical(false);return;}
+                leapImpact();
+            }
+            verticalExpected=position();
         }
+        if(age>=PursuerVerticalPassage.END)cancelVertical(true);
     }
     /** Compare posture-aware and standing routes before committing either movement owner. */
     private boolean tryBeginCrawl(Vec3 destination,boolean fast){
@@ -2310,6 +2325,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         boolean running=visiblePursuit||targetMemory.continuingPursuit(tickCount);
         boolean realRun=recentlyRunning();
         if(continueEdgeEscape())return;
+        if(visiblePursuit&&position().subtract(destination).horizontalDistance()>=10
+                &&tryBeginVertical(destination,true))return;
         if(visiblePursuit&&directVisiblePursuit(destination,running))return;
         clearDirectPursuit();
         double speed=running?PursuerHuntRules.RUN_SPEED:PursuerHuntRules.PATROL_SPEED;
@@ -2336,7 +2353,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             +" evidence="+(evidence==null?"-":evidence.sense()+"@"+(tickCount-evidence.tick()))
             +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone()
             +" routeFailures="+routeFailures+" rejected="+routeRejection+" terrainRejects="+rejectedTerrainRoutes+" constraintRejects="+rejectedConstraintRoutes+" recovery="+(recoveryAnchor!=null&&tickCount<recoveryUntil)
-            +" vertical="+(verticalPlan==null?"-":verticalPlan.kind()+":"+verticalPhase)+" clip="+PursuerAnimationCatalog.name(physicalAnimation())+" testingLight="+testingLight()+" traversal="+traversalStage()+" crawlNode="+crawlIndex+"/"+crawlWaypoints.size()+" crawlWait="+(crawlWaitSince>=0)+" crawlReturning="+crawlReturning+" body="+getBbWidth()+"x"+getBbHeight()+" failedNodes="+failedNodes.size(tickCount)+" driver="+driver()+" direct="+(directGoal!=null)+" directReason="+directReason+" directGoal="+directGoal+" patrolSteered="+patrolSteered+" edgeEscape="+edgeEscapeGoal+" shortDrop="+shortDropGoal+" descent="+pendingDescent().orElse(null);
+            +" vertical="+(verticalPlan==null?"-":"leap_impact:"+verticalPhase)+" clip="+PursuerAnimationCatalog.name(physicalAnimation())+" testingLight="+testingLight()+" traversal="+traversalStage()+" crawlNode="+crawlIndex+"/"+crawlWaypoints.size()+" crawlWait="+(crawlWaitSince>=0)+" crawlReturning="+crawlReturning+" body="+getBbWidth()+"x"+getBbHeight()+" failedNodes="+failedNodes.size(tickCount)+" driver="+driver()+" direct="+(directGoal!=null)+" directReason="+directReason+" directGoal="+directGoal+" patrolSteered="+patrolSteered+" edgeEscape="+edgeEscapeGoal+" shortDrop="+shortDropGoal+" descent="+pendingDescent().orElse(null);
     }
     // Operator probes use the normal checks and never read microphone data.
     boolean diagnose(ServerPlayer player,String action){
@@ -2510,14 +2527,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(!verticalTick&&crawlPlan==null&&!repelling()&&!transforming()&&!targeting()&&!silenceIntro()&&lightMode==0&&uprightStage()==0&&attackPose==0)
                 localNavigator.recordPosition();
             else localNavigator.breakObservation();
-            if(verticalPlan!=null){ /* Current phase owns the animation. */ }
-            else if(!verticalTick&&PursuerV9Assets.fullAnimations()&&AUTO_TRAVERSAL&&!repelling()&&!transforming()&&!silenceIntro()
-                    &&lightMode==0&&!targeting()&&attackPose==0&&uprightStage()==0&&crawlPlan==null&&!testingLight()
-                    &&!isInWater()&&!isInLava()){
-                int pose=PursuerAnimationCatalog.physicalClip(shortDropGoal!=null,
-                        shortDropGoal==null?0:shortDropStartY-shortDropGoal.y,onGround(),position().y-before.y,physicalAnimation()==5);
-                entityData.set(PHYSICAL_ANIMATION,pose);
-            }else entityData.set(PHYSICAL_ANIMATION,0);
+            // Falls and knockback never start a second jump animation.
+            if(verticalPlan==null)entityData.set(PHYSICAL_ANIMATION,0);
             entityData.set(MOTION_SPEED,(float)(horizontalMotion*20));
             int previous=entityData.get(LOCOMOTION);
             if(horizontalMotion>=0.015){movingTicks=Math.min(4,movingTicks+1);stationaryTicks=0;}

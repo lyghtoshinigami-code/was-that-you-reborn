@@ -25,13 +25,4 @@ class PursuerAnimationCatalogTest {
         assertFalse(loops(id("wall_peek")));
         assertEquals(168,ticks(id("testing_light")));
     }
-    @Test void onlyActualAirborneMotionSelectsPhysicalClips(){
-        assertEquals(0,physicalClip(true,3,true,0,false));
-        assertEquals(0,physicalClip(false,0,true,1,true));
-        assertEquals(id("leap_up"),physicalClip(false,0,false,.2,false));
-        assertEquals(id("leap_up"),physicalClip(false,0,false,-.2,true));
-        assertEquals(id("deliberate_descent"),physicalClip(true,1,false,-.2,false));
-        assertEquals(id("deliberate_descent"),physicalClip(true,3,false,-.2,false));
-        assertEquals(0,physicalClip(false,0,false,-.2,false));
-    }
 }

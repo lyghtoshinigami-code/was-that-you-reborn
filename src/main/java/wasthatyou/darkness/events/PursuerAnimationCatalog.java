@@ -13,11 +13,4 @@ public final class PursuerAnimationCatalog {
     public static String name(int id){return id>0&&id<=COUNT?NAMES[id-1]:null;}
     public static int ticks(int id){return id>0&&id<=COUNT?TICKS[id-1]:0;}
     public static boolean loops(int id){return id==2||id==3||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==17||id==18||id==19||id==20||id==21;}
-    public static int physicalClip(boolean shortDrop,double dropHeight,boolean grounded,double verticalMotion,boolean wasLeaping){
-        if(grounded)return 0;
-        // Native short-drop steering uses the walking gait; only an actual running vertical action owns Drop Down.
-        if(shortDrop&&verticalMotion<0)return id("deliberate_descent");
-        if(!grounded&&(verticalMotion>.06||wasLeaping))return id("leap_up");
-        return 0;
-    }
 }
