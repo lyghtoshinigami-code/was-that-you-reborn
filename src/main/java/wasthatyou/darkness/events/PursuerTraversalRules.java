@@ -19,7 +19,9 @@ public final class PursuerTraversalRules {
     // Umbra hoof span is 1.478 blocks in the neutral rig. Vanilla uses one
     // AABB for collision and gravity; keep navigation's two-cell clearance.
     public static final float STANDING_COLLISION_WIDTH=1.50f;
-    public static float collisionWidth(int stage){return small(stage)?CRAWL_WIDTH:STANDING_COLLISION_WIDTH;}
+    // Never widen while changing posture. The planner still requires CRAWL_WIDTH
+    // of terrain clearance, independently of this physical collision box.
+    public static float collisionWidth(int stage){return STANDING_COLLISION_WIDTH;}
     public static float width(int stage){return small(stage)?CRAWL_WIDTH:PursuerNavigationSize.WIDTH;}
     public static float height(int stage){return small(stage)?CRAWL_HEIGHT:PursuerNavigationSize.HEIGHT;}
     public static boolean moving(int stage){return stage==ALIGN||stage==CRAWL||stage==FAST;}

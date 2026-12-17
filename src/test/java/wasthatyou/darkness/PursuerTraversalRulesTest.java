@@ -30,7 +30,7 @@ class PursuerTraversalRulesTest {
         assertTrue(STANDING_COLLISION_WIDTH<1.6f);
         assertEquals(2,wasthatyou.darkness.events.PursuerNavigationSize.cells(STANDING_COLLISION_WIDTH));
         for(int stage=NONE;stage<=EXIT;stage++){
-            assertEquals(small(stage)?CRAWL_WIDTH:STANDING_COLLISION_WIDTH,collisionWidth(stage));
+            assertEquals(STANDING_COLLISION_WIDTH,collisionWidth(stage));
             assertEquals(small(stage)?CRAWL_WIDTH:wasthatyou.darkness.events.PursuerNavigationSize.WIDTH,width(stage));
         }
     }

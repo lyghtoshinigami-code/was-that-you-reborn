@@ -2396,7 +2396,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         holdPosition();
         // Never resize a body while the standing volume is obstructed.
         if(PursuerTraversalRules.small(traversalStage())&&!crawlStandingClear()){
-            beginCorneredExit(position());return;
+            waitLowForClearance();return;
         }
         setCrawlStage(PursuerTraversalRules.NONE);crawlPlan=null;crawlRetry=tickCount+4;
         crawlWaypoints=java.util.List.of();crawlTrail.clear();crawlIndex=0;crawlWaitSince=-1;
@@ -2416,10 +2416,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return new Vec3(delta.x*factor,0,delta.z*factor);
     }
     private boolean crawlLegClear(Vec3 step){
-        return onGround()&&!isInWater()&&!isInLava()
-                &&Math.abs(getY()-crawlPlan.entry().y)<.001
-                &&PursuerTerrain.flatAtHeight(this,position(),position().add(step),getBbHeight())
-                &&permittedLeg(position(),position().add(step));
+        Vec3 from=position(),to=from.add(step);
+        // Dimension refresh may clear onGround for a physics tick. A supported,
+        // checked floor leg is the source of truth during a low posture.
+        return !isInWater()&&!isInLava()&&Math.abs(getY()-crawlPlan.entry().y)<.05
+                &&PursuerTerrain.bodySupported(this,from)
+                &&(PursuerTraversalRules.small(traversalStage())?
+                    PursuerTerrain.flatCrawl(this,from,to):PursuerTerrain.flatStanding(this,from,to))
+                &&permittedLeg(from,to);
     }
     private void tickCrawlSteering(){
         setSpeed(0);setZza(0);setXxa(0);
@@ -2450,10 +2454,19 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(crawlIndex+1<crawlWaypoints.size()){crawlIndex++;return false;}
         return true;
     }
+    private void waitLowForClearance(){
+        holdPosition();
+        if(crawlWaitSince<0)crawlWaitSince=tickCount;
+        crawlRetarget=tickCount+12;crawlBlocked=false;crawlStall=0;
+        setCrawlStage(PursuerTraversalRules.CRAWL);
+    }
     private void startCrawlReturn(){
         holdPosition();
         if(crawlStandingClear()){setCrawlStage(PursuerTraversalRules.EXIT);return;}
-        if(crawlReturning||crawlTrail.isEmpty()){beginCorneredExit(position());return;}
+        if(crawlReturning||crawlTrail.isEmpty()){
+            if(crawlTrail.isEmpty()){crawlReturning=true;crawlWaypoints=java.util.List.of(crawlPlan.entry());crawlIndex=0;}
+            waitLowForClearance();return;
+        }
         var reverse=new java.util.ArrayList<Vec3>(crawlTrail);
         java.util.Collections.reverse(reverse);
         crawlWaypoints=java.util.List.copyOf(reverse);crawlIndex=0;
@@ -2488,9 +2501,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 crawlTrail.clear();crawlTrail.add(crawlPlan.entry());
                 crawlWaypoints=crawlPlan.low();crawlIndex=0;crawlStarted=tickCount;
                 setCrawlStage(crawlPlan.fast()?PursuerTraversalRules.FAST:PursuerTraversalRules.CRAWL);
+                crawlBlocked=false;crawlStall=0;
             }
         }else if(stage==PursuerTraversalRules.EXIT){
-            if(!crawlStandingClear()){beginCorneredExit(position());return;}
+            if(!crawlStandingClear()){waitLowForClearance();return;}
             if(tickCount-crawlStageStarted>=PursuerTraversalRules.EXIT_TICKS)finishCrawl();
         }else if(crawlWaitSince>=0){
             // A destination inside a tunnel is valid. Stay low there; replan only
@@ -2498,23 +2512,41 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(crawlStandingClear()){setCrawlStage(PursuerTraversalRules.EXIT);return;}
             var evidence=targetMemory.current(tickCount);
             Vec3 goal=nightPatrol()?null:evidence==null?null:evidence.position();
-            if(goal!=null&&goal.distanceToSqr(position())>2.25&&tickCount>=crawlRetarget){
+            if(!crawlReturning&&goal!=null&&goal.distanceToSqr(position())>2.25&&tickCount>=crawlRetarget){
                 crawlRetarget=tickCount+20;
                 var next=PursuerCrawlPassage.find(this,goal,crawlPlan.fast(),true);
                 if(next!=null&&next.exit().distanceToSqr(position())>.10){
                     crawlPlan=next;crawlWaypoints=next.low();crawlIndex=0;crawlWaitSince=-1;
-                    crawlStarted=tickCount;crawlStall=0;crawlBlocked=false;return;
+                    crawlStarted=tickCount;crawlStall=0;crawlBlocked=false;crawlReturning=false;return;
                 }
             }
-            if(goal==null&&tickCount-crawlWaitSince>=20
-                    ||goal!=null&&goal.distanceToSqr(position())>2.25&&tickCount-crawlWaitSince>=60)
-                startCrawlReturn();
+            // Retry only periodically. A temporary blockage or a ceiling does
+            // not justify Shadow Vanish. Preserve the verified entrance trail.
+            boolean shouldReturn=crawlReturning||goal==null&&tickCount-crawlWaitSince>=20
+                    ||goal!=null&&goal.distanceToSqr(position())>2.25&&tickCount-crawlWaitSince>=60;
+            if(shouldReturn&&(!crawlReturning||tickCount>=crawlRetarget)){
+                crawlRetarget=tickCount+20;
+                if(crawlReturning){
+                    // Resume the same reverse path if its next segment is open.
+                    if(crawlIndex<crawlWaypoints.size()&&position().distanceToSqr(crawlGoal())>.00001&&PursuerTerrain.flatCrawl(this,position(),crawlGoal())
+                            &&permittedLeg(position(),crawlGoal())){
+                        crawlWaitSince=-1;crawlStarted=tickCount;crawlStall=0;crawlBlocked=false;
+                    }else{
+                        Vec3 entry=crawlTrail.isEmpty()?crawlPlan.entry():crawlTrail.getFirst();
+                        var retreat=PursuerCrawlPassage.find(this,entry,false,true);
+                        if(retreat!=null&&retreat.exit().distanceToSqr(position())>.10){
+                            crawlPlan=retreat;crawlWaypoints=retreat.low();crawlIndex=0;
+                            crawlWaitSince=-1;crawlStarted=tickCount;crawlStall=0;crawlBlocked=false;
+                        }
+                    }
+                }else startCrawlReturn();
+            }
             return;
         }else{
             if(advanceCrawlWaypoint()){
                 holdPosition();
                 if(crawlStandingClear()){setCrawlStage(PursuerTraversalRules.EXIT);return;}
-                if(crawlReturning){beginCorneredExit(position());return;}
+                if(crawlReturning){waitLowForClearance();return;}
                 crawlWaitSince=tickCount;crawlRetarget=tickCount;
                 setCrawlStage(PursuerTraversalRules.CRAWL);return;
             }
