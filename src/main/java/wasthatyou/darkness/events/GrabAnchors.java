@@ -19,7 +19,9 @@ final class GrabAnchors {
             }
         }catch(Exception ex){DATA.clear();System.err.println("[WTY] grab anchors "+ex);}
     }
-    static boolean ready(){return DATA.containsKey(PostGrab.RELEASE);}
+    static boolean ready(){
+        return DATA.containsKey(PostGrab.HIGH)&&DATA.containsKey(PostGrab.RELEASE);
+    }
     static Vec3 at(int id,int tick,int part){
         var rows=DATA.get(id);
         return rows==null?Vec3.ZERO:rows[Math.max(0,Math.min(tick,rows.length-1))][part];

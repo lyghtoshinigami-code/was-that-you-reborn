@@ -22,4 +22,33 @@ class PostGrabTest {
         assertEquals(BLACKOUT,pick(0,false,true,0));
         assertEquals(RELEASE,pick(0,false,false,7));
     }
+    @Test void towerOnly(){
+        assertFalse(towerHeight(0));assertFalse(towerHeight(1));assertFalse(towerHeight(6));
+        assertEquals("standing_high_grab",PursuerAnimationCatalog.name(HIGH));
+        assertFalse(withinClaw(2,1,1.8));assertFalse(withinClaw(1,3,1.8));
+        assertTrue(GrabAnchors.ready());
+        for(int h=2;h<=5;h++){
+            assertTrue(towerHeight(h));
+            int tick=contact(h);
+            var hand=GrabAnchors.at(HIGH,tick,0);
+            double radius=Math.hypot(hand.x,hand.z);
+            for(int i=15;i<=29;i++){
+                double d=i/10.0;
+                double angle=Math.toRadians(sideAngle(d,radius));
+                double gap=Math.hypot(radius*Math.sin(angle),radius*Math.cos(angle)-d);
+                assertTrue(withinClaw(gap,hand.y-h,1.8));
+                double yaw=angle-Math.atan2(-hand.x,-hand.z);
+                for(int clip:new int[]{HIGH,FACE,ROAR,BLACKOUT,RELEASE}){
+                    int last=clip==RELEASE?OPEN:PursuerAnimationCatalog.ticks(clip);
+                    for(int age=clip==HIGH?tick+3:0;age<=last;age++){
+                        var v=GrabAnchors.at(clip,age,0);
+                        if(v.y-1.026>=h)continue;
+                        double x=-v.x*Math.cos(yaw)-v.z*Math.sin(yaw);
+                        double z=-v.z*Math.cos(yaw)+v.x*Math.sin(yaw);
+                        assertTrue(Math.hypot(x,z-d)>1.13);
+                    }
+                }
+            }
+        }
+    }
 }

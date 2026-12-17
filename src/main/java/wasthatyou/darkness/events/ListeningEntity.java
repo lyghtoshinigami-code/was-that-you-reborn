@@ -69,7 +69,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             mobility.setAnimationSpeed(1.0);
             state.getController().transitionLength(repelling()||traversalPose()||v9Preview()&&attackPoseTicks()>0?0:3);
             if(grabScene()>0){
-                mobility.transitionLength(2);
+                mobility.transitionLength(grabScene()==PostGrab.HIGH?0:2);
                 return state.setAndContinue(TRAVERSAL_CLIPS[grabScene()]);
             }
             if(comparisonPreview()){
@@ -151,6 +151,19 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private Vec3 grip(net.minecraft.world.entity.Entity rider){
         Vec3 to=grabPoint(0).add(0,-rider.getBbHeight()*.57,0);
+        if(grabScene()==PostGrab.HIGH){
+            if(grabBlend==null){
+                grabBlend=rider.position();
+                towerContact=PostGrab.contact(grabBlend.y-getY());
+            }
+            int elapsed=grabAge()-towerContact;
+            // Pull sideways off the support before lowering the player.
+            if(elapsed<=3){
+                Vec3 at=grabBlend.lerp(to,Mth.clamp(elapsed/3.0,0,1));
+                return new Vec3(at.x,Math.max(grabBlend.y,at.y),at.z);
+            }
+            return to;
+        }
         return grabBlend!=null&&grabAge()<5?grabBlend.lerp(to,grabAge()/5.0):to;
     }
     private boolean room(net.minecraft.world.entity.Entity rider,Vec3 pos){
@@ -188,12 +201,61 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         move.accept(rider,next.x,next.y,next.z);
         rider.fallDistance=0;
     }
-    private boolean beginGrab(ServerPlayer p,int requested){
+    private UUID towerTarget;
+    private int towerContact;
+    private boolean towerTargetAllowed(ServerPlayer p){
+        return eligibleTarget(p)&&p.onGround()&&!p.isPassenger()&&!p.isSleeping()
+                &&PostGrab.towerHeight(p.getY()-getY())&&hasLineOfSight(p)
+                &&PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance());
+    }
+    private boolean tryTowerGrab(ServerPlayer p,double distance){
+        if(!fullAnimationPack()||!GrabAnchors.ready()||nightPatrol()||acousticOnly()||isVehicle()
+                ||tickCount<grabReady||!onGround()||!towerTargetAllowed(p))return false;
+        // Run to the base instead of trying to land on the player's narrow pillar.
+        if(distance>PostGrab.TOWER_RANGE){
+            Vec3 base=new Vec3(p.getX(),getY(),p.getZ());
+            return directVisiblePursuit(base,true);
+        }
+        if(attackDelay>0){holdPosition();return true;}
+        if(!turnForStrike(p.position()))return true;
+        towerContact=PostGrab.contact(p.getY()-getY());
+        Vec3 delta=p.position().subtract(position());
+        double targetYaw=Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        // Aim slightly to one side, so the descending wrist clears the column.
+        Vec3 wrist=GrabAnchors.at(PostGrab.HIGH,towerContact,0);
+        double offset=Math.toDegrees(Math.atan2(-wrist.x,-wrist.z));
+        float aim=(float)(targetYaw+PostGrab.sideAngle(distance,wrist.horizontalDistance())-offset);
+        Vec3 contact=position().add(new Vec3(wrist.x,wrist.y,-wrist.z).yRot((float)-Math.toRadians(aim)));
+        if(!canCatch(p,contact))return false;
+        grabRunning=recentlyRunning();
+        holdPosition();cancelStrike();entityData.set(FERAL_CLIP,0);
+        lockedBodyYaw=aim;setYRot(aim);setYBodyRot(aim);setYHeadRot(aim);
+        towerTarget=p.getUUID();
+        entityData.set(GRAB_FRAME,PostGrab.HIGH<<8);
+        return true;
+    }
+    private boolean canCatch(ServerPlayer p,Vec3 hand){
+        if(!PostGrab.withinClaw(hand.subtract(p.position()).horizontalDistance(),hand.y-p.getY(),p.getBbHeight()))return false;
+        Vec3 torso=p.position().add(0,p.getBbHeight()*.57,0);
+        return level().clip(new net.minecraft.world.level.ClipContext(hand,torso,
+                net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this))
+                .getType()==net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+    private boolean catchTowerPlayer(){
+        ServerPlayer p=resolve(towerTarget);
+        if(!towerTargetAllowed(p)||p.position().subtract(position()).horizontalDistance()>PostGrab.TOWER_RANGE
+                ||!canCatch(p,grabPoint(0)))return false;
+        Vec3 start=p.position(),safe=safeFloor(p,start);
+        if(safe==null||!p.startRiding(this,true))return false;
+        grabStart=grabBlend=start;grabSafe=safe;
+        entityData.set(GRAB_PLAYER,p.getId());
+        return true;
+    }
+    private boolean previewGrab(ServerPlayer p,int scene){
         if(grabScene()!=0||!fullAnimationPack()||!GrabAnchors.ready()||isVehicle()||p.isPassenger()||p.isSleeping()
                 ||!onGround()||nightPatrol()||acousticOnly()||!eligibleTarget(p)||!swipeReach(p,true)
                 ||!PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance()))return false;
         Vec3 safe=safeFloor(p,p.position());if(safe==null)return false;
-        int scene=requested==0?PostGrab.pick(lastGrab,grabRunning,bodyLight(position())==0,random.nextInt(12)):requested;
         if(!p.startRiding(this,true))return false;
         grabStart=grabBlend=p.position();grabSafe=safe;lastGrab=scene;
         cancelStrike();holdPosition();entityData.set(FERAL_CLIP,0);
@@ -208,13 +270,20 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(GRAB_PLAYER,-1);
     }
     private void endGrab(){
+        boolean missed=towerTarget!=null&&grabStart==null;
         releaseGrab();entityData.set(GRAB_FRAME,0);grabStart=grabSafe=grabBlend=null;
-        grabReady=tickCount+200;attackDelay=25;
+        grabReady=tickCount+(missed?40:200);attackDelay=25;
+        towerTarget=null;
     }
     private void tickGrab(){
         int scene=grabScene(),age=grabAge()+1;
         if(!isAlive()||!ManifestationController.owns(this)||repelling()||transforming()||lightMode!=0
                 ||!onGround()||bodyLight(position())>tolerance()){endGrab();return;}
+        if(scene==PostGrab.HIGH&&age<=towerContact){
+            entityData.set(GRAB_FRAME,(scene<<8)|age);
+            if(age==towerContact&&!catchTowerPlayer())endGrab();
+            return;
+        }
         if(scene!=PostGrab.RELEASE||age<=PostGrab.OPEN){
             if(!(getFirstPassenger() instanceof ServerPlayer p)||p.getId()!=grabPlayer()||!eligibleTarget(p)
                     ||((ServerLevel)level()).getServer().getPlayerList().getPlayer(p.getUUID())!=p){endGrab();return;}
@@ -224,7 +293,11 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 positionRider(p);releaseGrab();
             }
         }
-        int next=PostGrab.next(scene,age);
+        int next;
+        if(scene==PostGrab.HIGH&&age>=PursuerAnimationCatalog.ticks(PostGrab.HIGH)){
+            next=PostGrab.pick(lastGrab,grabRunning,bodyLight(position())==0,random.nextInt(12));
+            lastGrab=next;towerTarget=null;
+        }else next=PostGrab.next(scene,age);
         if(next==0){endGrab();return;}
         if(next!=scene){grabBlend=getFirstPassenger().position();age=0;}
         entityData.set(GRAB_FRAME,(next<<8)|age);
@@ -1172,7 +1245,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return false;
     }
     private void startStrike(LivingEntity target){
-        grabRunning=recentlyRunning();pendingAttack=v9Preview()?target.getUUID():null;
+        pendingAttack=v9Preview()?target.getUUID():null;
         strikeSoundPosition=null;
         if(!v9Preview())target.hurt(damageSources().mobAttack(this),4.0f);
         faceBoundary(target.position());lockedBodyYaw=yBodyRot;
@@ -1194,7 +1267,6 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         if(!(target instanceof ServerPlayer p)||!eligibleTarget(p)||!PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance()))return;
-        if(fullAnimationPack()&&tickCount>=grabReady&&swipeReach(p,true)&&random.nextInt(3)==0&&beginGrab(p,0))return;
         if(v9Preview()?swipeReach(p,true):PursuerHuntRules.attack(p.position().subtract(position()).horizontalDistance(),p.getY()-getY(),visiblePlayer(p)))
             p.hurt(damageSources().mobAttack(this),4.0f);
     }
@@ -2373,7 +2445,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(PostGrab.isScene(PursuerAnimationCatalog.id(action))){
             if(!swipeReach(player,false)||!eligibleTarget(player))return false;
             faceBoundary(player.position());lockedBodyYaw=yBodyRot;
-            return beginGrab(player,PursuerAnimationCatalog.id(action));
+            return previewGrab(player,PursuerAnimationCatalog.id(action));
         }
         if(action.equals("noise")){
             if(acousticOnly()){
@@ -2683,6 +2755,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             int targetLight=playerLight(target);
             if(!v10Model())getLookControl().setLookAt(target,30,30);
             double horizontal=target.position().subtract(position()).horizontalDistance();
+            if(tryTowerGrab(target,horizontal))return;
             boolean inReach=v9Preview()?swipeReach(target,false):PursuerHuntRules.attack(horizontal,target.getY()-getY(),true);
             if(inReach&&PursuerLightRules.canAttack(ownLight,targetLight,safe)){
                 holdPosition();
