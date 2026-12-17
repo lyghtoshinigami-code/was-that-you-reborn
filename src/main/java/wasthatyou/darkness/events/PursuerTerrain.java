@@ -79,10 +79,35 @@ final class PursuerTerrain {
         return empty(mob,body(mob,feet));
     }
 
-    static boolean supported(ListeningEntity mob,Vec3 feet){
+    // Separate the two actual hoof contacts from the body's square envelope.
+    // Neutral rig centers in blocks, Minecraft local forward uses -model Z.
+    static int hoofContacts(ListeningEntity mob,Vec3 feet){
+        int contacts=0;
+        double angle=-Math.toRadians(mob.yBodyRot);
+        for(double side:new double[]{-.565,.564}){
+            // The quarter-foot patches avoid counting an outer AABB corner.
+            boolean on=false;
+            for(double dx:new double[]{-.10,.10})for(double dz:new double[]{-.20,0,.20}){
+                Vec3 local=new Vec3(side+dx,0,.06+dz).yRot((float)angle);
+                Vec3 sample=feet.add(local);
+                AABB patch=new AABB(sample.x-.045,feet.y-.055,sample.z-.045,
+                        sample.x+.045,feet.y,sample.z+.045);
+                if(loaded(mob,patch)&&noLava(mob,patch)&&mob.level().getBlockCollisions(mob,patch).iterator().hasNext())on=true;
+            }
+            if(on)contacts++;
+        }
+        return contacts;
+    }
+
+    static boolean bodySupported(ListeningEntity mob,Vec3 feet){
         AABB b=body(mob,feet);
         AABB contact=new AABB(b.minX,b.minY-.02,b.minZ,b.maxX,b.minY,b.maxZ);
         return loaded(mob,contact)&&mob.level().getBlockCollisions(mob,contact).iterator().hasNext();
+    }
+
+    static boolean supported(ListeningEntity mob,Vec3 feet){
+        return mob.v10Model()&&!PursuerTraversalRules.small(mob.traversalStage())?
+                hoofContacts(mob,feet)>0:bodySupported(mob,feet);
     }
 
     static boolean stable(ListeningEntity mob,Vec3 feet){

@@ -16,6 +16,10 @@ public final class PursuerTraversalRules {
     public static String previewName(int id){return id>0&&id<=PREVIEWS.length?PREVIEWS[id-1]:null;}
     public static boolean previewLoops(int id){return id==2||id==3;}
     public static boolean small(int stage){return stage==CRAWL||stage==FAST||stage==EXIT;}
+    // Umbra hoof span is 1.478 blocks in the neutral rig. Vanilla uses one
+    // AABB for collision and gravity; keep navigation's two-cell clearance.
+    public static final float STANDING_COLLISION_WIDTH=1.50f;
+    public static float collisionWidth(int stage){return small(stage)?CRAWL_WIDTH:STANDING_COLLISION_WIDTH;}
     public static float width(int stage){return small(stage)?CRAWL_WIDTH:PursuerNavigationSize.WIDTH;}
     public static float height(int stage){return small(stage)?CRAWL_HEIGHT:PursuerNavigationSize.HEIGHT;}
     public static boolean moving(int stage){return stage==ALIGN||stage==CRAWL||stage==FAST;}

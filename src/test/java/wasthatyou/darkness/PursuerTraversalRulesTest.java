@@ -25,6 +25,15 @@ class PursuerTraversalRulesTest {
         assertEquals(24,ENTER_TICKS);
         assertEquals(24,EXIT_TICKS);
     }
+    @Test void standingPhysicalFootprintMatchesHoofSpanWithoutChangingNavigation(){
+        assertTrue(STANDING_COLLISION_WIDTH>=1.478f);
+        assertTrue(STANDING_COLLISION_WIDTH<1.6f);
+        assertEquals(2,wasthatyou.darkness.events.PursuerNavigationSize.cells(STANDING_COLLISION_WIDTH));
+        for(int stage=NONE;stage<=EXIT;stage++){
+            assertEquals(small(stage)?CRAWL_WIDTH:STANDING_COLLISION_WIDTH,collisionWidth(stage));
+            assertEquals(small(stage)?CRAWL_WIDTH:wasthatyou.darkness.events.PursuerNavigationSize.WIDTH,width(stage));
+        }
+    }
     @Test void previewMappingAndLoopsAreStable(){
         String[] clips={"crawl_enter","crawl_loop","crawl_fast","crawl_exit","leap_up","ledge_grab","pull_up","drop_down","deliberate_descent"};
         for(int i=0;i<clips.length;i++){

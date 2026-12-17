@@ -423,7 +423,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     @Override protected net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose){
         if(entityData!=null&&v10Model())
-            return net.minecraft.world.entity.EntityDimensions.scalable(PursuerTraversalRules.width(traversalStage()),
+            return net.minecraft.world.entity.EntityDimensions.scalable(PursuerTraversalRules.collisionWidth(traversalStage()),
                     PursuerTraversalRules.height(traversalStage()))
                     .withEyeHeight(PursuerTraversalRules.small(traversalStage())?1.35f:4.0f);
         if(entityData!=null&&v9Preview())
@@ -1014,6 +1014,77 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         roamStall=0;roamRetry=0;
         return true;
     }
+    private int autonomousLeapRetry;
+    private Vec3 lastAutonomousTakeoff;
+    /** Optional terrain exploration, independent of any player or sound target. */
+    private boolean tryAutonomousLeap(){
+        if(!verticalAllowed()||verticalPlan!=null||!onGround()||tickCount<verticalRetry
+                ||tickCount<autonomousLeapRetry||nightPatrol()||acousticOnly())return false;
+        autonomousLeapRetry=tickCount+160+random.nextInt(81);
+        Vec3 origin=position();
+        var probe=PursuerVerticalPassage.world(this);
+        if(!probe.stand(origin))return false;
+        record Option(Vec3 point,double score){}
+        var options=new java.util.ArrayList<Option>();
+        double heading=Math.toRadians(getYRot()+90);
+        for(int r:new int[]{3,5,8})for(int i=0;i<8;i++){
+            double angle=heading+i*Math.PI/4;
+            Vec3 column=origin.add(r*Math.cos(angle),0,r*Math.sin(angle));
+            for(Vec3 floor:PursuerTerrain.floors(this,column,12,12)){
+                double rise=Math.abs(floor.y-origin.y);
+                if(rise<1.25||!inside(floor)||bodyLight(floor)>tolerance()
+                        ||lastAutonomousTakeoff!=null&&floor.distanceToSqr(lastAutonomousTakeoff)<9)continue;
+                double score=rise*.2+Math.cos(angle-heading)-r*.08+random.nextDouble()*.6;
+                options.add(new Option(floor,score));
+            }
+        }
+        options.sort(java.util.Comparator.comparingDouble(Option::score).reversed());
+        for(var option:options.stream().limit(4).toList()){
+            var plan=PursuerVerticalPassage.find(origin,option.point(),false,probe);
+            if(plan==null||Math.abs(plan.landing().y-origin.y)<1.25)continue;
+            lastAutonomousTakeoff=origin;
+            return beginVerticalPlan(plan);
+        }
+        return false;
+    }
+    /** A body corner can rest on a ledge after both hooves have lost contact.
+     * Try a small ordinary collision-resolved step to regain support, or clear
+     * the lip so that vanilla gravity can take over. */
+    private boolean recoverHoofOverhang(){
+        if(!verticalAllowed()||verticalPlan!=null||!onGround()||grabScene()!=0)return false;
+        Vec3 from=position();
+        if(PursuerTerrain.hoofContacts(this,from)>0||!PursuerTerrain.bodySupported(this,from))return false;
+        Vec3 best=null;double bestScore=Double.POSITIVE_INFINITY;
+        for(double distance:new double[]{.15,.30,.45,.60,.75})for(int i=0;i<8;i++){
+            double a=i*Math.PI/4;
+            Vec3 next=from.add(Math.cos(a)*distance,0,Math.sin(a)*distance);
+            if(!PursuerTerrain.verticalSweep(this,from,next)||!permittedLeg(from,next))continue;
+            int contacts=PursuerTerrain.hoofContacts(this,next);
+            boolean clearLip=!PursuerTerrain.bodySupported(this,next);
+            if(contacts==0&&!clearLip)continue;
+            if(clearLip&&contacts==0){
+                // Do not deliberately step into an unverified pit or fluid.
+                boolean landing=false;
+                for(Vec3 floor:PursuerTerrain.floors(this,next,6,0)){
+                    if(floor.y>=from.y-.1)continue;
+                    Vec3 down=new Vec3(next.x,floor.y,next.z);
+                    if(PursuerTerrain.flatAtHeight(this,down,down,getBbHeight())
+                            &&PursuerTerrain.verticalSweep(this,next,down)&&permittedLeg(next,down)){
+                        landing=true;break;
+                    }
+                }
+                if(!landing)continue;
+            }
+            double score=distance+(contacts>0?0:.8);
+            if(score<bestScore){best=next;bestScore=score;}
+        }
+        if(best==null)return false;
+        holdPosition();
+        Vec3 delta=best.subtract(from);
+        super.move(MoverType.SELF,delta.scale(Math.min(1,.2/delta.length())));
+        setDeltaMovement(0,Math.min(0,getDeltaMovement().y),0);
+        return true;
+    }
     private boolean roam(Vec3 anchor){
         clearDirectPursuit();
         if(continueEdgeEscape())return true;
@@ -1023,6 +1094,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         getNavigation().stop();roamGoal=null;
         if(tickCount<roamRetry)return false;
         roamRetry=tickCount+(v10Model()?PursuerRoutePolicy.V10_ROAM_RETRY_TICKS:PursuerRoutePolicy.ROAM_RETRY_TICKS);
+        if(v10Model()&&anchor==null&&tryAutonomousLeap())return true;
         if(v10Model()&&anchor==null&&startTerrainPatrol(null))return true;
         if(anchor==null&&caveNavigation()&&roamCave())return true;
         // Keep walking to a succession of reachable waypoints. Near a sound, sweep
@@ -2146,6 +2218,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 traversalProbe="vertical: standing route shorter";return false;
             }
         }
+        return beginVerticalPlan(plan);
+    }
+    private boolean beginVerticalPlan(PursuerVerticalPassage.Plan plan){
         traversalProbe="vertical: selected leap_impact height="+Math.abs(plan.landing().y-plan.entry().y);
         holdPosition();verticalPlan=plan;verticalPhase=0;verticalExpected=position();
         plannedDestination=null;roamGoal=null;routeFailures=0;roamStall=0;
@@ -2209,7 +2284,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(age==PursuerVerticalPassage.CONTACT){
                 fallDistance=0;
                 super.move(MoverType.SELF,new Vec3(0,-.025,0));
-                if(!onGround()||!probe.stand(position())){cancelVertical(false);return;}
+                if(!onGround()||!probe.stand(position())||PursuerTerrain.hoofContacts(this,position())==0){cancelVertical(false);return;}
                 leapImpact();
             }
             verticalExpected=position();
@@ -2684,6 +2759,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(lightBlockedMovement){edgeEscapeGoal=null;descentCandidate=null;clearDirectPursuit();directRetryUntil=tickCount+8;getNavigation().stop();setRunIntent(false);plannedDestination=null;repath=0;
             nextHuntRoute=Math.max(nextHuntRoute,tickCount+PursuerRoutePolicy.RETRY_TICKS);}
         if(attackDelay>0)attackDelay--;
+        if(recoverHoofOverhang())return;
         if(continueShortDrop())return;
         if(attackPose>0){
             attackPose--;entityData.set(ATTACK_POSE,attackPose);
