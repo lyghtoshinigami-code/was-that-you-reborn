@@ -292,7 +292,34 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         v10MarkerFile.get().asFile.setText('V10 Feral Complete (validated)\n', 'US-ASCII')
         marker.setText(FULL_DIGEST + '\n', 'US-ASCII')
         traversalMarkerFile.get().asFile.setText('V10 Feral Traversal Rigid\n', 'US-ASCII')
-        logger.lifecycle('[WTY] V10: 47 animações do modelo novo validadas e instaladas.')
+        logger.lifecycle('[WTY] V10: 47 animações validadas e instaladas.')
+    }
+
+    // V10 reuses the original resource IDs. Keep local originals outside the mod jar.
+    private void installUmbra(File geometry) {
+        File pack = fullPackFolder.get().asFile
+        File source = new File(pack, 'umbra')
+        File textures = new File(geometry.parentFile.parentFile.parentFile, 'textures/entity')
+        File backup = new File(pack.parentFile.parentFile, '.gradle/wty-v10-before-umbra')
+        List<File> targets = [geometry, new File(textures, 'pursuer_v9.png'),
+                              new File(textures, 'pursuer_v9_emissive.png')]
+        for (File target : targets) {
+            File asset = new File(source, target.name)
+            if (!asset.isFile() || asset.length() == 0)
+                throw new GradleException('V10 Umbra: missing ' + asset)
+        }
+        for (File target : targets) {
+            File asset = new File(source, target.name)
+            if (target.isFile() && Files.mismatch(asset.toPath(), target.toPath()) == -1L) continue
+            File original = new File(backup, target.name)
+            if (target.isFile() && !original.exists()) {
+                Files.createDirectories(backup.toPath())
+                Files.copy(target.toPath(), original.toPath())
+            }
+            Files.createDirectories(target.parentFile.toPath())
+            Files.copy(asset.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        logger.lifecycle('[WTY] Pursuer V10 Umbra Deltoid Refined')
     }
 
     @TaskAction void updateClips() {
@@ -300,7 +327,7 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         File geometry = geometryFile.get().asFile
         File marker = markerFile.get().asFile
         File runMarker = runMarkerFile.get().asFile
-        if (!library.isFile() || !geometry.isFile()) {
+        if (!library.isFile() || (legacyOnly.get() && !geometry.isFile())) {
             throw new GradleException('O modelo base V9.7 ainda precisa estar instalado.')
         }
         // The Feral branch already ships the complete package. Missing old marker files
@@ -309,7 +336,9 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
             if (!marker.isFile()) throw new GradleException('Instale primeiro os assets base do Pursuer V10 (geometria e texturas).')
             if (v10Source.isPresent() || traversalSource.isPresent())
                 logger.lifecycle('[WTY] O pacote de 36 animações substitui os JSONs avulsos.')
-            updateFullPack(library, geometry)
+            File umbra = new File(fullPackFolder.get().asFile, 'umbra/' + geometry.name)
+            updateFullPack(library, umbra)
+            installUmbra(geometry)
             return
         }
         if (traversalSource.isPresent() || traversalMarkerFile.get().asFile.isFile() || fullMarkerFile.get().asFile.isFile())
