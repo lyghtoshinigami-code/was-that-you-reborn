@@ -87,6 +87,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(entityData.get(ATTACK_POSE)>0)return state.setAndContinue(v9Preview()?V9_SWIPE:ATTACK);
             if(PursuerV9Assets.traversalAnimations()&&traversalStage()>=PursuerTraversalRules.ENTER){
                 int clip=traversalStage()-1;
+                if((traversalStage()==PursuerTraversalRules.CRAWL||traversalStage()==PursuerTraversalRules.FAST)&&motionSpeed()<0.02f)
+                    mobility.setAnimationSpeed(0.03);
                 return state.setAndContinue(TRAVERSAL_CLIPS[clip]);
             }
             if(v10Model()&&PursuerV9Assets.fullAnimations()){
@@ -309,7 +311,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private int lastRunningMotion=-1000;
     private Vec3 verticalExpected;
     private PursuerCrawlPassage.Plan crawlPlan;
-    private int crawlStarted,crawlStageStarted,crawlRetry,crawlStall;
+    private int crawlStarted,crawlStageStarted,crawlRetry,crawlStall,crawlIndex,crawlWaitSince=-1,crawlRetarget;
+    private java.util.List<Vec3> crawlWaypoints=java.util.List.of();
+    private final java.util.ArrayList<Vec3> crawlTrail=new java.util.ArrayList<>();
     private boolean crawlReturning,crawlBlocked;
     private static final boolean AUTO_FERAL_TRANSITIONS=!"0".equals(System.getenv("WTY_PURSUER_FERAL_TRANSITIONS"))
             &&(PursuerV9Assets.fullAnimations()||"1".equals(System.getenv("WTY_PURSUER_FERAL_TRANSITIONS")));
@@ -870,6 +874,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(destination==null||!inside(destination)||position().distanceToSqr(destination)<2.25
                     ||!nightPatrol()&&PursuerHuntRules.avoidPatrol(bodyLight(destination),tolerance()))continue;
             Path path=route(destination);
+            if(tryBeginCrawl(destination,false,path,true))return true;
             if(path!=null&&followRoute(path,PursuerHuntRules.PATROL_SPEED)){
                 roamGoal=v10Model()?PursuerTerrain.groundPoint(this,path.getEntityPosAtNode(this,path.getNodeCount()-1)):destination;roamStall=0;
                 if(v10Model())roamRetry=0;
@@ -1270,10 +1275,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 if(!NocturnalPresenceRules.orbitDistance(point.subtract(anchor).horizontalDistance())||position().distanceToSqr(point)<4)continue;
                 if(++attempts>6)break orbit;
                 Path path=route(point);
-                if(v10Model()&&(path==null||!path.canReach())){
-                    if(tryBeginVertical(point,false)||tryBeginCrawl(point,false)){
-                        nightOrbitAngle=angle;nightOrbitStep++;return;
-                    }
+                if(tryBeginCrawl(point,false,path,true)
+                        ||v10Model()&&(path==null||!path.canReach())&&tryBeginVertical(point,false)){
+                    nightOrbitAngle=angle;nightOrbitStep++;return;
                 }
                 if(path!=null&&followRoute(path,PursuerHuntRules.PATROL_SPEED)){
                     roamGoal=v10Model()?PursuerTerrain.groundPoint(this,path.getEntityPosAtNode(this,path.getNodeCount()-1)):point;roamStall=0;nightOrbitAngle=angle;nightOrbitStep++;
@@ -1894,6 +1898,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 &&!getNavigation().isDone();
         double shift=valid?plannedDestination.distanceToSqr(destination):Double.POSITIVE_INFINITY;
         if(valid){
+            // Evaluate both postures even when the standing planner found a detour.
+            if(tryBeginCrawl(destination,speed==PursuerHuntRules.RUN_SPEED,oldPath,true))return true;
             // Changing gait is not a new navigation objective.
             if(plannedSpeed!=speed){
                 getNavigation().setSpeedModifier(speed);
@@ -1907,6 +1913,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return valid&&PursuerRoutePolicy.keepAfterFailedReplan(shift);
         repath=v10Model()&&visualConfirmed()?PursuerMotionPolicy.VISUAL_REPLAN_TICKS:PursuerRoutePolicy.REPLAN_TICKS;
         Path path=huntRoute(destination);
+        if(tryBeginCrawl(destination,speed==PursuerHuntRules.RUN_SPEED,path,true))return true;
         if(path==null||!followRoute(path,speed)){
             nextHuntRoute=tickCount+(v10Model()?PursuerRoutePolicy.V10_HUNT_RETRY_TICKS:PursuerRoutePolicy.RETRY_TICKS);
             routeFailures++;
@@ -1993,17 +2000,25 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             entityData.set(VERTICAL_RATE,PursuerVerticalPassage.animationRate(verticalPlan,verticalPhase));
         }
     }
-    /** Traversal is a bounded fallback; ordinary locomotion keeps ownership of normal paths. */
+    /** Compare posture-aware and standing routes before committing either movement owner. */
     private boolean tryBeginCrawl(Vec3 destination,boolean fast){
+        return tryBeginCrawl(destination,fast,null,false);
+    }
+    private boolean tryBeginCrawl(Vec3 destination,boolean fast,Path ordinary,boolean compare){
         if(!AUTO_TRAVERSAL||!PursuerV9Assets.traversalAnimations()||!v10Model()||crawlPlan!=null||verticalPlan!=null
-                ||destination==null||tickCount<crawlRetry||BlackoutEvents.eventActive()||acousticOnly()
+                ||destination==null||tickCount<crawlRetry
                 ||!onGround()||repelling()||transforming()||targeting()||attackPose>0||testingLight()||silenceIntro()
                 ||uprightStage()>0||lightMode!=0||isInWater()||isInLava())return false;
-        crawlRetry=tickCount+30;
+        crawlRetry=tickCount+16;
         var plan=PursuerCrawlPassage.find(this,destination,fast);
-        if(plan==null){traversalProbe="crawl: no valid low passage";return false;}
-        traversalProbe="crawl: "+(fast?"fast":"normal");
+        if(plan==null){traversalProbe="crawl: no better mixed route";return false;}
+        if(compare&&!PursuerCrawlPassage.prefer(this,plan,ordinary,destination)){
+            traversalProbe="crawl: standing route shorter";return false;
+        }
+        traversalProbe="crawl: selected mixed route "+plan.approach().size()+"+"+plan.low().size()+" cost="+Math.round(plan.cost()*10)/10.0;
         holdPosition();crawlPlan=plan;crawlStarted=tickCount;
+        crawlWaypoints=plan.approach();crawlIndex=0;crawlTrail.clear();crawlWaitSince=-1;
+        plannedDestination=null;roamGoal=null;routeFailures=0;roamStall=0;
         crawlReturning=false;crawlBlocked=false;crawlStall=0;
         setCrawlStage(PursuerTraversalRules.ALIGN);
         if(TRACE_MOTION)System.out.println("[WTY PURSUER CRAWL] entry="+plan.entry()+" exit="+plan.exit());
@@ -2015,7 +2030,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
     }
     private Vec3 crawlGoal(){
-        return traversalStage()==PursuerTraversalRules.ALIGN||crawlReturning?crawlPlan.entry():crawlPlan.exit();
+        return crawlWaypoints.isEmpty()?position():crawlWaypoints.get(Math.min(crawlIndex,crawlWaypoints.size()-1));
     }
     private boolean crawlStandingClear(){
         return PursuerTerrain.flatStanding(this,position(),position());
@@ -2026,7 +2041,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(PursuerTraversalRules.small(traversalStage())&&!crawlStandingClear()){
             beginCorneredExit(position());return;
         }
-        setCrawlStage(PursuerTraversalRules.NONE);crawlPlan=null;crawlRetry=tickCount+40;
+        setCrawlStage(PursuerTraversalRules.NONE);crawlPlan=null;crawlRetry=tickCount+4;
+        crawlWaypoints=java.util.List.of();crawlTrail.clear();crawlIndex=0;crawlWaitSince=-1;
         nextHuntRoute=0;routeFailures=0;plannedDestination=null;roamGoal=null;
     }
     private void faceCrawl(Vec3 goal){
@@ -2050,7 +2066,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private void tickCrawlSteering(){
         setSpeed(0);setZza(0);setXxa(0);
-        if(!PursuerTraversalRules.moving(traversalStage())){
+        if(!PursuerTraversalRules.moving(traversalStage())||crawlWaitSince>=0){
             setDeltaMovement(0,getDeltaMovement().y,0);return;
         }
         Vec3 step=crawlStep();
@@ -2059,7 +2075,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         setDeltaMovement(step.x,getDeltaMovement().y,step.z);
     }
     private Vec3 crawlStride(Vec3 motion){
-        if(!PursuerTraversalRules.moving(traversalStage())||crawlBlocked)return new Vec3(0,motion.y,0);
+        if(!PursuerTraversalRules.moving(traversalStage())||crawlBlocked||crawlWaitSince>=0)return new Vec3(0,motion.y,0);
         Vec3 step=crawlStep();
         if(!crawlLegClear(step)){crawlBlocked=true;return new Vec3(0,motion.y,0);}
         double distance=step.horizontalDistance();
@@ -2067,45 +2083,86 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         double factor=Math.min(distance,motion.horizontalDistance())/distance;
         return new Vec3(step.x*factor,motion.y,step.z*factor);
     }
+    private boolean advanceCrawlWaypoint(){
+        if(position().subtract(crawlGoal()).horizontalDistance()>PursuerTraversalRules.ALIGN_EPS)return false;
+        if(traversalStage()!=PursuerTraversalRules.ALIGN&&!crawlReturning){
+            Vec3 reached=crawlGoal();
+            if(crawlTrail.isEmpty()||crawlTrail.getLast().distanceToSqr(reached)>.00001)crawlTrail.add(reached);
+        }
+        crawlStarted=tickCount;crawlStall=0;
+        if(crawlIndex+1<crawlWaypoints.size()){crawlIndex++;return false;}
+        return true;
+    }
+    private void startCrawlReturn(){
+        holdPosition();
+        if(crawlStandingClear()){setCrawlStage(PursuerTraversalRules.EXIT);return;}
+        if(crawlReturning||crawlTrail.isEmpty()){beginCorneredExit(position());return;}
+        var reverse=new java.util.ArrayList<Vec3>(crawlTrail);
+        java.util.Collections.reverse(reverse);
+        crawlWaypoints=java.util.List.copyOf(reverse);crawlIndex=0;
+        crawlReturning=true;crawlWaitSince=-1;crawlBlocked=false;crawlStall=0;crawlStarted=tickCount;
+        setCrawlStage(PursuerTraversalRules.CRAWL);
+    }
     private void tickTraversal(double horizontalMotion){
         int stage=traversalStage();
-        if(tickCount-crawlStarted>PursuerTraversalRules.TIMEOUT_TICKS){
-            if(crawlStandingClear())finishCrawl();else beginCorneredExit(position());
+        if(crawlWaitSince<0&&tickCount-crawlStarted>PursuerTraversalRules.TIMEOUT_TICKS){
+            if(crawlStandingClear())finishCrawl();else startCrawlReturn();
             return;
         }
-        // The crawl has one movement owner; perception can update but cannot switch its gait.
-        ServerPlayer seen=!nightPatrol()&&tickCount>=ignoreUntil?senseTarget():null;
+        // Preserve each encounter's evidence rules; the route never supplies new evidence.
+        if(acousticOnly()){selectAcousticNoise();attention.tick();}
+        ServerPlayer seen=!acousticOnly()&&!nightPatrol()&&tickCount>=ignoreUntil?senseTarget():null;
         entityData.set(VISUAL_CONFIRMED,seen!=null);updateEyes(seen!=null);
         if(seen!=null){rememberSight(seen);targetMemory.commitVisualPursuit(tickCount);}
         else focusedPlayer=null;
         if(stage==PursuerTraversalRules.ALIGN){
             if(crawlBlocked||!onGround()){finishCrawl();return;}
             crawlStall=horizontalMotion<.001?crawlStall+1:0;
-            if(position().subtract(crawlPlan.entry()).horizontalDistance()<=PursuerTraversalRules.ALIGN_EPS){
-                holdPosition();faceCrawl(crawlPlan.exit());crawlStall=0;setCrawlStage(PursuerTraversalRules.ENTER);
-            }else if(crawlStall>=8){finishCrawl();return;}
+            if(advanceCrawlWaypoint()){
+                holdPosition();
+                faceCrawl(crawlPlan.low().getFirst());crawlStall=0;
+                setCrawlStage(PursuerTraversalRules.ENTER);
+            }else if(crawlStall>=12){finishCrawl();return;}
         }else if(stage==PursuerTraversalRules.ENTER){
             if(!crawlStandingClear()){finishCrawl();return;}
             if(tickCount-crawlStageStarted>=PursuerTraversalRules.ENTER_TICKS){
-                if(!PursuerTerrain.flatCrawl(this,position(),crawlPlan.exit())
-                        ||!permittedLeg(position(),crawlPlan.exit())){finishCrawl();return;}
+                Vec3 first=crawlPlan.low().getFirst();
+                if(!PursuerTerrain.flatCrawl(this,position(),first)||!permittedLeg(position(),first)){finishCrawl();return;}
+                crawlTrail.clear();crawlTrail.add(crawlPlan.entry());
+                crawlWaypoints=crawlPlan.low();crawlIndex=0;crawlStarted=tickCount;
                 setCrawlStage(crawlPlan.fast()?PursuerTraversalRules.FAST:PursuerTraversalRules.CRAWL);
             }
         }else if(stage==PursuerTraversalRules.EXIT){
             if(!crawlStandingClear()){beginCorneredExit(position());return;}
             if(tickCount-crawlStageStarted>=PursuerTraversalRules.EXIT_TICKS)finishCrawl();
-        }else{
-            if(position().subtract(crawlGoal()).horizontalDistance()<=PursuerTraversalRules.ALIGN_EPS&&crawlStandingClear()){
-                holdPosition();setCrawlStage(PursuerTraversalRules.EXIT);return;
+        }else if(crawlWaitSince>=0){
+            // A destination inside a tunnel is valid. Stay low there; replan only
+            // against a real new sample, or retrace the verified way out.
+            if(crawlStandingClear()){setCrawlStage(PursuerTraversalRules.EXIT);return;}
+            var evidence=targetMemory.current(tickCount);
+            Vec3 goal=nightPatrol()?null:evidence==null?null:evidence.position();
+            if(goal!=null&&goal.distanceToSqr(position())>2.25&&tickCount>=crawlRetarget){
+                crawlRetarget=tickCount+20;
+                var next=PursuerCrawlPassage.find(this,goal,crawlPlan.fast(),true);
+                if(next!=null&&next.exit().distanceToSqr(position())>.10){
+                    crawlPlan=next;crawlWaypoints=next.low();crawlIndex=0;crawlWaitSince=-1;
+                    crawlStarted=tickCount;crawlStall=0;crawlBlocked=false;return;
+                }
             }
-            crawlStall=horizontalMotion<.001?crawlStall+1:0;
-            if(crawlBlocked||lightBlockedMovement||crawlStall>=8){
+            if(goal==null&&tickCount-crawlWaitSince>=20
+                    ||goal!=null&&goal.distanceToSqr(position())>2.25&&tickCount-crawlWaitSince>=60)
+                startCrawlReturn();
+            return;
+        }else{
+            if(advanceCrawlWaypoint()){
                 holdPosition();
                 if(crawlStandingClear()){setCrawlStage(PursuerTraversalRules.EXIT);return;}
                 if(crawlReturning){beginCorneredExit(position());return;}
-                crawlReturning=true;crawlStall=0;
-                setCrawlStage(PursuerTraversalRules.CRAWL);
+                crawlWaitSince=tickCount;crawlRetarget=tickCount;
+                setCrawlStage(PursuerTraversalRules.CRAWL);return;
             }
+            crawlStall=horizontalMotion<.001?crawlStall+1:0;
+            if(crawlBlocked||lightBlockedMovement||crawlStall>=12){startCrawlReturn();return;}
         }
         crawlBlocked=false;
     }
@@ -2137,13 +2194,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(visiblePursuit&&directVisiblePursuit(destination,running))return;
         clearDirectPursuit();
         double speed=running?PursuerHuntRules.RUN_SPEED:PursuerHuntRules.PATROL_SPEED;
-        if(shouldProbeTraversal(destination)){
-            if(tryBeginVertical(destination,realRun))return;
-            if(tryBeginCrawl(destination,running))return;
-        }
-        if(navigate(destination,speed)){setRunIntent(running);return;}
+        if(shouldProbeTraversal(destination)&&tryBeginVertical(destination,realRun))return;
+        if(navigate(destination,speed)){if(crawlPlan==null)setRunIntent(running);return;}
         if(tryBeginVertical(destination,realRun))return;
-        if(tryBeginCrawl(destination,running))return;
         if(v10Model()&&routeFailures>=2&&tryEdgeEscape(destination))return;
         // A visible target is still a pursuit objective. Never replace it with a random sweep.
         if(!visiblePursuit&&routeFailures>=3&&(!v10Model()||position().distanceToSqr(destination)<=16)){
@@ -2165,7 +2218,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             +" evidence="+(evidence==null?"-":evidence.sense()+"@"+(tickCount-evidence.tick()))
             +" swipeRemaining="+attackPose+" stall="+roamStall+" route="+!getNavigation().isDone()
             +" routeFailures="+routeFailures+" rejected="+routeRejection+" terrainRejects="+rejectedTerrainRoutes+" constraintRejects="+rejectedConstraintRoutes+" recovery="+(recoveryAnchor!=null&&tickCount<recoveryUntil)
-            +" vertical="+(verticalPlan==null?"-":verticalPlan.kind()+":"+verticalPhase)+" clip="+PursuerAnimationCatalog.name(physicalAnimation())+" testingLight="+testingLight()+" traversal="+traversalStage()+" crawlReturning="+crawlReturning+" body="+getBbWidth()+"x"+getBbHeight()+" failedNodes="+failedNodes.size(tickCount)+" driver="+driver()+" direct="+(directGoal!=null)+" directReason="+directReason+" directGoal="+directGoal+" patrolSteered="+patrolSteered+" edgeEscape="+edgeEscapeGoal+" shortDrop="+shortDropGoal+" descent="+pendingDescent().orElse(null);
+            +" vertical="+(verticalPlan==null?"-":verticalPlan.kind()+":"+verticalPhase)+" clip="+PursuerAnimationCatalog.name(physicalAnimation())+" testingLight="+testingLight()+" traversal="+traversalStage()+" crawlNode="+crawlIndex+"/"+crawlWaypoints.size()+" crawlWait="+(crawlWaitSince>=0)+" crawlReturning="+crawlReturning+" body="+getBbWidth()+"x"+getBbHeight()+" failedNodes="+failedNodes.size(tickCount)+" driver="+driver()+" direct="+(directGoal!=null)+" directReason="+directReason+" directGoal="+directGoal+" patrolSteered="+patrolSteered+" edgeEscape="+edgeEscapeGoal+" shortDrop="+shortDropGoal+" descent="+pendingDescent().orElse(null);
     }
     // Operator probes use the normal checks and never read microphone data.
     boolean diagnose(ServerPlayer player,String action){
