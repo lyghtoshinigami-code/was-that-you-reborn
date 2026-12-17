@@ -30,7 +30,7 @@ class PursuerAnimationCatalogTest {
         assertEquals(0,physicalClip(false,0,true,1,true));
         assertEquals(id("leap_up"),physicalClip(false,0,false,.2,false));
         assertEquals(id("leap_up"),physicalClip(false,0,false,-.2,true));
-        assertEquals(id("drop_down"),physicalClip(true,1,false,-.2,false));
+        assertEquals(id("deliberate_descent"),physicalClip(true,1,false,-.2,false));
         assertEquals(id("deliberate_descent"),physicalClip(true,3,false,-.2,false));
         assertEquals(0,physicalClip(false,0,false,-.2,false));
     }
