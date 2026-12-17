@@ -38,12 +38,29 @@ final class PursuerVerticalPassage {
     private static boolean leg(Probe p,Vec3 a,Vec3 b){return p.free(a,b)&&p.permitted(a,b);}
     static Plan find(Vec3 from,Vec3 goal,boolean running,Probe p){
         if(goal==null||Math.abs(goal.y-from.y)<1.25)return null;
-        Vec3 aligned=new Vec3(Math.rint(from.x),from.y,Math.rint(from.z));
-        if(!p.flat(from,aligned)||!p.stand(aligned)||!p.permitted(from,aligned))return null;
+        // The creature can stop just off the integer centreline at a wall or cliff.
+        // Try nearby supported centre-lines instead of rejecting the entire action.
+        int x=(int)Math.round(from.x),z=(int)Math.round(from.z);
+        var seeds=new ArrayList<Vec3>();
+        for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
+            Vec3 seed=new Vec3(x+dx,from.y,z+dz);
+            if(p.flat(from,seed)&&p.stand(seed)&&p.permitted(from,seed))seeds.add(seed);
+        }
+        seeds.sort(java.util.Comparator.comparingDouble(from::distanceTo));
+        Plan best=null;double bestScore=Double.POSITIVE_INFINITY;
+        for(int i=0;i<Math.min(3,seeds.size());i++){
+            var candidate=fromAligned(from,seeds.get(i),goal,running,p);
+            if(candidate==null)continue;
+            double score=cost(from,candidate)+candidate.landing().distanceTo(goal);
+            if(score<bestScore){best=candidate;bestScore=score;}
+        }
+        return best;
+    }
+    private static Plan fromAligned(Vec3 from,Vec3 aligned,Vec3 goal,boolean running,Probe p){
         boolean ascending=goal.y>aligned.y;
-        double initial=from.distanceTo(goal),best=initial;
+        double initial=from.distanceTo(goal),best=Double.POSITIVE_INFINITY;
         Plan result=null;
-        for(int[] dir:CARDINAL)for(int approach=0;approach<=2;approach++){
+        for(int[] dir:CARDINAL)for(int approach=0;approach<=4;approach++){
             Vec3 entry=aligned.add(dir[0]*approach,0,dir[1]*approach);
             if(!p.flat(aligned,entry)||!p.stand(entry)||!p.permitted(aligned,entry))break;
             Vec3 wall=entry.add(dir[0],0,dir[1]);
@@ -54,27 +71,57 @@ final class PursuerVerticalPassage {
                 int maxHeight=(int)Math.floor(ascending?p.maxFeetY()-entry.y:entry.y-p.minFeetY());
                 if(maxHeight<2)continue;
                 int nearest=(int)Math.max(2,Math.min(maxHeight,Math.round(Math.abs(goal.y-entry.y))));
-                // Try heights nearest the actual objective first. There is no skill-height
-                // cap: only the dimension build range, fit, terrain, light and loaded area.
+                // Try heights nearest the actual objective first. The dimension's
+                // build range, actual clearance and landing support are the height limits.
                 heights: for(int offset=0;offset<=maxHeight-2;offset++)for(int side=0;side<2;side++){
                     if(offset==0&&side==1)continue;
                     int height=nearest+(side==0?-offset:offset);
                     if(height<2||height>maxHeight)continue;
                     Vec3 landing=top.add(0,ascending?height:-height,0);
                     double distance=landing.distanceTo(goal);
-                    if(distance+.25>=initial||distance>=best||!p.stand(landing))continue;
+                    if(distance+.25>=initial||!p.stand(landing))continue;
                     Vec3 corner=ascending?entry.add(0,height,0):top;
                     if(!leg(p,entry,corner)||!leg(p,corner,landing))continue;
                     Kind kind=ascending?(height<=DIRECT_LEAP_HEIGHT?Kind.LEAP:Kind.CLIMB):(running?Kind.DROP:Kind.DESCENT);
                     Vec3 contact=kind==Kind.CLIMB?wall.add(0,height-1,0):ascending?wall:null;
                     if(contact!=null&&!p.blocked(contact))continue;
-                    result=make(kind,from,aligned,entry,landing,contact);
-                    best=distance;
+                    Plan candidate=make(kind,from,aligned,entry,landing,contact);
+                    double score=cost(from,candidate)+distance;
+                    if(score<best){result=candidate;best=score;}
                     break heights;
                 }
             }
         }
         return result;
+    }
+    static double cost(Vec3 from,Plan plan){
+        double total=.75;
+        Vec3 last=from;
+        for(Phase phase:plan.phases()){
+            total+=last.distanceTo(phase.end());
+            last=phase.end();
+        }
+        return total;
+    }
+    // A native route may itself contain the very ledge the authored action
+    // would traverse. Prefer the authored movement for that actual 2+ block leg.
+    static boolean sameVerticalLeg(Plan plan,Vec3 from,Vec3 to){
+        double dy=to.y-from.y,planned=plan.landing().y-plan.entry().y;
+        return Math.abs(dy)>=1.25&&Math.signum(dy)==Math.signum(planned)
+                &&Math.abs(from.y-plan.entry().y)<=.75&&Math.abs(to.y-plan.landing().y)<=.75
+                &&Math.hypot(from.x-plan.entry().x,from.z-plan.entry().z)<=3.0
+                &&Math.hypot(to.x-plan.landing().x,to.z-plan.landing().z)<=2.0;
+    }
+    /** Compare actual travel plus the remaining objective distance. A reachable
+     * ordinary staircase is preferable to a gratuitous animation. */
+    static boolean prefer(Vec3 from,Plan vertical,Vec3 goal,double ordinaryCost,double ordinaryRemaining,boolean ordinaryComplete){
+        if(vertical==null)return false;
+        if(!Double.isFinite(ordinaryCost))return true;
+        double remaining=vertical.landing().distanceTo(goal);
+        // Give a partial normal route a finite penalty instead of suppressing
+        // all vertical candidates whenever a native path is returned.
+        double score=ordinaryCost+ordinaryRemaining+(ordinaryComplete?0:2);
+        return cost(from,vertical)+remaining+.15<score;
     }
     static float animationRate(Plan plan,int index){
         int clip=plan.phases().get(index).clip();

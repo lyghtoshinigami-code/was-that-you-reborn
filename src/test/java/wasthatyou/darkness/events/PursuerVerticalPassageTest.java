@@ -64,4 +64,32 @@ class PursuerVerticalPassageTest {
         var d=new Fixture(250,-100);d.upperSupported=true;assertNull(d.plan(true));
         assertNull(find(ENTRY,new Vec3(3,0,0),true,new Fixture(2)));
     }
+    @Test void verticalCandidateCompetesWithOrdinaryDetour(){
+        var f=new Fixture(2);var plan=f.plan(false);
+        assertNotNull(plan);
+        assertTrue(prefer(f.entry,plan,f.landing,15,0,true));
+        assertTrue(sameVerticalLeg(plan,f.entry,f.landing));
+        assertFalse(sameVerticalLeg(plan,f.entry,new Vec3(1,1,0)));
+        assertFalse(sameVerticalLeg(plan,f.entry,new Vec3(100,2,0)));
+        assertFalse(prefer(f.entry,plan,f.landing,3.5,0,true));
+        assertTrue(prefer(f.entry,plan,f.landing,Double.POSITIVE_INFINITY,0,false));
+        var down=new Fixture(250,-8);
+        var drop=down.plan(true);var descent=down.plan(false);
+        assertNotNull(drop);assertNotNull(descent);
+        assertEquals(Kind.DROP,drop.kind());
+        assertEquals(Kind.DESCENT,descent.kind());
+        assertTrue(prefer(down.entry,drop,down.landing,25,0,true));
+    }
+    @Test void alternateSupportedAlignmentIsConsidered(){
+        Vec3 offCentre=new Vec3(0,0,.65);
+        var f=new Fixture(3){
+            @Override public boolean flat(Vec3 a,Vec3 b){
+                return b.equals(entry)&&(a.equals(entry)||a.equals(offCentre));
+            }
+        };
+        var p=find(offCentre,f.landing,false,f);
+        assertNotNull(p);
+        assertEquals(f.entry,p.phases().getFirst().end());
+        assertEquals(Kind.CLIMB,p.kind());
+    }
 }
