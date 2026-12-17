@@ -48,7 +48,7 @@ final class PursuerGroundContactIK {
         origin = mob.getPosition(partial);
         boolean near = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceToSqr(origin) <= 32*32;
         presence.setPreview(near && mob.comparisonPreview() && DarknessClient.contactDebug());
-        if (!near || mob.transforming() || mob.repelling() || mob.attackPoseTicks() > 0) {
+        if (!near || mob.traversalPose() || mob.transforming() || mob.repelling() || mob.attackPoseTicks() > 0) {
             entities.remove(mob);
             return;
         }

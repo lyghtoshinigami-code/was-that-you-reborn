@@ -150,4 +150,26 @@ final class PursuerTerrain {
         }
         return true;
     }
+
+    /** Conservative rectangular sweep for a level traversal at a specified footprint height.
+     * Full loaded footprint, solid entity shapes, lava, water and corner support are checked. */
+    static boolean flatAtHeight(ListeningEntity mob,Vec3 from,Vec3 to,double height){
+        if(Math.abs(from.y-to.y)>.001||height<=0)return false;
+        double r=mob.getBbWidth()*.5;
+        AABB start=new AABB(from.x-r,from.y,from.z-r,from.x+r,from.y+height,from.z+r);
+        AABB swept=start.expandTowards(to.subtract(from));
+        if(!empty(mob,swept)||!mob.level().getEntityCollisions(mob,swept).isEmpty())return false;
+        int samples=Math.max(1,Mth.ceil(from.distanceTo(to)/.25));
+        for(int i=0;i<=samples;i++){
+            Vec3 q=from.lerp(to,i/(double)samples);
+            for(double dx:new double[]{-r+.08,r-.08})for(double dz:new double[]{-r+.08,r-.08}){
+                Vec3 corner=q.add(dx,0,dz);
+                if(mob.level().getFluidState(BlockPos.containing(corner)).is(FluidTags.WATER))return false;
+                AABB support=new AABB(corner.x-.035,q.y-.06,corner.z-.035,corner.x+.035,q.y,corner.z+.035);
+                if(!loaded(mob,support)||!mob.level().getBlockCollisions(mob,support).iterator().hasNext()
+                        ||!noLava(mob,support))return false;
+            }
+        }
+        return true;
+    }
 }

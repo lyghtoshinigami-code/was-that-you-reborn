@@ -8,6 +8,35 @@ import net.minecraft.world.phys.Vec3;
 /** Debug-only pair of stationary, non-combat bodies. Does not own the natural encounter slot. */
 final class PursuerComparison {
     private PursuerComparison(){}
+    static boolean spawnTraversal(ServerPlayer p,String clip){
+        int id=PursuerTraversalRules.previewId(clip);
+        if(id==0||!PursuerV9Assets.available()||!PursuerV9Assets.traversalAnimations()){
+            p.sendSystemMessage(Component.literal("Clipe desconhecido ou assets Feral Traversal não instalados."));return false;
+        }
+        if(!ManifestationController.free()||BlackoutEvents.eventActive()){
+            p.sendSystemMessage(Component.literal("Use /wtydark stop antes do preview."));return false;
+        }
+        var level=p.serverLevel();
+        float yaw=p.getYRot();
+        double angle=Math.toRadians(yaw);
+        Vec3 forward=new Vec3(-Math.sin(angle),0,Math.cos(angle));
+        for(int distance:new int[]{9,11,13})for(int dy:new int[]{0,1,-1,2,-2}){
+            BlockPos pos=BlockPos.containing(p.position().add(forward.scale(distance)).add(0,dy,0));
+            if(!level.hasChunkAt(pos)||!level.getBlockState(pos.below()).isSolidRender(level,pos.below()))continue;
+            var mob=EncounterEntities.LISTENER.create(level);
+            if(mob==null)return false;
+            mob.moveTo(pos.getX()+.5,pos.getY(),pos.getZ()+.5,yaw+180,0);
+            mob.prepareComparison(true,yaw+180);mob.prepareTraversalPreview(id);
+            if(!level.noCollision(mob)||level.containsAnyLiquid(mob.getBoundingBox())||mob.getBoundingBox().intersects(p.getBoundingBox())){
+                mob.discard();continue;
+            }
+            if(level.addFreshEntity(mob)&&ManifestationController.ownsComparison(mob)){
+                p.sendSystemMessage(Component.literal("Preview: "+clip+" | /wtydark stop para remover."));return true;
+            }
+            mob.discard();return false;
+        }
+        p.sendSystemMessage(Component.literal("Use uma área plana e aberta para visualizar."));return false;
+    }
     static boolean spawn(ServerPlayer p){
         if(!PursuerV9Assets.available()){
             p.sendSystemMessage(Component.literal("Instale os assets V9.7 antes de comparar."));

@@ -60,6 +60,17 @@ public final class BlackoutEvents {
             .then(Commands.literal("spawn").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("spawn_legacy").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),false,false)?1:0))
             .then(Commands.literal("transform_legacy").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true,false)?1:0))
+            .then(Commands.literal("traversal_preview").requires(s->s.hasPermission(2))
+                .then(Commands.argument("clip",com.mojang.brigadier.arguments.StringArgumentType.word())
+                    .suggests((ctx,builder)->{
+                        for(int id=1;id<=9;id++){
+                            String name=PursuerTraversalRules.previewName(id);
+                            if(name.startsWith(builder.getRemainingLowerCase()))builder.suggest(name);
+                        }
+                        return builder.buildFuture();
+                    })
+                    .executes(c->PursuerComparison.spawnTraversal(c.getSource().getPlayerOrException(),
+                        com.mojang.brigadier.arguments.StringArgumentType.getString(c,"clip"))?1:0)))
             .then(Commands.literal("compare").requires(s->s.hasPermission(2)).executes(c->PursuerComparison.spawn(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("spawn_v9").requires(s->s.hasPermission(2)).executes(c->spawnV9Preview(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("transform").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true)?1:0))

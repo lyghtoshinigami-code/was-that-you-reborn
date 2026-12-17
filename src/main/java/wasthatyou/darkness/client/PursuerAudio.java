@@ -86,7 +86,7 @@ final class PursuerAudio {
                 if(roaring.add(mob.getUUID()))emit(mc,mob,ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.boundary_roar"),mob.silenceIntro()?1.0f:0.9f,1.0f);
                 continue;
             }
-            if(mob.targeting()||mob.transforming()||mob.uprightStage()!=0||mob.attackPoseTicks()>0||mob.comparisonPreview())continue;
+            if(mob.targeting()||mob.transforming()||mob.uprightStage()!=0||mob.attackPoseTicks()>0||mob.comparisonPreview()||mob.traversalPose())continue;
             UUID id=mob.getUUID();seen.add(id);
             Vec3 pos=mob.position();
             var step=steps.get(id);
