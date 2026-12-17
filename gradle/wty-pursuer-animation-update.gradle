@@ -19,6 +19,8 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
     @Internal abstract RegularFileProperty getV10MarkerFile()
     @Internal abstract RegularFileProperty getTraversalSource()
     @Internal abstract RegularFileProperty getTraversalMarkerFile()
+    @Internal abstract DirectoryProperty getFullPackFolder()
+    @Internal abstract RegularFileProperty getFullMarkerFile()
 
     private static File newest(File folder, String clip) {
         if (!folder.isDirectory()) return null
@@ -159,6 +161,102 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         logger.lifecycle('[WTY] Feral Traversal: 9 clipes validados; demais animações preservadas.')
     }
 
+    // Pack authored in Blockbench, split only for repository transport.
+    private static final String FULL_DIGEST = '6cc132824de2f221d40cbda791f2a5a6744704f68e4a9073fdc84137cfe7c6a1'
+    private static Map fullSpecs() {
+        return [
+            idle:[12,true],
+            walk:[2.12,true],
+            run:[0.72,true],
+            idle_restless:[9.6,true],
+            idle_teeth_chatter:[7.8,true],
+            idle_broken_neck:[10.8,true],
+            idle_feral_rest:[12.8,true],
+            idle_unnatural_stillness:[12,true],
+            idle_body_adjustment:[10.4,true],
+            idle_curiosity:[10.6,true],
+            idle_uneasy:[10.2,true],
+            idle_stand_tall:[12.4,true],
+            light_repel:[3.25,'hold_on_last_frame'],
+            roar:[4.8,false],
+            manifestation:[7.5,false],
+            attack_standing:[1.85,false],
+            sprint_start:[1.04,false],
+            sudden_stop:[1.36,false],
+            predatory_turn:[1,false],
+            stumble:[1.36,false],
+            wall_peek:[6.8,'hold_on_last_frame'],
+            window_peek:[7.2,'hold_on_last_frame'],
+            low_window_peek:[5.8,'hold_on_last_frame'],
+            upside_down_peek:[7.5,'hold_on_last_frame'],
+            peek_withdrawal:[2.4,false],
+            shadow_vanish:[3.2,false],
+            drop_down:[2.15,false],
+            deliberate_descent:[3.9,false],
+            testing_light:[8.4,false],
+            crawl_enter:[1.2,false],
+            crawl_loop:[1.25,true],
+            crawl_fast:[0.8,true],
+            crawl_exit:[1.2,false],
+            leap_up:[0.88,false],
+            ledge_grab:[0.66,false],
+            pull_up:[1.55,false]
+        ]
+    }
+
+    private void updateFullPack(File library, File geometry) {
+        def bytes = new ByteArrayOutputStream()
+        File folder = fullPackFolder.get().asFile
+        for (int i=0; i<23; i++) {
+            File part = new File(folder, String.format(java.util.Locale.ROOT, 'pack-%02d.part', i))
+            if (!part.isFile()) throw new GradleException('Feral V10: pacote incompleto: ' + part.name)
+            bytes.write(part.bytes)
+        }
+        byte[] compressed = bytes.toByteArray()
+        String digest = java.security.MessageDigest.getInstance('SHA-256').digest(compressed).encodeHex().toString()
+        if (digest != FULL_DIGEST) throw new GradleException('Feral V10: checksum inválido.')
+        def parser = new JsonSlurper()
+        def authored
+        new java.util.zip.GZIPInputStream(new ByteArrayInputStream(compressed)).withCloseable { stream ->
+            authored = parser.parseText(stream.getText('UTF-8'))
+        }
+        Map specs = fullSpecs()
+        Set<String> expected = specs.keySet().collect { 'animation.pursuer.' + it } as Set
+        if (!(authored.animations instanceof Map) || authored.animations.keySet() != expected)
+            throw new GradleException('Feral V10: esperados exatamente 36 clipes.')
+        Set<String> bones = rigBones(geometry)
+        specs.each { name, spec ->
+            def clip = authored.animations['animation.pursuer.' + name]
+            if (clip.animation_length != spec[0] || clip.loop != spec[1] ||
+                    !(clip.bones instanceof Map) || clip.bones.isEmpty() ||
+                    !bones.containsAll(clip.bones.keySet()))
+                throw new GradleException('Feral V10: geometria/clipe incompatível: ' + name)
+        }
+        def current = parser.parse(library)
+        def merged = new LinkedHashMap(current.animations)
+        merged.putAll(authored.animations)
+        merged['animation.pursuer.attack_swipe'] = authored.animations['animation.pursuer.attack_standing']
+        validateV10(merged, bones)
+        validateTraversal(merged,bones)
+        if (merged != current.animations) {
+            File backup = new File(library.parentFile, library.name + '.pre-feral-full.bak')
+            if (!backup.isFile()) Files.copy(library.toPath(), backup.toPath())
+            current.animations = merged
+            File tmp = File.createTempFile('wty-full-', '.tmp', library.parentFile)
+            try {
+                tmp.setText(JsonOutput.toJson(current), 'UTF-8')
+                Files.move(tmp.toPath(), library.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(tmp.toPath())
+            }
+        }
+        File marker = fullMarkerFile.get().asFile
+        marker.parentFile.mkdirs()
+        marker.setText(FULL_DIGEST + '\n', 'US-ASCII')
+        traversalMarkerFile.get().asFile.setText('V10 Feral Traversal Rigid\n', 'US-ASCII')
+        logger.lifecycle('[WTY] V10: 36 animações do modelo novo validadas e instaladas.')
+    }
+
     @TaskAction void updateClips() {
         File library = animationFile.get().asFile
         File geometry = geometryFile.get().asFile
@@ -169,7 +267,8 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         }
         if (v10Source.isPresent() || v10MarkerFile.get().asFile.isFile()) {
             updateV10(library, geometry, marker)
-            updateTraversal(library, geometry)
+            if (traversalSource.isPresent()) logger.lifecycle('[WTY] O pacote completo inclui os 9 clipes; JSON avulso desnecessário.')
+            updateFullPack(library, geometry)
             return
         }
         if (traversalSource.isPresent() || traversalMarkerFile.get().asFile.isFile())
@@ -253,6 +352,8 @@ tasks.register('wtyUpdatePursuerAnimations', WtyUpdatePursuerAnimations) {
     def v10Path = providers.gradleProperty('wtyPursuerV10Animation')
     if (v10Path.isPresent()) v10Source.fileValue(new File(v10Path.get()))
     traversalMarkerFile.set(assetRoot.file('pursuer/v10_traversal.marker'))
+    fullMarkerFile.set(assetRoot.file('pursuer/v10_full.marker'))
+    fullPackFolder.set(layout.projectDirectory.dir('gradle/pursuer-v10-pack'))
     def traversalPath = providers.gradleProperty('wtyPursuerTraversalAnimation')
     if (traversalPath.isPresent()) traversalSource.fileValue(new File(traversalPath.get()))
 }

@@ -7,6 +7,8 @@ final class PursuerV9Assets {
     static boolean v10Animations(){return V10_ANIMATIONS;}
     private static final boolean TRAVERSAL=V10_ANIMATIONS&&PursuerV9Assets.class.getResource("/assets/was-that-you/pursuer/v10_traversal.marker")!=null;
     static boolean traversalAnimations(){return TRAVERSAL;}
+    private static final boolean FULL=TRAVERSAL&&PursuerV9Assets.class.getResource("/assets/was-that-you/pursuer/v10_full.marker")!=null;
+    static boolean fullAnimations(){return FULL;}
     static boolean available(){
         for(String path:new String[]{
             "geo/entity/pursuer_v9.geo.json",

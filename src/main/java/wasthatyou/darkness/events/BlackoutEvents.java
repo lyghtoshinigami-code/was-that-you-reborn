@@ -63,8 +63,19 @@ public final class BlackoutEvents {
             .then(Commands.literal("traversal_preview").requires(s->s.hasPermission(2))
                 .then(Commands.argument("clip",com.mojang.brigadier.arguments.StringArgumentType.word())
                     .suggests((ctx,builder)->{
-                        for(int id=1;id<=9;id++){
-                            String name=PursuerTraversalRules.previewName(id);
+                        for(int id=1;id<=(PursuerV9Assets.fullAnimations()?PursuerAnimationCatalog.COUNT:9);id++){
+                            String name=PursuerAnimationCatalog.name(id);
+                            if(name.startsWith(builder.getRemainingLowerCase()))builder.suggest(name);
+                        }
+                        return builder.buildFuture();
+                    })
+                    .executes(c->PursuerComparison.spawnTraversal(c.getSource().getPlayerOrException(),
+                        com.mojang.brigadier.arguments.StringArgumentType.getString(c,"clip"))?1:0)))
+            .then(Commands.literal("animation_preview").requires(s->s.hasPermission(2))
+                .then(Commands.argument("clip",com.mojang.brigadier.arguments.StringArgumentType.word())
+                    .suggests((ctx,builder)->{
+                        for(int id=1;id<=(PursuerV9Assets.fullAnimations()?PursuerAnimationCatalog.COUNT:9);id++){
+                            String name=PursuerAnimationCatalog.name(id);
                             if(name.startsWith(builder.getRemainingLowerCase()))builder.suggest(name);
                         }
                         return builder.buildFuture();

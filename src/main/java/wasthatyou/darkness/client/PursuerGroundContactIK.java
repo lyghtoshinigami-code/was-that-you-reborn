@@ -48,6 +48,12 @@ final class PursuerGroundContactIK {
         origin = mob.getPosition(partial);
         boolean near = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceToSqr(origin) <= 32*32;
         presence.setPreview(near && mob.comparisonPreview() && DarknessClient.contactDebug());
+        // The contact windows were calibrated for the older arm tracks. Keep the
+        // new authored rig rigid unless the developer explicitly enables IK testing.
+        if (mob.fullAnimationPack() && !"1".equals(System.getenv("WTY_PURSUER_CONTACT_IK"))) {
+            entities.remove(mob);
+            return;
+        }
         if (!near || mob.traversalPose() || mob.transforming() || mob.repelling() || mob.attackPoseTicks() > 0) {
             entities.remove(mob);
             return;

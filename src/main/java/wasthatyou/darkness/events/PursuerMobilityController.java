@@ -9,6 +9,9 @@ public final class PursuerMobilityController extends AnimationController<Listeni
     private static final RawAnimation STUMBLE = clip("stumble");
     private static final RawAnimation TURN = clip("predatory_turn");
     private static final RawAnimation STOP = clip("sudden_stop");
+    private static final RawAnimation START = clip("sprint_start");
+    private static final String[] IDLE_NAMES={"idle_restless","idle_teeth_chatter","idle_broken_neck","idle_feral_rest","idle_unnatural_stillness","idle_body_adjustment","idle_curiosity","idle_uneasy","idle_stand_tall"};
+    private static final RawAnimation[] IDLE_VARIANTS=java.util.Arrays.stream(IDLE_NAMES).map(name->RawAnimation.begin().thenLoop("animation.pursuer."+name)).toArray(RawAnimation[]::new);
     private static final RawAnimation[] DEMO = {STUMBLE, TURN, STOP};
     private double clipTick;
     private int lastTick = -100, lastMotion, turnStart, cooldown, demoIndex;
@@ -17,6 +20,8 @@ public final class PursuerMobilityController extends AnimationController<Listeni
     private double peak;
     private boolean grounded, demo;
     private RawAnimation active;
+    private int lastIdleTick=-100,idleUntil,idleIndex;
+    private RawAnimation activeIdle;
 
     PursuerMobilityController(ListeningEntity entity, AnimationStateHandler<ListeningEntity> handler) {
         super(entity, "presence", 3, handler);
@@ -44,7 +49,20 @@ public final class PursuerMobilityController extends AnimationController<Listeni
         return DEMO[demoIndex];
     }
 
-    // Only considered after all priority poses. A new run or stalk takes over immediately.
+    /** Stable idle choice for each complete authored loop; no switching on render frames. */
+    RawAnimation idle(ListeningEntity mob,RawAnimation base){
+        int now=mob.tickCount;
+        if(activeIdle==null||now-lastIdleTick>3||now<lastIdleTick){
+            activeIdle=base;idleUntil=now+60;
+        }else if(now>=idleUntil){
+            int index=Math.floorMod(mob.getId()+idleIndex++,IDLE_NAMES.length);
+            if(index==IDLE_NAMES.length-1&&!mob.level().noCollision(mob,mob.getBoundingBox().expandTowards(0,.8,0)))index=0;
+            activeIdle=IDLE_VARIANTS[index];idleUntil=now+PursuerAnimationCatalog.ticks(PursuerAnimationCatalog.id(IDLE_NAMES[index]));
+        }
+        lastIdleTick=now;return activeIdle;
+    }
+
+    // Only considered after priority poses; a new movement state reclaims the clip.
     RawAnimation select(ListeningEntity mob, int motion) {
         int now = mob.tickCount;
         boolean ground = mob.onGround();
@@ -62,8 +80,17 @@ public final class PursuerMobilityController extends AnimationController<Listeni
         if (ground && speed >= PursuerMotionPolicy.TURN_ENTRY_SPEED) lastFastTick = now;
         if (active == TURN && speed > PursuerMotionPolicy.TURN_PLANT_SPEED) active = null;
         if (active == STOP && motion > 0) active = null;
-        if (motion == 2 || (motion > 0 && mob.stalking()) || !ground) {
+        if (active == START && motion != 2) active = null;
+        if ((motion > 0 && mob.stalking()) || !ground) {
             active = null;
+        } else if (motion == 2) {
+            if (active != START) {
+                active = null;
+                if (PursuerV9Assets.fullAnimations() && lastMotion != 2 && grounded && now >= cooldown) {
+                    active = START;
+                    cooldown = now + 21;
+                }
+            }
         } else if (active == null && now >= cooldown) {
             if (!grounded && peak - mob.getY() >= 1.25) active = STUMBLE;
             else if (lastMotion == 2 && motion == 0) active = STOP;

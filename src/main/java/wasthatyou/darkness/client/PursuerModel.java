@@ -47,10 +47,19 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
         super.setCustomAnimations(entity,instanceId,state);
         if(entity.v10Model()){
             PursuerJawAudio.sample(entity,instanceId,getAnimationResource(entity),state.getPartialTick());
+            // The world movement already advances a real airborne/drop body. Keep the
+            // authored limb rotations, but do not add the preview's root travel twice.
+            var current=state.getController().getCurrentAnimation();
+            if(!entity.comparisonPreview()&&entity.physicalAnimation()>0&&current!=null
+                    &&("animation.pursuer."+wasthatyou.darkness.events.PursuerAnimationCatalog.name(entity.physicalAnimation())).equals(current.animation().name())){
+                var root=getAnimationProcessor().getBone("root");
+                if(root!=null){root.setPosX(0);root.setPosY(0);root.setPosZ(0);}
+                return;
+            }
             if(entity.acousticOnly()||entity.repelling()||entity.transforming()||entity.comparisonPreview()
                     ||entity.traversalPose()||entity.attackPoseTicks()>0||entity.silenceIntro()||entity.lightRoaring()||entity.lightFleeing())return;
             // The V10 run asset has no root yaw track. Do not carry yaw from a previous turn clip.
-            if(entity.runningAnimation()&&!entity.targeting()&&entity.uprightStage()==0){
+            if(current!=null&&"animation.pursuer.run".equals(current.animation().name())&&!entity.targeting()&&entity.uprightStage()==0){
                 var root=getAnimationProcessor().getBone("root");
                 if(root!=null)root.setRotY(0);
             }

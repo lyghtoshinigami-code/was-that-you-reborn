@@ -9,8 +9,8 @@ import net.minecraft.world.phys.Vec3;
 final class PursuerComparison {
     private PursuerComparison(){}
     static boolean spawnTraversal(ServerPlayer p,String clip){
-        int id=PursuerTraversalRules.previewId(clip);
-        if(id==0||!PursuerV9Assets.available()||!PursuerV9Assets.traversalAnimations()){
+        int id=PursuerAnimationCatalog.id(clip);
+        if(id==0||!PursuerV9Assets.available()||!PursuerV9Assets.traversalAnimations()||(id>9&&!PursuerV9Assets.fullAnimations())){
             p.sendSystemMessage(Component.literal("Clipe desconhecido ou assets Feral Traversal não instalados."));return false;
         }
         if(!ManifestationController.free()||BlackoutEvents.eventActive()){

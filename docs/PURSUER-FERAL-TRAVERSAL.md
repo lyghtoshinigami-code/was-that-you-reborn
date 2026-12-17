@@ -1,62 +1,68 @@
-# Pursuer V10 — Feral Traversal (experimental)
+# Pursuer V10 — Complete Feral animation pack
 
-This branch preserves the installed model and existing clips. The nine authored
-traversal animations are imported separately; the exporter never rewrites the
-.bbmodel. The private alpha branch is intentionally not changed.
-
-## Installation (PowerShell, from project root)
-
-Requires the installed V10 geometry and Feral Mobility animation library.
-Export the nine clips with Python if you have the Blockbench model:
+Source: The_Pursuer_V10_Feral_Traversal_Rigid(1).bbmodel. The repository contains
+the gzip-compressed animation export in 23 transport parts, checked by SHA-256.
+It contains exactly 36 clips (159,648 numeric authored keyframes), not the rig or
+textures. The existing locally installed V10 geometry and base asset pack are
+still required. The Gradle task validates every clip's duration, looping and
+bone names, merges the latest model's tracks, preserves unrelated legacy clips
+and updates the existing attack_swipe alias. It saves a .pre-feral-full.bak
+backup before replacing the library. No extra download/import is necessary.
+The older standalone traversal property is no longer required.
 
 ```powershell
-python scripts/export-pursuer-traversal.py "C:\path\The_Pursuer_V10_Feral_Traversal_Rigid(1).bbmodel" "C:\path\traversal.animation.json"
-.\gradlew.bat wtyUpdatePursuerAnimations "-PwtyPursuerTraversalAnimation=C:\path\traversal.animation.json"
 .\gradlew.bat build
-$env:WTY_PURSUER_TRAVERSAL="1"
 .\gradlew.bat runClient
 ```
 
-Alternatively pass the exported standalone JSON directly. The importer validates
-clip names, lengths, loops and installed geometry bone names. It preserves the
-remaining clips and retains a .pre-traversal.bak backup. To disable physical
-crawl, restart the client with Remove-Item Env:WTY_PURSUER_TRAVERSAL
-(or omit that variable). Installed previews remain available.
+This branch enables experimental physical traversal and feral transitions
+by default after the full asset marker has been installed. To compare against
+the ordinary gait, restart with WTY_PURSUER_TRAVERSAL=0 and/or
+WTY_PURSUER_FERAL_TRANSITIONS=0 in the environment.
 
-## Preview
+## State mapping
 
-Use an open flat test area, with operator permissions:
+* Standard walk, run, idle, authored idle variants and the existing standing
+  swipe use the latest authored tracks. Idle selection only changes after a
+  stable interval/complete loop; no random switch between walk and run.
+* Real running onset, stopping, turning and landing/stumbling use the
+  corresponding transition; running may immediately reclaim the controller.
+* Crawl enter/loop/fast/exit own the existing bounded low-corridor fallback,
+  including standing-space checks, 1.99-block hitbox and native collision.
+* Leap and descent presentation follows actual airborne movement; it does not
+  teleport, change gravity or add root displacement to the physics. Short-drop
+  presentation chooses drop_down or deliberate_descent by real planned height.
+* testing_light uses the existing first witnessed adaptation crossing when the
+  body can safely stop. Light/repulsion retains higher priority.
+* shadow_vanish plays after the existing terminal cornered roar, adding its
+  64-tick presentation before discard. DEAD SILENCE intro and repel continue
+  using their dedicated existing clips.
+* The transformation-to-humanoid sequence remains unchanged. Stand-up/idle/down
+  and other existing event-only legacy clips are preserved.
+* ledge_grab, pull_up, manifestation, wall/window/low-window/upside-down peek
+  and peek_withdrawal are installed and individually previewable. Their
+  dedicated world staging or climbing action is not connected automatically
+  by this changeset; don't substitute them for ordinary walk/run.
 
-* /wtydark stop
-* /wtydark traversal_preview crawl_enter
+## Preview every authored clip
 
-Replace the last argument with crawl_loop, crawl_fast, crawl_exit, leap_up,
-ledge_grab, pull_up, drop_down or deliberate_descent; tab completion is available.
-A single stationary, non-combat preview plays the requested clip (loop or hold).
-Remove the preview with /wtydark stop before requesting another one.
+In an open test world with operator permissions:
 
-The leap, grab, pull-up and drop tracks contain root displacement. They are
-preview-only until in-game physics/root-motion alignment is verified. They do
-not replace ordinary walking or existing edge movement.
+```
+/wtydark stop
+/wtydark animation_preview crawl_enter
+```
 
-## Experimental physical crawl
+Tab completion lists all 36 names. /wtydark traversal_preview also works. Only
+one stationary preview is active. Remove it with /wtydark stop.
 
-Only for ordinary V10 encounters, on a level straight passage up to twelve
-blocks long after ordinary navigation fails. The full 1.99-block width is
-preserved; the synced low hitbox is 1.99 blocks tall. Entry and exit must fit
-the full standing body. Terrain/loaded chunks, support, light, fluids and
-solid entity shapes are rechecked. No block destruction, teleporting or
-expansion into a blocked standing volume. A newly obstructed crawl may retreat
-or enter the existing cornered exit. The body is not serialized mid-crawl.
+## Acceptance checks pending in Minecraft
 
-## In-game acceptance checks (not yet run in this environment)
+Run the full build and exercise open-terrain run/stop, a 2×2 low straight
+corridor, obstructed exits, short drops and real upward jumps, light first-crossing,
+the terminal exit, and each preview. Verify in F3+B that the low collision
+body and rendered model match. Verify the updated V10 geometry is compatible.
 
-* Normal open-ground walk/run and legacy assets still work with the flag off.
-* Preview each clip, including root clearance in an open area.
-* Test a straight two-wide/two-high corridor, flat floor and five-block
-  standing clearance at both ends. Check F3+B as well as rendering.
-* Test an obstructed exit, newly placed light, liquids, narrow or unloaded
-  terrain, and disabling the flag. Do not expect autonomous jumping yet.
-* Use the existing motion diagnostics to inspect traversal stage and hitbox.
-
-Visual fit is not proven by the collision size; fully test the authored rig.
+The old arm-contact IK calibration is disabled for the new package by default;
+use WTY_PURSUER_CONTACT_IK=1 only for recalibration tests. The authored bone
+tracks remain intact.
