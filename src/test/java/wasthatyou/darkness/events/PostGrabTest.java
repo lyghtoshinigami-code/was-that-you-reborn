@@ -23,13 +23,28 @@ class PostGrabTest {
         assertEquals(RELEASE,pick(0,false,false,7));
     }
     @Test void towerOnly(){
-        assertFalse(towerHeight(0));assertFalse(towerHeight(1));assertFalse(towerHeight(6));
+        assertTrue(PursuerHuntRules.swipe(4,2,3.8,1));
+        assertFalse(PursuerHuntRules.swipe(4,2.001,3.801,1));
+        for(double h:new double[]{0,1,2,6})assertEquals(-1,contact(h,1.8));
         assertEquals("standing_high_grab",PursuerAnimationCatalog.name(HIGH));
         assertFalse(withinClaw(2,1,1.8));assertFalse(withinClaw(1,3,1.8));
         assertTrue(GrabAnchors.ready());
-        for(int h=2;h<=5;h++){
-            assertTrue(towerHeight(h));
-            int tick=contact(h);
+        double peak=0;
+        for(int t=0;t<=PursuerAnimationCatalog.ticks(HIGH);t++)
+            peak=Math.max(peak,GrabAnchors.at(HIGH,t,0).y);
+        assertEquals(-1,contact(Math.nextUp(peak),1.8));
+        assertFalse(withinClaw(1,-.001,1.8));
+        for(double height:new double[]{1.5,1.8}){
+            for(int i=201;i<=600;i++){
+                double feet=i/100.0;
+                int tick=contact(feet,height);
+                assertEquals(feet<=peak,tick>=0);
+                if(tick>=0)assertTrue(withinClaw(1,GrabAnchors.at(HIGH,tick,0).y-feet,height));
+            }
+        }
+        for(double h:new double[]{2.001,2.5,3,3.5,4,4.5,5,5.5,peak}){
+            int tick=contact(h,1.8);
+            assertTrue(tick>0);
             var hand=GrabAnchors.at(HIGH,tick,0);
             double radius=Math.hypot(hand.x,hand.z);
             for(int i=15;i<=29;i++){

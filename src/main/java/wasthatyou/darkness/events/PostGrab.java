@@ -10,11 +10,24 @@ public final class PostGrab {
                 /(2*Math.max(.001,distance*wristRadius));
         return Math.min(42,Math.toDegrees(Math.acos(Math.clamp(cos,-1,1))));
     }
-    static boolean towerHeight(double dy){return dy>=2&&dy<=5.05;}
-    // First rising hand sample near the torso, from grab-anchors.csv.
-    static int contact(double dy){return dy<2.75?6:dy<3.8?7:dy<4.55?8:10;}
+    // Match the rising hand to the actual player hitbox, including fractional heights.
+    // Prefer a torso catch, but allow a catch at the feet at full extension.
+    static int contact(double bottom,double height){
+        if(bottom<=PursuerHuntRules.SWIPE_MAX_BOTTOM||!GrabAnchors.ready())return -1;
+        int best=-1;
+        double peak=Double.NEGATIVE_INFINITY,error=Double.POSITIVE_INFINITY;
+        for(int tick=1;tick<=PursuerAnimationCatalog.ticks(HIGH);tick++){
+            double y=GrabAnchors.at(HIGH,tick,0).y;
+            if(y<=peak)continue;
+            peak=y;
+            if(y<bottom||y>bottom+height)continue;
+            double distance=Math.abs(y-(bottom+height*.57));
+            if(distance<error){best=tick;error=distance;}
+        }
+        return best;
+    }
     static boolean withinClaw(double horizontal,double y,double height){
-        return horizontal<=1.85&&y>=-.05&&y<=height+.25;
+        return horizontal<=1.85&&y>=0&&y<=height;
     }
     public static final int FACE=44,ROAR=45,BLACKOUT=46,RELEASE=47,OPEN=32,PEAK=15;
     public static boolean isScene(int scene){return scene>=FACE&&scene<=RELEASE;}

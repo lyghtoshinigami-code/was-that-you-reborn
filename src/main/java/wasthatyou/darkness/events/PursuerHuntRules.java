@@ -17,8 +17,9 @@ public final class PursuerHuntRules {
     public static final double V9_STEP_HEIGHT=1.0;
     public static final int SWIPE_TICKS=32,IMPACT_TICK=13;
     public static boolean impact(int remaining){return remaining==SWIPE_TICKS-IMPACT_TICK;}
+    static final double SWIPE_MAX_BOTTOM=2.0;
     public static boolean swipe(double horizontalSquared,double bottom,double top,double facingDot){
-        return horizontalSquared>=0&&horizontalSquared<=9&&bottom<=2&&top>=-0.35
+        return horizontalSquared>=0&&horizontalSquared<=9&&bottom<=SWIPE_MAX_BOTTOM&&top>=-0.35
             &&(horizontalSquared<=0.16||facingDot>=0.10);
     }
     private PursuerHuntRules(){}

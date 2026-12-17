@@ -154,7 +154,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(grabScene()==PostGrab.HIGH){
             if(grabBlend==null){
                 grabBlend=rider.position();
-                towerContact=PostGrab.contact(grabBlend.y-getY());
+                towerContact=PostGrab.contact(grabBlend.y-getY(),rider.getBbHeight());
             }
             int elapsed=grabAge()-towerContact;
             // Pull sideways off the support before lowering the player.
@@ -205,12 +205,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private int towerContact;
     private boolean towerTargetAllowed(ServerPlayer p){
         return eligibleTarget(p)&&p.onGround()&&!p.isPassenger()&&!p.isSleeping()
-                &&PostGrab.towerHeight(p.getY()-getY())&&hasLineOfSight(p)
+                &&p.getBoundingBox().minY-getY()>PursuerHuntRules.SWIPE_MAX_BOTTOM&&hasLineOfSight(p)
                 &&PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance());
     }
     private boolean tryTowerGrab(ServerPlayer p,double distance){
         if(!fullAnimationPack()||!GrabAnchors.ready()||nightPatrol()||acousticOnly()||isVehicle()
                 ||tickCount<grabReady||!onGround()||!towerTargetAllowed(p))return false;
+        int contactTick=PostGrab.contact(p.getBoundingBox().minY-getY(),p.getBbHeight());
+        if(contactTick<0)return false;
         // Run to the base instead of trying to land on the player's narrow pillar.
         if(distance>PostGrab.TOWER_RANGE){
             Vec3 base=new Vec3(p.getX(),getY(),p.getZ());
@@ -218,10 +220,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         if(attackDelay>0){holdPosition();return true;}
         if(!turnForStrike(p.position()))return true;
-        towerContact=PostGrab.contact(p.getY()-getY());
         Vec3 delta=p.position().subtract(position());
         double targetYaw=Math.toDegrees(Math.atan2(-delta.x,delta.z));
         // Aim slightly to one side, so the descending wrist clears the column.
+        towerContact=contactTick;
         Vec3 wrist=GrabAnchors.at(PostGrab.HIGH,towerContact,0);
         double offset=Math.toDegrees(Math.atan2(-wrist.x,-wrist.z));
         float aim=(float)(targetYaw+PostGrab.sideAngle(distance,wrist.horizontalDistance())-offset);
