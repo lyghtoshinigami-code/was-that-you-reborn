@@ -12,6 +12,15 @@ class PursuerTraversalRulesTest {
             assertEquals(moving(stage),step(stage)>0);
         }
         assertTrue(CRAWL_HEIGHT<2);
+        assertTrue(CRAWL_WIDTH<2);
+        assertTrue(CRAWL_HEIGHT>1.5f);
+        assertTrue(CRAWL_WIDTH>1.5f);
+        for(int stage=NONE;stage<=EXIT;stage++){
+            assertEquals(small(stage)?CRAWL_WIDTH:wasthatyou.darkness.events.PursuerNavigationSize.WIDTH,width(stage));
+            assertEquals(small(stage)?CRAWL_HEIGHT:wasthatyou.darkness.events.PursuerNavigationSize.HEIGHT,height(stage));
+        }
+        assertEquals(2,wasthatyou.darkness.events.PursuerNavigationSize.cells(CRAWL_WIDTH));
+        assertEquals(2,wasthatyou.darkness.events.PursuerNavigationSize.cells(CRAWL_HEIGHT));
         assertTrue(step(FAST)>step(CRAWL));
         assertEquals(24,ENTER_TICKS);
         assertEquals(24,EXIT_TICKS);

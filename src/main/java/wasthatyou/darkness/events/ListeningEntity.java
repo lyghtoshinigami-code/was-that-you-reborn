@@ -244,8 +244,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     @Override protected net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose){
         if(entityData!=null&&v10Model())
-            return net.minecraft.world.entity.EntityDimensions.scalable(PursuerNavigationSize.WIDTH,
-                    PursuerTraversalRules.small(traversalStage())?PursuerTraversalRules.CRAWL_HEIGHT:PursuerNavigationSize.HEIGHT)
+            return net.minecraft.world.entity.EntityDimensions.scalable(PursuerTraversalRules.width(traversalStage()),
+                    PursuerTraversalRules.height(traversalStage()))
                     .withEyeHeight(PursuerTraversalRules.small(traversalStage())?1.35f:4.0f);
         if(entityData!=null&&v9Preview())
             return net.minecraft.world.entity.EntityDimensions.scalable(1.6f,uprightStage()==0?3.5f:4.35f).withEyeHeight(uprightStage()==0?2.85f:3.65f);
@@ -2018,7 +2018,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return traversalStage()==PursuerTraversalRules.ALIGN||crawlReturning?crawlPlan.entry():crawlPlan.exit();
     }
     private boolean crawlStandingClear(){
-        return PursuerTerrain.flatAtHeight(this,position(),position(),PursuerNavigationSize.HEIGHT);
+        return PursuerTerrain.flatStanding(this,position(),position());
     }
     private void finishCrawl(){
         holdPosition();
@@ -2087,7 +2087,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }else if(stage==PursuerTraversalRules.ENTER){
             if(!crawlStandingClear()){finishCrawl();return;}
             if(tickCount-crawlStageStarted>=PursuerTraversalRules.ENTER_TICKS){
-                if(!PursuerTerrain.flatAtHeight(this,position(),crawlPlan.exit(),PursuerTraversalRules.CRAWL_HEIGHT)
+                if(!PursuerTerrain.flatCrawl(this,position(),crawlPlan.exit())
                         ||!permittedLeg(position(),crawlPlan.exit())){finishCrawl();return;}
                 setCrawlStage(crawlPlan.fast()?PursuerTraversalRules.FAST:PursuerTraversalRules.CRAWL);
             }

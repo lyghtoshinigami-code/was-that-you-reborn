@@ -4,7 +4,8 @@ package wasthatyou.darkness.events;
 public final class PursuerTraversalRules {
     private PursuerTraversalRules(){}
     public static final int NONE=0, ALIGN=1, ENTER=2, CRAWL=3, FAST=4, EXIT=5;
-    public static final float CRAWL_HEIGHT=1.99f;
+    // Clearance for genuine two-block tunnels, including side-wall tolerance.
+    public static final float CRAWL_WIDTH=1.94f, CRAWL_HEIGHT=1.90f;
     public static final int ENTER_TICKS=24, EXIT_TICKS=24, MAX_LENGTH=12, TIMEOUT_TICKS=220;
     public static final double ALIGN_EPS=.003, ALIGN_STEP=.10, CRAWL_STEP=.12, FAST_STEP=.20;
     private static final String[] PREVIEWS={"crawl_enter","crawl_loop","crawl_fast","crawl_exit","leap_up","ledge_grab","pull_up","drop_down","deliberate_descent"};
@@ -15,6 +16,8 @@ public final class PursuerTraversalRules {
     public static String previewName(int id){return id>0&&id<=PREVIEWS.length?PREVIEWS[id-1]:null;}
     public static boolean previewLoops(int id){return id==2||id==3;}
     public static boolean small(int stage){return stage==CRAWL||stage==FAST||stage==EXIT;}
+    public static float width(int stage){return small(stage)?CRAWL_WIDTH:PursuerNavigationSize.WIDTH;}
+    public static float height(int stage){return small(stage)?CRAWL_HEIGHT:PursuerNavigationSize.HEIGHT;}
     public static boolean moving(int stage){return stage==ALIGN||stage==CRAWL||stage==FAST;}
     public static double step(int stage){
         return stage==ALIGN?ALIGN_STEP:stage==CRAWL?CRAWL_STEP:stage==FAST?FAST_STEP:0;

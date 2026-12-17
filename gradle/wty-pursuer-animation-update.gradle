@@ -205,6 +205,29 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         ]
     }
 
+    // Keep the original rigid rig. The authored crawl sweep spans about 2.78 blocks
+    // across and reaches 2.21 high; a proportional, crawl-only root scale fits it
+    // within the 2x2 opening without stretching any bone or changing standing size.
+    private static void fitTwoBlockCrawl(Map animations) {
+        ['crawl_enter','crawl_loop','crawl_fast','crawl_exit'].each { name ->
+            def clip = animations['animation.pursuer.' + name]
+            def root = clip.bones.root
+            if (!(root?.position instanceof Map))
+                throw new GradleException('Feral V10: crawl root track missing: ' + name)
+            def scales = new LinkedHashMap()
+            root.position.each { time, pos ->
+                double progress = Math.max(0d, Math.min(1d, Double.parseDouble(time.toString()) / (clip.animation_length as double)))
+                double blend = name == 'crawl_enter' ? progress : name == 'crawl_exit' ? 1d-progress : 1d
+                double eased = blend*blend*(3d-2d*blend)
+                double scale = 1d-0.33d*eased
+                scales[time] = [scale,scale,scale]
+                // The root is at ground level. Scale its authored offset too, so the
+                // feet stay near the floor rather than sinking during compression.
+                root.position[time] = pos.collect { ((it as double)*scale) }
+            }
+            root.scale = scales
+        }
+    }
     private void updateFullPack(File library, File geometry) {
         def bytes = new ByteArrayOutputStream()
         File folder = fullPackFolder.get().asFile
@@ -233,6 +256,7 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
                     !bones.containsAll(clip.bones.keySet()))
                 throw new GradleException('Feral V10: geometria/clipe incompatível: ' + name)
         }
+        fitTwoBlockCrawl(authored.animations)
         def current = parser.parse(library)
         def merged = new LinkedHashMap(current.animations)
         merged.putAll(authored.animations)

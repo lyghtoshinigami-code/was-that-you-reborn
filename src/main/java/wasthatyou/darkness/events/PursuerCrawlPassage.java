@@ -10,23 +10,23 @@ final class PursuerCrawlPassage {
     static Plan find(ListeningEntity mob,Vec3 target,boolean fast){
         Vec3 from=mob.position();
         Vec3 center=new Vec3(Math.rint(from.x),from.y,Math.rint(from.z));
-        if(!mob.onGround()||!PursuerTerrain.flatAtHeight(mob,from,center,PursuerNavigationSize.HEIGHT)
+        if(!mob.onGround()||!PursuerTerrain.flatStanding(mob,from,center)
                 ||!mob.permittedLeg(from,center))return null;
         double initial=from.distanceTo(target),best=initial;
         Plan result=null;
         for(int[] direction:DIRECTIONS)for(int approach=0;approach<=2;approach++){
             Vec3 entry=center.add(direction[0]*approach,0,direction[1]*approach);
-            if(!PursuerTerrain.flatAtHeight(mob,from,entry,PursuerNavigationSize.HEIGHT)
+            if(!PursuerTerrain.flatStanding(mob,from,entry)
                     ||!mob.permittedLeg(from,entry))break;
             Vec3 prev=entry;
             boolean constrained=false;
             for(int length=1;length<=PursuerTraversalRules.MAX_LENGTH;length++){
                 Vec3 next=entry.add(direction[0]*length,0,direction[1]*length);
-                if(!PursuerTerrain.flatAtHeight(mob,prev,next,PursuerTraversalRules.CRAWL_HEIGHT)
+                if(!PursuerTerrain.flatCrawl(mob,prev,next)
                         ||!mob.permittedLeg(prev,next))break;
-                constrained|=!PursuerTerrain.flatAtHeight(mob,prev,next,PursuerNavigationSize.HEIGHT);
+                constrained|=!PursuerTerrain.flatStanding(mob,prev,next);
                 double distance=next.distanceTo(target);
-                boolean exit=PursuerTerrain.flatAtHeight(mob,next,next,PursuerNavigationSize.HEIGHT);
+                boolean exit=PursuerTerrain.flatStanding(mob,next,next);
                 if(PursuerTraversalRules.useful(constrained,exit,initial,distance)&&distance<best){
                     best=distance;result=new Plan(entry,next,fast);
                 }

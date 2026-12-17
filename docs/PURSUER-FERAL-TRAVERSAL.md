@@ -28,7 +28,7 @@ WTY_PURSUER_FERAL_TRANSITIONS=0 in the environment.
 * Real running onset, stopping, turning and landing/stumbling use the
   corresponding transition; running may immediately reclaim the controller.
 * Crawl enter/loop/fast/exit own the existing bounded low-corridor fallback,
-  including standing-space checks, 1.99-block hitbox and native collision.
+  including standing-space checks, 1.94×1.90-block reduced hitbox and native collision.
 * A real vertical traversal fallback has no fixed height cap. Two-block edges use Leap Up directly; higher clear climbs use Leap Up, Ledge Grab and Pull Up. Both Drop Down and Deliberate Descent can traverse any supported landing within the dimension build range. Drop Down requires actual recent running motion (five-tick edge-braking grace); walking uses Deliberate Descent. Durations scale with height and synced clip rates follow the physical phases. Normal one-block stepping, horizontal territory, light, loaded chunks, fluids, event-specific territory and native collision remain checked. Gravity returns on interruption/landing; no teleport or block modification.
 * testing_light uses the existing first witnessed adaptation crossing when the
   body can safely stop. Light/repulsion retains higher priority.
@@ -69,3 +69,7 @@ With the full V10 pack installed, in an open test world place the creature at th
 ## Animation activation and troubleshooting
 
 The complete pack is imported by default during resource processing, even when the old local V10 animation stamp is missing. The existing compatible geometry, texture pack and base installation are still required. Runtime activation verifies the actual clip library instead of requiring the full-pack or traversal stamps. The server synchronizes locomotion transition and idle clip IDs. A partial navigation path no longer suppresses all traversal probes. Night orbit waypoints can use the same validated geometry actions without acquiring a target; acoustic encounter rules are unchanged. `/wtydark ai animations` reports the loaded count; expect `V10=true full=true clips=36/36 traversal=true`. `/wtydark ai status` reports the active feral and physical clips and the latest traversal probe. `/wtydark ai crawl` requests a real checked crawl towards the operator location. The Minecraft build/runtime verification remains pending.
+
+## Two-block crawl clearance
+
+The physical crawl footprint is 1.94 blocks wide and 1.90 high, with full standing space independently checked before recovery. The asset import applies a proportional 0.67 root scale only to the four crawl clips, easing in and out during enter/exit while scaling the root offset to preserve ground contact. This compensates for the supplied rigid animation's over-wide horns and arm sweep without distorting proportions or altering any standing animation. This is a conservative visual fit based on sampled source-model bounds, not a new hand-authored crouching pose. Validate the collision and visual alignment in Minecraft with F3+B and a straight tunnel of exactly two blocks wide and two high, open standing areas on both ends, and enough light conditions for the ordinary creature. A full runtime check is still required.

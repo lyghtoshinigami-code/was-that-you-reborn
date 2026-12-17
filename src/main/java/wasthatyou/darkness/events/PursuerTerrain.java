@@ -168,9 +168,18 @@ final class PursuerTerrain {
 
     /** Conservative rectangular sweep for a level traversal at a specified footprint height.
      * Full loaded footprint, solid entity shapes, lava, water and corner support are checked. */
+    static boolean flatStanding(ListeningEntity mob,Vec3 from,Vec3 to){
+        return flatFootprint(mob,from,to,PursuerNavigationSize.WIDTH,PursuerNavigationSize.HEIGHT);
+    }
+    static boolean flatCrawl(ListeningEntity mob,Vec3 from,Vec3 to){
+        return flatFootprint(mob,from,to,PursuerTraversalRules.CRAWL_WIDTH,PursuerTraversalRules.CRAWL_HEIGHT);
+    }
     static boolean flatAtHeight(ListeningEntity mob,Vec3 from,Vec3 to,double height){
-        if(Math.abs(from.y-to.y)>.001||height<=0)return false;
-        double r=mob.getBbWidth()*.5;
+        return flatFootprint(mob,from,to,mob.getBbWidth(),height);
+    }
+    private static boolean flatFootprint(ListeningEntity mob,Vec3 from,Vec3 to,double width,double height){
+        if(Math.abs(from.y-to.y)>.001||height<=0||width<=0)return false;
+        double r=width*.5;
         AABB start=new AABB(from.x-r,from.y,from.z-r,from.x+r,from.y+height,from.z+r);
         AABB swept=start.expandTowards(to.subtract(from));
         if(!empty(mob,swept)||!mob.level().getEntityCollisions(mob,swept).isEmpty())return false;
