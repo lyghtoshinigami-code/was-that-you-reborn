@@ -9,12 +9,15 @@ final class PursuerCrawlPassage {
     private static final int[][] DIRECTIONS={{1,0},{-1,0},{0,1},{0,-1}};
     static Plan find(ListeningEntity mob,Vec3 target,boolean fast){
         Vec3 from=mob.position();
-        Vec3 entry=new Vec3(Math.rint(from.x),from.y,Math.rint(from.z));
-        if(!mob.onGround()||!PursuerTerrain.flatAtHeight(mob,from,entry,PursuerNavigationSize.HEIGHT)
-                ||!mob.permittedLeg(from,entry))return null;
+        Vec3 center=new Vec3(Math.rint(from.x),from.y,Math.rint(from.z));
+        if(!mob.onGround()||!PursuerTerrain.flatAtHeight(mob,from,center,PursuerNavigationSize.HEIGHT)
+                ||!mob.permittedLeg(from,center))return null;
         double initial=from.distanceTo(target),best=initial;
         Plan result=null;
-        for(int[] direction:DIRECTIONS){
+        for(int[] direction:DIRECTIONS)for(int approach=0;approach<=2;approach++){
+            Vec3 entry=center.add(direction[0]*approach,0,direction[1]*approach);
+            if(!PursuerTerrain.flatAtHeight(mob,from,entry,PursuerNavigationSize.HEIGHT)
+                    ||!mob.permittedLeg(from,entry))break;
             Vec3 prev=entry;
             boolean constrained=false;
             for(int length=1;length<=PursuerTraversalRules.MAX_LENGTH;length++){

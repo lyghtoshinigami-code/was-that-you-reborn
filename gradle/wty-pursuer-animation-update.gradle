@@ -21,6 +21,7 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
     @Internal abstract RegularFileProperty getTraversalMarkerFile()
     @Internal abstract DirectoryProperty getFullPackFolder()
     @Internal abstract RegularFileProperty getFullMarkerFile()
+    @Internal abstract org.gradle.api.provider.Property<Boolean> getLegacyOnly()
 
     private static File newest(File folder, String clip) {
         if (!folder.isDirectory()) return null
@@ -252,6 +253,7 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         }
         File marker = fullMarkerFile.get().asFile
         marker.parentFile.mkdirs()
+        v10MarkerFile.get().asFile.setText('V10 Feral Complete (validated)\n', 'US-ASCII')
         marker.setText(FULL_DIGEST + '\n', 'US-ASCII')
         traversalMarkerFile.get().asFile.setText('V10 Feral Traversal Rigid\n', 'US-ASCII')
         logger.lifecycle('[WTY] V10: 36 animações do modelo novo validadas e instaladas.')
@@ -265,13 +267,16 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         if (!library.isFile() || !geometry.isFile()) {
             throw new GradleException('O modelo base V9.7 ainda precisa estar instalado.')
         }
-        if (v10Source.isPresent() || v10MarkerFile.get().asFile.isFile()) {
-            updateV10(library, geometry, marker)
-            if (traversalSource.isPresent()) logger.lifecycle('[WTY] O pacote completo inclui os 9 clipes; JSON avulso desnecessário.')
+        // The Feral branch already ships the complete package. Missing old marker files
+        // or an old local animation library must not silently leave it in V9 mode.
+        if (!legacyOnly.get()) {
+            if (!marker.isFile()) throw new GradleException('Instale primeiro os assets base do Pursuer V10 (geometria e texturas).')
+            if (v10Source.isPresent() || traversalSource.isPresent())
+                logger.lifecycle('[WTY] O pacote de 36 animações substitui os JSONs avulsos.')
             updateFullPack(library, geometry)
             return
         }
-        if (traversalSource.isPresent() || traversalMarkerFile.get().asFile.isFile())
+        if (traversalSource.isPresent() || traversalMarkerFile.get().asFile.isFile() || fullMarkerFile.get().asFile.isFile())
             throw new GradleException('Feral Traversal exige primeiro a instalação V10.')
         def parser = new JsonSlurper()
         def data = parser.parse(library)
@@ -354,6 +359,7 @@ tasks.register('wtyUpdatePursuerAnimations', WtyUpdatePursuerAnimations) {
     traversalMarkerFile.set(assetRoot.file('pursuer/v10_traversal.marker'))
     fullMarkerFile.set(assetRoot.file('pursuer/v10_full.marker'))
     fullPackFolder.set(layout.projectDirectory.dir('gradle/pursuer-v10-pack'))
+    legacyOnly.set(providers.gradleProperty('wtyLegacyPursuerAssets').map { it.toBoolean() }.orElse(false))
     def traversalPath = providers.gradleProperty('wtyPursuerTraversalAnimation')
     if (traversalPath.isPresent()) traversalSource.fileValue(new File(traversalPath.get()))
 }

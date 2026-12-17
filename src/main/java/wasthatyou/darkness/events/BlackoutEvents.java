@@ -54,7 +54,7 @@ public final class BlackoutEvents {
             .then(Commands.literal("ai").requires(s->s.hasPermission(2))
                 .then(Commands.argument("action",com.mojang.brigadier.arguments.StringArgumentType.word())
                     .suggests((ctx,builder)->net.minecraft.commands.SharedSuggestionProvider.suggest(
-                        java.util.List.of("status","night","observe","patrol","stand","noise","search","sight","swipe","route","vertical"),builder))
+                        java.util.List.of("status","animations","night","observe","patrol","stand","noise","search","sight","swipe","route","vertical","crawl"),builder))
                     .executes(ctx->diagnose(ctx.getSource().getPlayerOrException(),
                         com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"action")))))
             .then(Commands.literal("spawn").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException())?1:0))
@@ -92,12 +92,16 @@ public final class BlackoutEvents {
     private static int diagnose(ServerPlayer player,String action){
         var mob=ManifestationController.listener();
         boolean ok;
+        if(action.equals("animations")){
+            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("[WTY] "+PursuerV9Assets.status()));
+            return PursuerV9Assets.fullAnimations()?1:0;
+        }
         if(action.equals("status"))ok=true;
         else if(action.equals("night"))
             ok=eligible(player)&&!eventActive()&&PursuerManifestations.spawnNight(player);
         else ok=mob!=null&&mob.level()==player.level()&&mob.diagnose(player,action);
         mob=ManifestationController.listener();
-        String state=mob!=null&&mob.level()==player.level()?mob.diagnostics():ManifestationController.form().name();
+        String state=mob!=null&&mob.level()==player.level()?mob.diagnostics():ManifestationController.form().name()+" assets=["+PursuerV9Assets.status()+"]";
         player.sendSystemMessage(net.minecraft.network.chat.Component.literal("[WTY] "+action+
             (ok?" OK ":" indisponível neste estado ")+state+" / "+Omnipresence.status(player)));
         return ok?1:0;
