@@ -46,6 +46,7 @@ final class PursuerModel extends DefaultedEntityGeoModel<ListeningEntity>{
     @Override public void setCustomAnimations(ListeningEntity entity,long instanceId,AnimationState<ListeningEntity> state){
         super.setCustomAnimations(entity,instanceId,state);
         if(entity.v10Model()){
+            if(entity.grabScene()!=0)return;
             PursuerJawAudio.sample(entity,instanceId,getAnimationResource(entity),state.getPartialTick());
             // The world movement already advances a real airborne/drop body. Keep the
             // authored limb rotations, but do not add the preview's root travel twice.

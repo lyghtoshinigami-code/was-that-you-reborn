@@ -36,6 +36,10 @@ final class PursuerRenderer extends GeoEntityRenderer<ListeningEntity> {
             int overlay, int colour) {
         if (!reRender && contact.pending())
             contact.evaluate(mob, (PursuerModel)getGeoModel(), entityRenderTranslations, modelRenderTranslations, partial);
+        var viewer=net.minecraft.client.Minecraft.getInstance().player;
+        if(viewer!=null&&mob.grabPlayer()==viewer.getId()&&mob.grabScene()==wasthatyou.darkness.events.PostGrab.BLACKOUT
+                &&"head".equals(bone.getName())&&PostGrabEffects.highlight())
+            light=net.minecraft.client.renderer.LightTexture.pack(10,8);
         boolean pushed = contact.push(poses, bone);
         try {
             super.renderRecursively(poses, mob, bone, type, buffers, vertices, reRender, partial, light, overlay, colour);

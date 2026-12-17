@@ -256,6 +256,18 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
                     !bones.containsAll(clip.bones.keySet()))
                 throw new GradleException('Feral V10: geometria/clipe incompatível: ' + name)
         }
+        byte[] extraBytes = new File(folder,'post-grab.json.gz').bytes
+        if (java.security.MessageDigest.getInstance('SHA-256').digest(extraBytes).encodeHex().toString() != '5a6e72e9f25c29d9360c0ddd06eb6542827e8a7c64d642ef0eef7c8391cdff72')
+            throw new GradleException('Invalid Post Grab pack')
+        new java.util.zip.GZIPInputStream(new ByteArrayInputStream(extraBytes)).withCloseable { stream ->
+            def extra = parser.parseText(stream.getText('UTF-8'))
+            if(extra.size()!=11) throw new GradleException('Incomplete Post Grab pack')
+            extra.each { key, clip ->
+                if(authored.animations.containsKey(key) || !bones.containsAll(clip.bones.keySet()))
+                    throw new GradleException('Incompatible Post Grab clip '+key)
+                authored.animations[key]=clip
+            }
+        }
         fitTwoBlockCrawl(authored.animations)
         def current = parser.parse(library)
         def merged = new LinkedHashMap(current.animations)
@@ -280,7 +292,7 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
         v10MarkerFile.get().asFile.setText('V10 Feral Complete (validated)\n', 'US-ASCII')
         marker.setText(FULL_DIGEST + '\n', 'US-ASCII')
         traversalMarkerFile.get().asFile.setText('V10 Feral Traversal Rigid\n', 'US-ASCII')
-        logger.lifecycle('[WTY] V10: 36 animações do modelo novo validadas e instaladas.')
+        logger.lifecycle('[WTY] V10: 47 animações do modelo novo validadas e instaladas.')
     }
 
     @TaskAction void updateClips() {

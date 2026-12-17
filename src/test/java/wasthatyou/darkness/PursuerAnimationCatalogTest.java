@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static wasthatyou.darkness.events.PursuerAnimationCatalog.*;
 
 class PursuerAnimationCatalogTest {
-    @Test void allThirtySixNamesAreUniqueAndRoundTrip(){
-        assertEquals(36,COUNT);
+    @Test void allFortySevenNamesAreUniqueAndRoundTrip(){
+        assertEquals(47,COUNT);
         var found=new HashSet<String>();
         for(int i=1;i<=COUNT;i++){
             assertNotNull(name(i));
