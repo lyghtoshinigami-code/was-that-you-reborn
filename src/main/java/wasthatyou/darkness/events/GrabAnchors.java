@@ -19,6 +19,9 @@ final class GrabAnchors {
             }
         }catch(Exception ex){DATA.clear();System.err.println("[WTY] grab anchors "+ex);}
     }
+    // Blockbench faces -Z, the entity at body yaw zero faces +Z.
+    // Both horizontal axes must rotate by 180 degrees.
+    static Vec3 worldLocal(Vec3 p){return new Vec3(-p.x,p.y,-p.z);}
     static boolean ready(){
         return DATA.containsKey(PostGrab.HIGH)&&DATA.containsKey(PostGrab.RELEASE);
     }

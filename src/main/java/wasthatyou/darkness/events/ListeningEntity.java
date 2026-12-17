@@ -139,7 +139,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Integer> TRAVERSAL_PREVIEW=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> GRAB_FRAME=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> GRAB_PLAYER=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
-    private int lastGrab,grabReady;
+    private static final EntityDataAccessor<org.joml.Vector3f> GRAB_OFFSET=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.VECTOR3);
+    private int lastGrab,grabReady,grabBlocked;
     private Vec3 grabStart,grabSafe,grabBlend;
     private boolean grabRunning;
     public int grabScene(){return entityData.get(GRAB_FRAME)>>>8;}
@@ -147,7 +148,15 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     public int grabPlayer(){return entityData.get(GRAB_PLAYER);}
     public Vec3 grabPoint(int part){
         Vec3 p=GrabAnchors.at(grabScene(),grabAge(),part);
-        return position().add(new Vec3(p.x,p.y,-p.z).yRot((float)-Math.toRadians(yBodyRot)));
+        return position().add(GrabAnchors.worldLocal(p).yRot((float)-Math.toRadians(yBodyRot)));
+    }
+    private Vec3 grabPosition(){
+        var p=entityData.get(GRAB_OFFSET);
+        return position().add(p.x(),p.y(),p.z());
+    }
+    private void setGrabPosition(Vec3 at){
+        Vec3 d=at.subtract(position());
+        entityData.set(GRAB_OFFSET,new org.joml.Vector3f((float)d.x,(float)d.y,(float)d.z));
     }
     private Vec3 grip(net.minecraft.world.entity.Entity rider){
         Vec3 to=grabPoint(0).add(0,-rider.getBbHeight()*.57,0);
@@ -196,16 +205,54 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             if(level().isClientSide&&v10Model()&&rider instanceof net.minecraft.world.entity.player.Player)return;
             super.positionRider(rider,move);return;
         }
-        Vec3 next=grip(rider);
-        if(!level().isClientSide&&!room(rider,next))return;
+        Vec3 next=grabPosition();
+        if(!level().isClientSide&&!grabPathClear(rider,next))return;
         move.accept(rider,next.x,next.y,next.z);
         rider.fallDistance=0;
+    }
+    private boolean grabPathClear(net.minecraft.world.entity.Entity rider,Vec3 at){
+        Vec3 from=rider.position(),delta=at.subtract(from);
+        int steps=Math.max(1,(int)Math.ceil(delta.length()/.20));
+        Vec3 prev=from;
+        for(int i=1;i<=steps;i++){
+            Vec3 next=from.add(delta.scale(i/(double)steps));
+            var box=rider.getBoundingBox().move(prev.subtract(from)).expandTowards(next.subtract(prev));
+            if(!room(rider,next)||!level().noCollision(rider,box))return false;
+            prev=next;
+        }
+        return true;
+    }
+    /** Follow the hand using short, checked moves. A blocked diagonal can be
+     * routed along either horizontal axis before lowering the player. */
+    private boolean followGrab(net.minecraft.world.entity.Entity rider){
+        Vec3 from=rider.position(),goal=grip(rider),delta=goal.subtract(from);
+        boolean reached=grabPathClear(rider,goal);
+        Vec3 best=reached?goal:from;
+        if(!reached){
+            double step=Math.min(.45,delta.length());
+            Vec3 toward=delta.lengthSqr()<1e-8?Vec3.ZERO:delta.normalize().scale(step);
+            Vec3 horiz=new Vec3(delta.x,0,delta.z);
+            if(horiz.lengthSqr()>1e-8)horiz=horiz.normalize().scale(Math.min(.45,horiz.length()));
+            Vec3[] choices={from.add(toward),from.add(horiz),from.add(horiz.x,0,0),from.add(0,0,horiz.z),
+                    from.add(0,Mth.clamp(delta.y,-.35,.35),0),
+                    from.add(0,.25,0),from.add(horiz.z,0,-horiz.x),from.add(-horiz.z,0,horiz.x)};
+            double rank=Double.POSITIVE_INFINITY;
+            for(Vec3 candidate:choices){
+                if(candidate.distanceToSqr(from)<1e-8||!grabPathClear(rider,candidate)
+                        ||candidate.distanceToSqr(goal)>Math.max(4.84,from.distanceToSqr(goal)+.35))continue;
+                double score=candidate.distanceToSqr(goal);
+                if(score<rank){best=candidate;rank=score;}
+            }
+        }
+        setGrabPosition(best);positionRider(rider);
+        grabBlocked=reached||best.distanceToSqr(goal)<.20?0:grabBlocked+1;
+        return grabBlocked<=PostGrab.BLOCKED_GRACE;
     }
     private UUID towerTarget;
     private int towerContact;
     private boolean towerTargetAllowed(ServerPlayer p){
         return eligibleTarget(p)&&p.onGround()&&!p.isPassenger()&&!p.isSleeping()
-                &&p.getBoundingBox().minY-getY()>PursuerHuntRules.SWIPE_MAX_BOTTOM&&hasLineOfSight(p)
+                &&p.getBoundingBox().minY-getY()>PursuerHuntRules.SWIPE_MAX_BOTTOM
                 &&PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance());
     }
     private boolean tryTowerGrab(ServerPlayer p,double distance){
@@ -219,16 +266,25 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return directVisiblePursuit(base,true);
         }
         if(attackDelay>0){holdPosition();return true;}
-        if(!turnForStrike(p.position()))return true;
         Vec3 delta=p.position().subtract(position());
         double targetYaw=Math.toDegrees(Math.atan2(-delta.x,delta.z));
         // Aim slightly to one side, so the descending wrist clears the column.
         towerContact=contactTick;
         Vec3 wrist=GrabAnchors.at(PostGrab.HIGH,towerContact,0);
-        double offset=Math.toDegrees(Math.atan2(-wrist.x,-wrist.z));
-        float aim=(float)(targetYaw+PostGrab.sideAngle(distance,wrist.horizontalDistance())-offset);
-        Vec3 contact=position().add(new Vec3(wrist.x,wrist.y,-wrist.z).yRot((float)-Math.toRadians(aim)));
-        if(!canCatch(p,contact))return false;
+        double offset=Math.toDegrees(Math.atan2(wrist.x,-wrist.z));
+        double side=PostGrab.sideAngle(distance,wrist.horizontalDistance());
+        float aim=0;boolean found=false;double best=-Double.MAX_VALUE;
+        for(double angle:new double[]{side,-side,side*.5,-side*.5,0}){
+            float candidate=(float)(targetYaw+angle-offset);
+            Vec3 contact=position().add(GrabAnchors.worldLocal(wrist).yRot((float)-Math.toRadians(candidate)));
+            if(!canCatch(p,contact))continue;
+            // Prefer a clear sideways pull, rather than repeatedly searching for a new approach.
+            Vec3 pull=contact.add(0,-p.getBbHeight()*.57,0);
+            pull=new Vec3(pull.x,Math.max(p.getY(),pull.y),pull.z);
+            double score=(grabPathClear(p,pull)?10:0)+Math.abs(angle)*.02;
+            if(score>best){best=score;aim=candidate;found=true;}
+        }
+        if(!found)return false;
         grabRunning=recentlyRunning();
         holdPosition();cancelStrike();entityData.set(FERAL_CLIP,0);
         lockedBodyYaw=aim;setYRot(aim);setYBodyRot(aim);setYHeadRot(aim);
@@ -238,8 +294,12 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private boolean canCatch(ServerPlayer p,Vec3 hand){
         if(!PostGrab.withinClaw(hand.subtract(p.position()).horizontalDistance(),hand.y-p.getY(),p.getBbHeight()))return false;
-        Vec3 torso=p.position().add(0,p.getBbHeight()*.57,0);
-        return level().clip(new net.minecraft.world.level.ClipContext(hand,torso,
+        var box=p.getBoundingBox();
+        // At full extension the fingertips reach slightly beyond the sampled knuckles.
+        Vec3 fingertip=hand.add(0,Math.clamp(box.minY+.03-hand.y,0,PostGrab.FINGER_REACH),0);
+        Vec3 touch=new Vec3(Mth.clamp(fingertip.x,box.minX,box.maxX),
+                Mth.clamp(fingertip.y,box.minY+.03,box.maxY-.03),Mth.clamp(fingertip.z,box.minZ,box.maxZ));
+        return level().clip(new net.minecraft.world.level.ClipContext(fingertip,touch,
                 net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this))
                 .getType()==net.minecraft.world.phys.HitResult.Type.MISS;
     }
@@ -249,8 +309,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 ||!canCatch(p,grabPoint(0)))return false;
         Vec3 start=p.position(),safe=safeFloor(p,start);
         if(safe==null||!p.startRiding(this,true))return false;
-        grabStart=grabBlend=start;grabSafe=safe;
-        entityData.set(GRAB_PLAYER,p.getId());
+        grabStart=grabBlend=start;grabSafe=safe;grabBlocked=0;
+        setGrabPosition(start);entityData.set(GRAB_PLAYER,p.getId());
         return true;
     }
     private boolean previewGrab(ServerPlayer p,int scene){
@@ -259,7 +319,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 ||!PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance()))return false;
         Vec3 safe=safeFloor(p,p.position());if(safe==null)return false;
         if(!p.startRiding(this,true))return false;
-        grabStart=grabBlend=p.position();grabSafe=safe;lastGrab=scene;
+        grabStart=grabBlend=p.position();grabSafe=safe;lastGrab=scene;grabBlocked=0;
+        setGrabPosition(grabStart);
         cancelStrike();holdPosition();entityData.set(FERAL_CLIP,0);
         entityData.set(GRAB_PLAYER,p.getId());entityData.set(GRAB_FRAME,scene<<8);
         return true;
@@ -275,7 +336,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         boolean missed=towerTarget!=null&&grabStart==null;
         releaseGrab();entityData.set(GRAB_FRAME,0);grabStart=grabSafe=grabBlend=null;
         grabReady=tickCount+(missed?40:200);attackDelay=25;
-        towerTarget=null;
+        towerTarget=null;grabBlocked=0;
     }
     private void tickGrab(){
         int scene=grabScene(),age=grabAge()+1;
@@ -292,7 +353,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             Vec3 safe=safeFloor(p,p.position());if(safe!=null)grabSafe=safe;
             if(scene==PostGrab.RELEASE&&age==PostGrab.OPEN){
                 entityData.set(GRAB_FRAME,(scene<<8)|age);
-                positionRider(p);releaseGrab();
+                followGrab(p);releaseGrab();
             }
         }
         int next;
@@ -305,9 +366,14 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         entityData.set(GRAB_FRAME,(next<<8)|age);
         var rider=getFirstPassenger();
         if(rider!=null){
-            Vec3 delta=grip(rider).subtract(rider.position());
-            if(!room(rider,grip(rider))||!level().noCollision(rider,rider.getBoundingBox().expandTowards(delta))){endGrab();return;}
-            positionRider(rider);
+            if(!followGrab(rider)){
+                // A persistent obstruction requests the normal release scene.
+                // Do not force a passenger through the obstacle or hold indefinitely.
+                if(next!=PostGrab.RELEASE){
+                    grabBlend=rider.position();grabBlocked=0;towerTarget=null;
+                    entityData.set(GRAB_FRAME,PostGrab.RELEASE<<8);
+                }else endGrab();
+            }
         }
     }
 
@@ -320,7 +386,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     public int physicalAnimation(){return entityData.get(PHYSICAL_ANIMATION);}
     public boolean testingLight(){return entityData.get(TESTING_LIGHT);}
     public int traversalStage(){return entityData.get(TRAVERSAL_STAGE);}
-    public boolean traversalPose(){return traversalStage()>=PursuerTraversalRules.ENTER||entityData.get(TRAVERSAL_PREVIEW)>0||physicalAnimation()>0||testingLight()||entityData.get(TERMINAL_VANISH);}
+    public boolean traversalPose(){return grabScene()!=0||traversalStage()>=PursuerTraversalRules.ENTER||entityData.get(TRAVERSAL_PREVIEW)>0||physicalAnimation()>0||testingLight()||entityData.get(TERMINAL_VANISH);}
     void prepareTraversalPreview(int id){entityData.set(TRAVERSAL_PREVIEW,id);}
     private static final EntityDataAccessor<Integer> UPRIGHT_STAGE=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> V9_STALKING=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.BOOLEAN);
@@ -613,7 +679,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,40).add(Attributes.MOVEMENT_SPEED,0.26)
             .add(Attributes.ATTACK_DAMAGE,4).add(Attributes.FOLLOW_RANGE,PursuerHuntRules.ACTION_HEARING).add(Attributes.KNOCKBACK_RESISTANCE,1.0).add(Attributes.STEP_HEIGHT,0.6);
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(TRAVERSAL_STAGE,0);builder.define(TRAVERSAL_PREVIEW,0);builder.define(PHYSICAL_ANIMATION,0);builder.define(FERAL_CLIP,0);builder.define(GRAB_FRAME,0);builder.define(GRAB_PLAYER,-1);builder.define(VERTICAL_SKILL,false);builder.define(TESTING_LIGHT,false);builder.define(TERMINAL_VANISH,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(GAZE_YAW,0f);builder.define(GAZE_PITCH,0f);builder.define(GAZE_WEIGHT,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(MOTION_SPEED,0f);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(COMPARISON_PREVIEW,false);builder.define(TRAVERSAL_STAGE,0);builder.define(TRAVERSAL_PREVIEW,0);builder.define(PHYSICAL_ANIMATION,0);builder.define(FERAL_CLIP,0);builder.define(GRAB_FRAME,0);builder.define(GRAB_PLAYER,-1);builder.define(GRAB_OFFSET,new org.joml.Vector3f());builder.define(VERTICAL_SKILL,false);builder.define(TESTING_LIGHT,false);builder.define(TERMINAL_VANISH,false);builder.define(V9_PREVIEW,false);builder.define(UPRIGHT_STAGE,0);builder.define(V9_STALKING,false);builder.define(V9_DARK_REPEL,false);builder.define(INVESTIGATING,false);builder.define(REPEL_AGE,-1);builder.define(TARGET_AGE,-1);builder.define(TARGET_YAW,0f);builder.define(GAZE_YAW,0f);builder.define(GAZE_PITCH,0f);builder.define(GAZE_WEIGHT,0f);builder.define(LOCAL_REPEL_SOUND,false);builder.define(MORPH_AGE,-1);builder.define(MORPH_PLAYER,Optional.empty());builder.define(ACOUSTIC_ONLY,false);builder.define(SILENCE_INTRO,0);builder.define(VISUAL_CONFIRMED,false);builder.define(LOCOMOTION,0);builder.define(MOTION_SPEED,0f);builder.define(ATTACK_POSE,0);builder.define(LIGHT_BEHAVIOR,0);builder.define(EYE_LEVEL,0);}
     public boolean acousticOnly(){return entityData.get(ACOUSTIC_ONLY);}
     public boolean restingPose(){
         return entityData.get(LOCOMOTION)==0&&entityData.get(LIGHT_BEHAVIOR)==0

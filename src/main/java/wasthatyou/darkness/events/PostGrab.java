@@ -4,6 +4,8 @@ public final class PostGrab {
     private PostGrab(){}
     static final int HIGH=PursuerAnimationCatalog.id("standing_high_grab");
     static final double TOWER_RANGE=2.9;
+    static final int BLOCKED_GRACE=24;
+    static final double FINGER_REACH=.20;
     // Keep the wrist on the outside of the column as it descends.
     static double sideAngle(double distance,double wristRadius){
         double cos=(distance*distance+wristRadius*wristRadius-1.82*1.82)
@@ -20,14 +22,14 @@ public final class PostGrab {
             double y=GrabAnchors.at(HIGH,tick,0).y;
             if(y<=peak)continue;
             peak=y;
-            if(y<bottom||y>bottom+height)continue;
+            if(y+FINGER_REACH<bottom||y>bottom+height)continue;
             double distance=Math.abs(y-(bottom+height*.57));
             if(distance<error){best=tick;error=distance;}
         }
         return best;
     }
     static boolean withinClaw(double horizontal,double y,double height){
-        return horizontal<=1.85&&y>=0&&y<=height;
+        return horizontal<=1.85&&y>=-FINGER_REACH&&y<=height;
     }
     public static final int FACE=44,ROAR=45,BLACKOUT=46,RELEASE=47,OPEN=32,PEAK=15;
     public static boolean isScene(int scene){return scene>=FACE&&scene<=RELEASE;}
