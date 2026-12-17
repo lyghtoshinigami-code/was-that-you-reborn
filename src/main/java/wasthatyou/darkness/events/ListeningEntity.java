@@ -2369,10 +2369,10 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         if(nightPatrol()){
-            var server=(ServerLevel)level();
-            var owner=server.getServer().getPlayerList().getPlayer(nightOwner);
+            var serverLevel=(ServerLevel)level();
+            var owner=serverLevel.getServer().getPlayerList().getPlayer(nightOwner);
             if(owner==null||owner.level()!=level()||!owner.isAlive()||owner.isSleeping()
-                    ||!NocturnalPresenceRules.night(server.getDayTime())){discard();return;}
+                    ||!NocturnalPresenceRules.night(serverLevel.getDayTime())){discard();return;}
             if(verticalTick||verticalPlan!=null)return;
             if(crawlPlan!=null){tickTraversal(horizontalMotion);return;}
             if(!continueShortDrop())tickNightPatrol();return;
