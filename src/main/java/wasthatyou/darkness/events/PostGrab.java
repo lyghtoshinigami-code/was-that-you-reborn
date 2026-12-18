@@ -3,12 +3,12 @@ package wasthatyou.darkness.events;
 public final class PostGrab {
     private PostGrab(){}
     static final int HIGH=PursuerAnimationCatalog.id("standing_high_grab");
-    static final double TOWER_RANGE=2.9;
+    static final double FRONT_REACH=1.5;
     static final int BLOCKED_GRACE=24;
     static final double FINGER_REACH=.20;
     // Keep the wrist on the outside of the column as it descends.
     static double sideAngle(double distance,double wristRadius){
-        double cos=(distance*distance+wristRadius*wristRadius-1.82*1.82)
+        double cos=(distance*distance+wristRadius*wristRadius-FRONT_REACH*FRONT_REACH)
                 /(2*Math.max(.001,distance*wristRadius));
         return Math.min(42,Math.toDegrees(Math.acos(Math.clamp(cos,-1,1))));
     }
@@ -29,7 +29,7 @@ public final class PostGrab {
         return best;
     }
     static boolean withinClaw(double horizontal,double y,double height){
-        return horizontal<=1.85&&y>=-FINGER_REACH&&y<=height;
+        return horizontal<=FRONT_REACH+1e-8&&y>=-FINGER_REACH&&y<=height;
     }
     public static final int FACE=44,ROAR=45,BLACKOUT=46,RELEASE=47,OPEN=32,PEAK=15;
     public static boolean isScene(int scene){return scene>=FACE&&scene<=RELEASE;}

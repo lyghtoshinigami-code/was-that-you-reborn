@@ -260,7 +260,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         int contactTick=PostGrab.contact(p.getBoundingBox().minY-getY(),p.getBbHeight());
         if(contactTick<0)return false;
         // Run to the base instead of trying to land on the player's narrow pillar.
-        if(distance>PostGrab.TOWER_RANGE){
+        Vec3 wrist=GrabAnchors.at(PostGrab.HIGH,contactTick,0);
+        if(distance>wrist.horizontalDistance()+PostGrab.FRONT_REACH+p.getBbWidth()*.71){
             Vec3 base=new Vec3(p.getX(),getY(),p.getZ());
             return directVisiblePursuit(base,true);
         }
@@ -269,7 +270,6 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         double targetYaw=Math.toDegrees(Math.atan2(-delta.x,delta.z));
         // Aim slightly to one side, so the descending wrist clears the column.
         towerContact=contactTick;
-        Vec3 wrist=GrabAnchors.at(PostGrab.HIGH,towerContact,0);
         double offset=Math.toDegrees(Math.atan2(wrist.x,-wrist.z));
         double side=PostGrab.sideAngle(distance,wrist.horizontalDistance());
         float aim=0;boolean found=false;double best=-Double.MAX_VALUE;
@@ -292,19 +292,19 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return true;
     }
     private boolean canCatch(ServerPlayer p,Vec3 hand){
-        if(!PostGrab.withinClaw(hand.subtract(p.position()).horizontalDistance(),hand.y-p.getY(),p.getBbHeight()))return false;
         var box=p.getBoundingBox();
         // At full extension the fingertips reach slightly beyond the sampled knuckles.
         Vec3 fingertip=hand.add(0,Math.clamp(box.minY+.03-hand.y,0,PostGrab.FINGER_REACH),0);
         Vec3 touch=new Vec3(Mth.clamp(fingertip.x,box.minX,box.maxX),
                 Mth.clamp(fingertip.y,box.minY+.03,box.maxY-.03),Mth.clamp(fingertip.z,box.minZ,box.maxZ));
+        if(!PostGrab.withinClaw(hand.subtract(touch).horizontalDistance(),hand.y-p.getY(),p.getBbHeight()))return false;
         return level().clip(new net.minecraft.world.level.ClipContext(fingertip,touch,
                 net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this))
                 .getType()==net.minecraft.world.phys.HitResult.Type.MISS;
     }
     private boolean catchTowerPlayer(){
         ServerPlayer p=resolve(towerTarget);
-        if(!towerTargetAllowed(p)||p.position().subtract(position()).horizontalDistance()>PostGrab.TOWER_RANGE
+        if(!towerTargetAllowed(p)
                 ||!canCatch(p,grabPoint(0)))return false;
         Vec3 start=p.position(),safe=safeFloor(p,start);
         if(safe==null||!p.startRiding(this,true))return false;
@@ -2293,11 +2293,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     private void leapImpact(){
         if(!(level() instanceof ServerLevel world))return;
-        // Cosmetic blast only. No explosion simulation, damage or block updates.
         double y=getY()+.12;
-        world.sendParticles(ParticleTypes.EXPLOSION,getX(),y+.25,getZ(),1,0,0,0,0);
+        world.explode(this,getX(),y,getZ(),1.5f,Level.ExplosionInteraction.NONE);
         world.sendParticles(ParticleTypes.CLOUD,getX(),y,getZ(),22,.85,.08,.85,.09);
-        playSound(net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value(),1.6f,.78f);
         for(int i=0;i<12;i++){
             double angle=i*Math.PI/6;
             double x=getX()+Math.cos(angle)*.84,z=getZ()+Math.sin(angle)*.84;
