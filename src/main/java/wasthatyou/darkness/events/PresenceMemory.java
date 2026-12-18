@@ -29,6 +29,14 @@ public final class PresenceMemory extends SavedData {
     private final net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> carried=net.minecraft.core.NonNullList.withSize(42,net.minecraft.world.item.ItemStack.EMPTY);
     private static final net.minecraft.world.entity.EquipmentSlot[] ARMOR={net.minecraft.world.entity.EquipmentSlot.FEET,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.HEAD};
     private final PresenceWoodOrigin woodOrigin=new PresenceWoodOrigin();
+    /** What the Other has watched a player do (seen / tried / worked), per player. Persisted with the world. */
+    private OtherHabitLedger habits=new OtherHabitLedger();
+    /** Scene cooldowns and the one-time home-discovery award. Persisted with the world. */
+    private OtherSceneDirector scenes=new OtherSceneDirector();
+    private final java.util.Map<UUID,String> habitSignature=new java.util.HashMap<>();
+    OtherHabitLedger habits(){return habits;}
+    OtherSceneDirector scenes(){return scenes;}
+    void habitsChanged(){setDirty();}
     PresenceWoodOrigin woodOrigin(){return woodOrigin;}
     public static void playerPlacedWood(ServerLevel l,BlockPos p){
         var memory=get(l);memory.invalidateStation(l,p);if(memory.woodOrigin.record(l,p,PresenceWoodOrigin.Origin.PLAYER))memory.setDirty();
@@ -159,6 +167,8 @@ public final class PresenceMemory extends SavedData {
         m.experience.load(n.getCompound("solo_experience"));
         m.spatial.load(n.getCompound("strategic_memory"));
         m.woodOrigin.load(n.getCompound("wood_origin"));
+        m.habits=OtherHabitLedger.decode(n.getString("other_habits"));
+        m.scenes=OtherSceneDirector.decode(n.getString("other_scenes"));
         m.houseWood=n.getString("house_wood");
         if(n.contains("house_site",Tag.TAG_LONG)){m.houseSite=BlockPos.of(n.getLong("house_site"));m.houseDimension=n.getString("house_dimension");m.houseComplete=n.getBoolean("house_complete");}
         if(n.contains("last_home_night",Tag.TAG_LONG))m.lastHomeNight=n.getLong("last_home_night");
@@ -183,6 +193,8 @@ public final class PresenceMemory extends SavedData {
         if(workFurnace!=null){n.putLong("work_furnace",workFurnace.asLong());n.putString("work_furnace_dim",workFurnaceDimension);}
         if(workTable!=null){n.putLong("work_table",workTable.asLong());n.putString("work_table_dim",workTableDimension);}
         n.putBoolean("placed_work_furnace",placedFurnace);n.putBoolean("placed_work_table",placedTable);
+        n.putString("other_habits",habits.encode());
+        n.putString("other_scenes",scenes.encode());
         if(!houseWood.isEmpty())n.putString("house_wood",houseWood);
         if(houseSite!=null){n.putLong("house_site",houseSite.asLong());n.putString("house_dimension",houseDimension);n.putBoolean("house_complete",houseComplete);}
         if(home!=null){n.putLong("home",home.asLong());n.putString("home_dimension",homeDimension);n.putLong("last_home_night",lastHomeNight);}
@@ -233,6 +245,22 @@ public final class PresenceMemory extends SavedData {
         return name.equals("glass")||name.equals("tinted_glass")||name.equals("glass_pane")
             ||name.endsWith("_stained_glass")||name.endsWith("_stained_glass_pane");
     }
+    /** Records what the player holds in the off hand, but only if the Other could really see it. */
+    private void learnHandHabit(ServerLevel level,Mob observer,ServerPlayer p,BlockPos at){
+        var id=p.getUUID();var offhand=p.getOffhandItem();
+        if(offhand.isEmpty()){habitSignature.remove(id);return;}
+        String hand=BuiltInRegistries.ITEM.getKey(offhand.getItem()).toString();
+        boolean dark=level.getMaxLocalRawBrightness(at)<8;
+        String context=dark?"dark":level.canSeeSky(at)?"open":"covered";
+        String signature=hand+"|"+context;
+        if(signature.equals(habitSignature.get(id)))return;
+        // observe() already required line of sight; distance and light decide whether the item is recognisable.
+        if(!OtherSenses.witness(OtherSenses.Action.HAND_ITEM,observer.distanceTo(p),true,dark,0).knowsItem())return;
+        habitSignature.put(id,signature);
+        habits.witness(id,"offhand:"+hand,context,PursuerAdaptation.day(level));
+        setDirty();
+        OtherPresenceConfig.log("HABIT witnessed offhand:"+hand+" context="+context+" player="+id);
+    }
     public void observe(Mob observer,ServerPlayer p,boolean detailed){
         if(!(observer.level() instanceof ServerLevel level)||p.level()!=level||!observer.hasLineOfSight(p))return;
         BlockPos at=p.blockPosition();
@@ -241,6 +269,7 @@ public final class PresenceMemory extends SavedData {
         if(!detailed)return;
         String item=BuiltInRegistries.ITEM.getKey(p.getMainHandItem().getItem()).toString();
         record(level,p.isSleeping()?"resting":p.isUsingItem()?"using_item":p.isSprinting()?"running":"present",p.getUUID(),site,item,200);
+        if(observer instanceof OtherPresenceEntity)learnHandHabit(level,observer,p,at);
         for(ServerPlayer other:level.players()){
             if(other!=p&&other.isAlive()&&!other.isSpectator()&&other.distanceToSqr(p)<=36&&observer.hasLineOfSight(other))
                 record(level,"seen_together",p.getUUID(),site,other.getUUID().toString(),600);

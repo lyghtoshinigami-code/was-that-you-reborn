@@ -193,30 +193,25 @@ public final class OtherPresenceEvents {
         PresenceSoloChunks.tick();
         var l=s.overworld();
         if(!s.isDedicatedServer() && Boolean.getBoolean("wty.otherSurvivalPlaytest")){
-            if(pendingSurvivalPlaytest && l.getGameTime()%40==0){
-                for(ServerPlayer player:l.players()){
-                    if(!eligible(player)||player.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL)continue;
-                    String marker="wty.smartOtherStarted";
-                    if(player.getTags().contains(marker)){pendingSurvivalPlaytest=false;break;}
-                    for(int attempt=0;attempt<12;attempt++){
-                        var column=player.blockPosition().offset(l.random.nextInt(65)-32,0,l.random.nextInt(65)-32);
-                        if(!l.hasChunkAt(column))continue;
-                        var ground=l.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,column);
-                        var pos=Vec3.atBottomCenterOf(ground);
-                        if(player.distanceToSqr(pos)<256||!validGround(l,ground)||otherPlayerSees(l,null,pos))continue;
-                        try{
-                            var source=player.createCommandSourceStack().withPermission(2).withPosition(pos);
-                            int result=s.getCommands().getDispatcher().execute("wtylab spawn other",source);
-                            if(result>0){player.addTag(marker);pendingSurvivalPlaytest=false;}
-                        }catch(com.mojang.brigadier.exceptions.CommandSyntaxException ex){
-                            org.slf4j.LoggerFactory.getLogger("WTY").error("Smart NPC spawn failed",ex);
-                            pendingSurvivalPlaytest=false;
-                        }
+            // Native launcher: no command, no cheats, no second client. The first eligible Survival player
+            // becomes the owner of the single persistent Other; tickAuto then spawns it hidden (nearbyCover),
+            // keeps it near the owner and respawns it from PresenceMemory after a save/quit.
+            // The humanoid only materialises once the scene director allows it (day 2+), so the first
+            // minutes of the world are plain Survival and the Other never arrives already equipped.
+            if(l.getGameTime()%40==0){
+                var memory=PresenceMemory.get(l);
+                if(memory.autoOwner()==null&&OtherSceneDirector.bodyMayMaterialize(PursuerAdaptation.day(l))){
+                    for(ServerPlayer player:l.players()){
+                        if(!eligible(player)||player.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL)continue;
+                        memory.setAutoOwner(player.getUUID());nextAuto=0;
+                        OtherPresenceConfig.log("NATIVE OTHER owner="+player.getGameProfile().getName()+" day="+PursuerAdaptation.day(l));
                         break;
                     }
-                    break;
                 }
             }
+            // Pursuer events run elsewhere and the playtest Other lives in its own slot (ManifestationController.playtestOther),
+            // so neither blocks the other. Scripted humanoid events must not create a second Other.
+            if(tickAuto(s,l)){wasBusy=true;}
             return;
         }
         if(tickAuto(s,l)){wasBusy=true;return;}
