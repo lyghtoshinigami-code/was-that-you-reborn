@@ -140,7 +140,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Integer> GRAB_FRAME=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> GRAB_PLAYER=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<org.joml.Vector3f> GRAB_OFFSET=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.VECTOR3);
-    private int lastGrab,grabReady,grabBlocked;
+    private int lastGrab,grabReady;
     private Vec3 grabStart,grabSafe,grabBlend;
     private boolean grabRunning;
     public int grabScene(){return entityData.get(GRAB_FRAME)>>>8;}
@@ -224,7 +224,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     }
     /** Follow the hand using short, checked moves. A blocked diagonal can be
      * routed along either horizontal axis before lowering the player. */
-    private boolean followGrab(net.minecraft.world.entity.Entity rider){
+    private void followGrab(net.minecraft.world.entity.Entity rider){
         Vec3 from=rider.position(),goal=grip(rider),delta=goal.subtract(from);
         boolean reached=grabPathClear(rider,goal);
         Vec3 best=reached?goal:from;
@@ -245,8 +245,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             }
         }
         setGrabPosition(best);positionRider(rider);
-        grabBlocked=reached||best.distanceToSqr(goal)<.20?0:grabBlocked+1;
-        return grabBlocked<=PostGrab.BLOCKED_GRACE;
+
     }
     private UUID towerTarget;
     private int towerContact;
@@ -309,7 +308,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 ||!canCatch(p,grabPoint(0)))return false;
         Vec3 start=p.position(),safe=safeFloor(p,start);
         if(safe==null||!p.startRiding(this,true))return false;
-        grabStart=grabBlend=start;grabSafe=safe;grabBlocked=0;
+        grabStart=grabBlend=start;grabSafe=safe;
         setGrabPosition(start);entityData.set(GRAB_PLAYER,p.getId());
         return true;
     }
@@ -319,7 +318,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 ||!PursuerLightRules.canAttack(bodyLight(position()),playerLight(p),tolerance()))return false;
         Vec3 safe=safeFloor(p,p.position());if(safe==null)return false;
         if(!p.startRiding(this,true))return false;
-        grabStart=grabBlend=p.position();grabSafe=safe;lastGrab=scene;grabBlocked=0;
+        grabStart=grabBlend=p.position();grabSafe=safe;lastGrab=scene;
         setGrabPosition(grabStart);
         cancelStrike();holdPosition();entityData.set(FERAL_CLIP,0);
         entityData.set(GRAB_PLAYER,p.getId());entityData.set(GRAB_FRAME,scene<<8);
@@ -336,26 +335,22 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         boolean missed=towerTarget!=null&&grabStart==null;
         releaseGrab();entityData.set(GRAB_FRAME,0);grabStart=grabSafe=grabBlend=null;
         grabReady=tickCount+(missed?40:200);attackDelay=25;
-        towerTarget=null;grabBlocked=0;
+        towerTarget=null;
     }
     private void tickGrab(){
         int scene=grabScene(),age=grabAge()+1;
-        if(!isAlive()||!ManifestationController.owns(this)||repelling()||transforming()||lightMode!=0
-                ||!onGround()||bodyLight(position())>tolerance()){endGrab();return;}
+        if(!isAlive()||!ManifestationController.owns(this)){endGrab();return;}
+        if(grabPlayer()<0&&(repelling()||transforming()||lightMode!=0||!onGround()||bodyLight(position())>tolerance())){
+            endGrab();return;
+        }
         if(scene==PostGrab.HIGH&&age<=towerContact){
             entityData.set(GRAB_FRAME,(scene<<8)|age);
             if(age==towerContact&&!catchTowerPlayer())endGrab();
             return;
         }
-        if(scene!=PostGrab.RELEASE||age<=PostGrab.OPEN){
-            if(!(getFirstPassenger() instanceof ServerPlayer p)||p.getId()!=grabPlayer()||!eligibleTarget(p)
-                    ||((ServerLevel)level()).getServer().getPlayerList().getPlayer(p.getUUID())!=p){endGrab();return;}
-            Vec3 safe=safeFloor(p,p.position());if(safe!=null)grabSafe=safe;
-            if(scene==PostGrab.RELEASE&&age==PostGrab.OPEN){
-                entityData.set(GRAB_FRAME,(scene<<8)|age);
-                followGrab(p);releaseGrab();
-            }
-        }
+        if(!(getFirstPassenger() instanceof ServerPlayer p)||p.getId()!=grabPlayer()||!validPlayer(p)
+                ||((ServerLevel)level()).getServer().getPlayerList().getPlayer(p.getUUID())!=p){endGrab();return;}
+        Vec3 safe=safeFloor(p,p.position());if(safe!=null)grabSafe=safe;
         int next;
         if(scene==PostGrab.HIGH&&age>=PursuerAnimationCatalog.ticks(PostGrab.HIGH)){
             next=PostGrab.pick(lastGrab,grabRunning,bodyLight(position())==0,random.nextInt(12));
@@ -364,17 +359,7 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(next==0){endGrab();return;}
         if(next!=scene){grabBlend=getFirstPassenger().position();age=0;}
         entityData.set(GRAB_FRAME,(next<<8)|age);
-        var rider=getFirstPassenger();
-        if(rider!=null){
-            if(!followGrab(rider)){
-                // A persistent obstruction requests the normal release scene.
-                // Do not force a passenger through the obstacle or hold indefinitely.
-                if(next!=PostGrab.RELEASE){
-                    grabBlend=rider.position();grabBlocked=0;towerTarget=null;
-                    entityData.set(GRAB_FRAME,PostGrab.RELEASE<<8);
-                }else endGrab();
-            }
-        }
+        followGrab(p);
     }
 
     private static final EntityDataAccessor<Integer> FERAL_CLIP=SynchedEntityData.defineId(ListeningEntity.class,EntityDataSerializers.INT);

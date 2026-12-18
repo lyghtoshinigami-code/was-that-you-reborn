@@ -3,6 +3,7 @@
   "package": "wasthatyou.darkness.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "GrabRiderMixin",
     "LightPlacementMixin",
     "TorchLightLevelMixin",
     "BlackoutLightQueryMixin",
