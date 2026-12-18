@@ -2699,7 +2699,19 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         }
         previousBodyLight=light;previousLightPosition=position();
     }
+    private static final net.minecraft.core.particles.DustParticleOptions BLACK_MIST =
+            new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.035f,.035f,.035f),1.45f);
+    private void emitBodyMist(){
+        if((tickCount+getId())%3!=0||!v10Model()||isInvisible()||comparisonPreview())return;
+        double angle=random.nextDouble()*Math.PI*2;
+        double radius=getBbWidth()*(.36+random.nextDouble()*.17);
+        double dx=Math.cos(angle),dz=Math.sin(angle);
+        double y=getY()+getBbHeight()*(.17+random.nextDouble()*.62);
+        level().addParticle((tickCount+getId())%9==0?ParticleTypes.SMOKE:BLACK_MIST,getX()+dx*radius,y,getZ()+dz*radius,
+                dx*.012,.012+random.nextDouble()*.013,dz*.012);
+    }
     @Override public void tick(){
+        if(level().isClientSide)emitBodyMist();
         if(!level().isClientSide&&grabScene()!=0){
             holdPosition();setYRot(lockedBodyYaw);setYBodyRot(lockedBodyYaw);setYHeadRot(lockedBodyYaw);
             super.tick();
