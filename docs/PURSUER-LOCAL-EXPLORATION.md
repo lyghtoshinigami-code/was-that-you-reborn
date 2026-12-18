@@ -1,0 +1,3 @@
+# Reachability-first local exploration
+
+V10 patrol first builds a bounded local graph of body-wide collision-free supported poses. It selects reachable destinations rather than sampling distant points blindly. It learns visited positions (512 bounded entries) and blocked directed transitions (96, 400 ticks expiration). Local hunt fallback preserves the current evidence. Native collision physics, territory and light rules remain in force. The Java lab for the exploration policy reported 29 navigable generated worlds, 1450 plans each with and without memory, 0 empty and 0 invalid, 6443 unique positions with memory vs 2968 without. This is a simplified voxel model, not a Fabric build or live jungle validation. The adapter must be tested in game.

@@ -190,3 +190,8 @@ apply from: 'gradle/wty-darkness-audio.gradle'
  tasks.named('processResources') { dependsOn('verifyPursuerAssets','verifyPursuerV9Assets') }
 
 apply from: 'gradle/wty-sound-physics.gradle'
+
+// Keep the dedicated navigation lab and its V10 selector out of production jars.
+if (providers.gradleProperty("pursuerLab").isPresent()) {
+    apply from: "gradle/pursuer-lab.gradle"
+}

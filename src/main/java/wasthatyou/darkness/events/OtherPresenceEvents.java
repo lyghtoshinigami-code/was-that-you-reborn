@@ -117,7 +117,7 @@ public final class OtherPresenceEvents {
         memory.setAutoOwner(p.getUUID());
         var mob=trainingBody(p);
         boolean active=mob!=null&&(mob.soloActive()||mob.soloMode(p,true));
-        if(!active&&ManifestationController.free())active=spawnCuriosityTest(p,true,true);
+        if(!active&&ManifestationController.autoSlotFree())active=spawnCuriosityTest(p,true,true);
         nextAuto=p.serverLevel().getGameTime()+100;
         boolean spawned=active;
         source.sendSuccess(()->net.minecraft.network.chat.Component.literal(spawned?
@@ -149,7 +149,7 @@ public final class OtherPresenceEvents {
             }
             return true;
         }
-        if(ManifestationController.free()&&!BlackoutEvents.eventActive())spawnCuriosityTest(p,true,true);
+        if(ManifestationController.autoSlotFree()&&!BlackoutEvents.eventActive())spawnCuriosityTest(p,true,true);
         return true;
     }
     private static int teleportToTrainingBody(ServerPlayer p,net.minecraft.commands.CommandSourceStack source){
@@ -280,7 +280,7 @@ public final class OtherPresenceEvents {
         var l=p.serverLevel();
         if(BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator()&&!automatic)return false;
         if(automatic){
-            if(!ManifestationController.free())return false;
+            if(!ManifestationController.autoSlotFree())return false;
             var mob=EncounterEntities.OTHER.create(l);
             if(mob==null)return false;
             Vec3 pos=nearbyCover(p,mob);

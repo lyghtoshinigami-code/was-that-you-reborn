@@ -54,12 +54,34 @@ public final class BlackoutEvents {
             .then(Commands.literal("ai").requires(s->s.hasPermission(2))
                 .then(Commands.argument("action",com.mojang.brigadier.arguments.StringArgumentType.word())
                     .suggests((ctx,builder)->net.minecraft.commands.SharedSuggestionProvider.suggest(
-                        java.util.List.of("status","night","observe","patrol","stand","noise","search","sight","swipe","route"),builder))
+                        java.util.List.of("status","animations","night","observe","patrol","stand","noise","search","sight","swipe","route","vertical","crawl","face_to_face","grab_roar","blackout_stare","silent_release"),builder))
                     .executes(ctx->diagnose(ctx.getSource().getPlayerOrException(),
                         com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"action")))))
             .then(Commands.literal("spawn").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("spawn_legacy").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),false,false)?1:0))
             .then(Commands.literal("transform_legacy").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true,false)?1:0))
+            .then(Commands.literal("traversal_preview").requires(s->s.hasPermission(2))
+                .then(Commands.argument("clip",com.mojang.brigadier.arguments.StringArgumentType.word())
+                    .suggests((ctx,builder)->{
+                        for(int id=1;id<=(PursuerV9Assets.fullAnimations()?PursuerAnimationCatalog.COUNT:9);id++){
+                            String name=PursuerAnimationCatalog.name(id);
+                            if(name.startsWith(builder.getRemainingLowerCase()))builder.suggest(name);
+                        }
+                        return builder.buildFuture();
+                    })
+                    .executes(c->PursuerComparison.spawnTraversal(c.getSource().getPlayerOrException(),
+                        com.mojang.brigadier.arguments.StringArgumentType.getString(c,"clip"))?1:0)))
+            .then(Commands.literal("animation_preview").requires(s->s.hasPermission(2))
+                .then(Commands.argument("clip",com.mojang.brigadier.arguments.StringArgumentType.word())
+                    .suggests((ctx,builder)->{
+                        for(int id=1;id<=(PursuerV9Assets.fullAnimations()?PursuerAnimationCatalog.COUNT:9);id++){
+                            String name=PursuerAnimationCatalog.name(id);
+                            if(name.startsWith(builder.getRemainingLowerCase()))builder.suggest(name);
+                        }
+                        return builder.buildFuture();
+                    })
+                    .executes(c->PursuerComparison.spawnTraversal(c.getSource().getPlayerOrException(),
+                        com.mojang.brigadier.arguments.StringArgumentType.getString(c,"clip"))?1:0)))
             .then(Commands.literal("compare").requires(s->s.hasPermission(2)).executes(c->PursuerComparison.spawn(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("spawn_v9").requires(s->s.hasPermission(2)).executes(c->spawnV9Preview(c.getSource().getPlayerOrException())?1:0))
             .then(Commands.literal("transform").requires(s->s.hasPermission(2)).executes(c->spawnPreview(c.getSource().getPlayerOrException(),true)?1:0))
@@ -70,12 +92,16 @@ public final class BlackoutEvents {
     private static int diagnose(ServerPlayer player,String action){
         var mob=ManifestationController.listener();
         boolean ok;
+        if(action.equals("animations")){
+            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("[WTY] "+PursuerV9Assets.status()));
+            return PursuerV9Assets.fullAnimations()?1:0;
+        }
         if(action.equals("status"))ok=true;
         else if(action.equals("night"))
             ok=eligible(player)&&!eventActive()&&PursuerManifestations.spawnNight(player);
         else ok=mob!=null&&mob.level()==player.level()&&mob.diagnose(player,action);
         mob=ManifestationController.listener();
-        String state=mob!=null&&mob.level()==player.level()?mob.diagnostics():ManifestationController.form().name();
+        String state=mob!=null&&mob.level()==player.level()?mob.diagnostics():ManifestationController.form().name()+" assets=["+PursuerV9Assets.status()+"]";
         player.sendSystemMessage(net.minecraft.network.chat.Component.literal("[WTY] "+action+
             (ok?" OK ":" indisponível neste estado ")+state+" / "+Omnipresence.status(player)));
         return ok?1:0;
@@ -117,13 +143,12 @@ public final class BlackoutEvents {
             DeadSilenceNoise.game(p.getUUID(),score,e.level().getGameTime());
     }
     public static void hear(ServerLevel level,Vec3 source,double radius,ServerPlayer player){
-        // Physical game sounds also work on manually spawned Pursuers.
-        // Only the physical GameEvent path is eligible for shadow observation.
-        var search=new net.minecraft.world.phys.AABB(source.x-radius,source.y-radius,source.z-radius,
-            source.x+radius,source.y+radius,source.z+radius);
-        for(var mob:level.getEntitiesOfClass(ListeningEntity.class,search,m->m.isAlive()&&!m.repelling()&&!m.comparisonPreview()&&!m.acousticOnly())){
-            if(PursuerPerception.canHear(player==null||player.isAlive()&&!player.isCreative()&&!player.isSpectator(),true,mob.position().distanceTo(source),radius))mob.hearWorldSound(source,player);
-        }
+        // ManifestationController already enforces one physical listener.
+        // Avoid a 200-block entity query for every ordinary game event.
+        var mob=ManifestationController.normalListener();
+        if(mob==null||mob.level()!=level)return;
+        if(PursuerPerception.canHear(player==null||player.isAlive()&&!player.isCreative()&&!player.isSpectator(),true,mob.position().distanceTo(source),radius*mob.hearingMultiplier()))
+            mob.hearWorldSound(source,player);
     }
     private static ListeningEntity spawn(ServerPlayer p,BlackoutRegion region){
         var l=p.serverLevel();var base=p.blockPosition();
@@ -238,7 +263,7 @@ public final class BlackoutEvents {
         for(ServerPlayer p:level.players()){
             if(!ids.contains(p.getUUID()))continue;
             var band=EncounterVoiceActivity.consumeVolume(p.getUUID());
-            if(PursuerVoiceVolume.audible(band,mob.position().distanceTo(p.position()))&&mob.canHearVoice(p))
+            if(PursuerVoiceVolume.audible(band,mob.position().distanceTo(p.position())/mob.hearingMultiplier())&&mob.canHearVoice(p))
                 mob.hear(p.position(),p);
         }
     }

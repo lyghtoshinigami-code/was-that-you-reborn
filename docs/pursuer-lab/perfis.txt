@@ -1,0 +1,51 @@
+Antes da otimização de alocações (46112e0)
+WTY_SOAK ticks=36000 distance=3177.55 maxStill=5 visits=320 edges=434 meanUs=253.3 p95Us=580.3 p99Us=3298.5 over50ms=2 serverLast100Ms=0.37 heapMiB=247
+Execution samples with ListeningEntity.tick = 857
+events.ListeningEntity.tickPresence 164
+events.ListeningEntity.move 157
+events.PursuerTerrain.groundPoint 87
+events.PursuerSensors.light 87
+events.PursuerTerrain.empty 68
+events.PursuerTerrain.supported 28
+events.PursuerTerrain.flatClear 21
+events.PursuerTerrain.noLava 21
+events.PursuerTerrain.loaded 17
+events.BlackoutLighting.masked 16
+Estimated allocation weight in tick (bytes) = 1877999280
+wasthatyou.darkness.events.PursuerSensors$$Lambda.0x0000000007efb498 447250872
+net.minecraft.core.BlockPos 359723576
+[D 323133376
+net.minecraft.world.level.BlockCollisions 118268696
+net.minecraft.world.phys.Vec3 100010144
+net.minecraft.world.phys.AABB 59662536
+it.unimi.dsi.fastutil.doubles.DoubleArrayList 51289152
+net.minecraft.world.phys.shapes.ArrayVoxelShape 50786328
+net.minecraft.world.phys.shapes.CubePointRange 49217104
+net.minecraft.world.phys.shapes.OffsetDoubleList 43977176
+Whole JVM collections = 132, total pause ms = 2307.065579, max ms = 76.244348
+
+Depois da otimização de alocações (3d08b83 e provas extras de 617b0ae)
+WTY_SOAK ticks=36000 distance=3177.55 maxStill=5 visits=320 edges=434 meanUs=220.4 p95Us=472.2 p99Us=2713.8 over50ms=3 serverLast100Ms=0.77 heapMiB=420
+Execution samples with ListeningEntity.tick = 754
+events.ListeningEntity.move 172
+events.ListeningEntity.tickPresence 136
+events.PursuerTerrain.groundPoint 86
+events.PursuerTerrain.empty 60
+events.PursuerTerrain.supported 26
+events.PursuerSensors.light 25
+events.PursuerTerrain.flatClear 23
+events.PursuerTerrain.noLava 20
+events.PursuerSensors.sample 20
+events.PursuerTerrain.loaded 15
+Estimated allocation weight in tick (bytes) = 1382098336
+net.minecraft.world.phys.AABB 198319016
+net.minecraft.world.phys.shapes.ArrayVoxelShape 174219664
+it.unimi.dsi.fastutil.doubles.DoubleArrayList 140349008
+net.minecraft.world.phys.Vec3 130161592
+net.minecraft.core.Cursor3D 114164240
+wasthatyou.darkness.events.PursuerExplorer$Entry 96355552
+net.minecraft.core.BlockPos$MutableBlockPos 92090328
+[D 60721592
+java.util.HashMap$Node 59695080
+net.minecraft.world.phys.shapes.OffsetDoubleList 49520304
+Whole JVM collections = 149, total pause ms = 2564.439135, max ms = 85.760001

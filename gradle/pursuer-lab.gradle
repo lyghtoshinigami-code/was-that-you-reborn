@@ -1,0 +1,51 @@
+sourceSets {
+    gametest {
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
+}
+loom {
+    mods {
+        "wty-lab" { sourceSet sourceSets.gametest }
+    }
+    runs {
+        pursuerLab {
+            inherit server
+            source sourceSets.gametest
+            runDirectory = file("build/pursuer-lab")
+            vmArg "-Dfabric-api.gametest"
+            vmArg "-Dfabric-api.gametest.report-file=${layout.buildDirectory.get()}/pursuer-lab.xml"
+            vmArg "-Dlab.seeds=" + providers.gradleProperty("labSeeds").orElse("17,83").get()
+            vmArg "-Dlab.soak=" + providers.gradleProperty("labSoak").orElse("2400").get()
+            vmArg "-Dlab.scenes=" + providers.gradleProperty("labScenes").orElse("").get()
+            if (providers.gradleProperty("labProfile").isPresent()) {
+                vmArg "-XX:StartFlightRecording=settings=profile,dumponexit=true,filename=${layout.buildDirectory.get()}/pursuer-lab.jfr"
+            }
+            vmArg "-Xmx2G"
+        }
+    }
+}
+
+// Keep the same startup and warmup sequence when comparing navigation revisions.
+def routesOnly = providers.gradleProperty("labRoutesOnly").isPresent()
+tasks.named("processGametestResources") {
+    inputs.property("routesOnly", routesOnly)
+    if (routesOnly) {
+        filesMatching("fabric.mod.json") {
+            filter { line -> line.replace(', "wasthatyou.darkness.events.PursuerLifecycleLab"', '') }
+        }
+    }
+}
+
+// Bootstrap the client mappings and mixins without starting the game window or audio device.
+tasks.register("pursuerAudioTest", JavaExec) {
+    dependsOn "compileGametestJava", "classes", "generateRemapClasspath"
+    classpath = sourceSets.gametest.output.classesDirs + sourceSets.main.runtimeClasspath
+    mainClass = "wasthatyou.lab.ContactAudioLab"
+    workingDir = layout.buildDirectory.dir("pursuer-audio-lab").get().asFile
+    doFirst { workingDir.mkdirs() }
+    systemProperty "fabric.development", "true"
+    systemProperty "fabric.remapClasspathFile", file(".gradle/loom-cache/remapClasspath.txt")
+    systemProperty "fabric.classPathGroups", sourceSets.main.output.asPath
+    systemProperty "java.awt.headless", "true"
+}

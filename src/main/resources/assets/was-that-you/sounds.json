@@ -182,5 +182,61 @@
         "name": "wty_darkness_audio:darkness/adaptive/growl_03"
       }
     ]
+  },
+  "pursuer.v10.stone_step": {
+    "sounds": [
+      {
+        "name": "was-that-you:darkness/pursuer/v10/pursuer_stone_step_v4_01",
+        "stream": false,
+        "attenuation_distance": 32,
+        "weight": 1
+      },
+      {
+        "name": "was-that-you:darkness/pursuer/v10/pursuer_stone_step_v4_02",
+        "stream": false,
+        "attenuation_distance": 32,
+        "weight": 1
+      },
+      {
+        "name": "was-that-you:darkness/pursuer/v10/pursuer_stone_step_v4_03",
+        "stream": false,
+        "attenuation_distance": 32,
+        "weight": 1
+      },
+      {
+        "name": "was-that-you:darkness/pursuer/v10/pursuer_stone_step_v4_04",
+        "stream": false,
+        "attenuation_distance": 32,
+        "weight": 1
+      }
+    ]
+  },
+  "pursuer.v10.jaw_impact": {
+    "sounds": [
+      {
+        "name": "was-that-you:darkness/pursuer/v10/pursuer_jaw_01",
+        "stream": false,
+        "attenuation_distance": 32,
+        "weight": 1
+      },
+      {
+        "name": "was-that-you:darkness/pursuer/v10/pursuer_jaw_02",
+        "stream": false,
+        "attenuation_distance": 32,
+        "weight": 1
+      },
+      {
+        "name": "was-that-you:darkness/pursuer/v10/pursuer_jaw_03",
+        "stream": false,
+        "attenuation_distance": 32,
+        "weight": 1
+      },
+      {
+        "name": "was-that-you:darkness/pursuer/v10/pursuer_jaw_04",
+        "stream": false,
+        "attenuation_distance": 32,
+        "weight": 1
+      }
+    ]
   }
 }

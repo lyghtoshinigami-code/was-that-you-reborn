@@ -15,6 +15,13 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
     @Internal abstract RegularFileProperty getGeometryFile()
     @Internal abstract RegularFileProperty getMarkerFile()
     @Internal abstract RegularFileProperty getRunMarkerFile()
+    @Internal abstract RegularFileProperty getV10Source()
+    @Internal abstract RegularFileProperty getV10MarkerFile()
+    @Internal abstract RegularFileProperty getTraversalSource()
+    @Internal abstract RegularFileProperty getTraversalMarkerFile()
+    @Internal abstract DirectoryProperty getFullPackFolder()
+    @Internal abstract RegularFileProperty getFullMarkerFile()
+    @Internal abstract org.gradle.api.provider.Property<Boolean> getLegacyOnly()
 
     private static File newest(File folder, String clip) {
         if (!folder.isDirectory()) return null
@@ -34,14 +41,308 @@ abstract class WtyUpdatePursuerAnimations extends DefaultTask {
             .digest(JsonOutput.toJson(clip).getBytes('UTF-8')).encodeHex().toString()
     }
 
+    private static Set<String> rigBones(File geometry) {
+        def geo = new JsonSlurper().parse(geometry)
+        return geo['minecraft:geometry'].collectMany { it.bones.collect { bone -> bone.name } } as Set
+    }
+
+    private static void validateV10(Map library, Set<String> bones) {
+        def required = [idle: 12.0, walk: 2.12, run: 0.72, attack_standing: 1.85,
+                        roar: 4.8, light_repel: 3.25, manifestation: 7.5,
+                        sprint_start: 1.04, sudden_stop: 1.36, predatory_turn: 1.0, stumble: 1.36,
+                        idle_restless: 9.6, idle_teeth_chatter: 7.8, idle_broken_neck: 10.8,
+                        idle_feral_rest: 12.8, idle_unnatural_stillness: 12.0,
+                        idle_body_adjustment: 10.4, idle_curiosity: 10.6, idle_uneasy: 10.2, idle_stand_tall: 12.4]
+        required.each { name, duration ->
+            def clip = library['animation.pursuer.' + name]
+            if (clip == null || clip.animation_length != duration)
+                throw new GradleException('V10: clipe ausente ou duracao inesperada: ' + name)
+        }
+        for (String name : ['true_darkness_stalk','light_repel_true_darkness','stand_up','stand_idle','stand_down']) {
+            if (!library['animation.pursuer.' + name])
+                throw new GradleException('V10: clipe legado necessario ausente: ' + name)
+        }
+        library.each { name, clip ->
+            if (!(clip.bones instanceof Map) || clip.bones.isEmpty())
+                throw new GradleException('V10: clipe sem ossos: ' + name)
+            def missing = clip.bones.keySet() - bones
+            if (!missing.isEmpty())
+                throw new GradleException('V10: geometria incompativel em ' + name + ': ' + missing +
+                    '. Instale a geometria V10 correspondente antes de importar.')
+        }
+    }
+
+    private void updateV10(File library, File geometry, File marker) {
+        File stamp = v10MarkerFile.get().asFile
+        def parser = new JsonSlurper()
+        def bones = rigBones(geometry)
+        def current = parser.parse(library)
+        if (!v10Source.isPresent()) {
+            validateV10(current.animations as Map, bones)
+            if (!marker.isFile()) throw new GradleException('Marcador base do Pursuer ausente.')
+            return
+        }
+        File source = v10Source.get().asFile
+        if (!source.isFile()) throw new GradleException('Arquivo de animacao V10 nao encontrado: ' + source)
+        if (!marker.isFile()) throw new GradleException('Instale primeiro o pacote base do Pursuer.')
+        def incoming = parser.parse(source)
+        if (!(incoming.animations instanceof Map) || incoming.animations.size() != 20)
+            throw new GradleException('Esperado pacote V10 Feral Mobility Arm Polish com 20 clipes.')
+        // Preserve the legacy event-specific poses while activating the authored V10 tracks.
+        def merged = new LinkedHashMap(current.animations)
+        merged.putAll(incoming.animations)
+        merged['animation.pursuer.attack_swipe'] = incoming.animations['animation.pursuer.attack_standing']
+        validateV10(merged, bones)
+        def output = new LinkedHashMap(current)
+        output.animations = merged
+        File backup = new File(library.parentFile, library.name + '.pre-v10.bak')
+        if (!backup.isFile()) Files.copy(library.toPath(), backup.toPath())
+        File tmp = File.createTempFile('wty-v10-', '.tmp', library.parentFile)
+        try {
+            tmp.setText(JsonOutput.toJson(output), 'UTF-8')
+            Files.move(tmp.toPath(), library.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(tmp.toPath())
+        }
+        stamp.parentFile.mkdirs()
+        stamp.setText('V10 Feral Mobility Arm Polish\n', 'US-ASCII')
+        logger.lifecycle('[WTY] V10: 20 clipes importados; biblioteca anterior preservada em ' + backup)
+    }
+
+    private static Map traversalClips() {
+        return [crawl_enter:[1.2,false], crawl_loop:[1.25,true], crawl_fast:[0.8,true],
+                crawl_exit:[1.2,false], leap_up:[0.88,false], ledge_grab:[0.66,false],
+                pull_up:[1.55,false], drop_down:[2.15,false], deliberate_descent:[3.9,false]]
+    }
+
+    private static void validateTraversal(Map library, Set<String> bones) {
+        traversalClips().each { name, spec ->
+            def clip = library['animation.pursuer.' + name]
+            if (!(clip instanceof Map) || clip.animation_length != spec[0] || clip.loop != spec[1]
+                    || !(clip.bones instanceof Map) || clip.bones.isEmpty()
+                    || !bones.containsAll(clip.bones.keySet()))
+                throw new GradleException('Feral Traversal: clipe incompatível: ' + name)
+        }
+    }
+
+    private void updateTraversal(File library, File geometry) {
+        File stamp = traversalMarkerFile.get().asFile
+        if (!traversalSource.isPresent() && !stamp.isFile()) return
+        def parser = new JsonSlurper()
+        def current = parser.parse(library)
+        Set<String> bones = rigBones(geometry)
+        if (!traversalSource.isPresent()) {
+            validateTraversal(current.animations as Map, bones)
+            return
+        }
+        File source = traversalSource.get().asFile
+        if (!source.isFile()) throw new GradleException('Arquivo Feral Traversal ausente: ' + source)
+        def incoming = parser.parse(source)
+        Set<String> keys = traversalClips().keySet().collect { 'animation.pursuer.' + it } as Set
+        if (!(incoming.animations instanceof Map) || incoming.animations.keySet() != keys)
+            throw new GradleException('Esperados exatamente os nove clipes Feral Traversal.')
+        validateTraversal(incoming.animations as Map, bones)
+        def merged = new LinkedHashMap(current.animations)
+        merged.putAll(incoming.animations)
+        validateV10(merged, bones)
+        if (merged != current.animations) {
+            current.animations = merged
+            File backup = new File(library.parentFile, library.name + '.pre-traversal.bak')
+            if (!backup.isFile()) Files.copy(library.toPath(), backup.toPath())
+            File tmp = File.createTempFile('wty-traversal-', '.tmp', library.parentFile)
+            try {
+                tmp.setText(JsonOutput.toJson(current), 'UTF-8')
+                Files.move(tmp.toPath(), library.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(tmp.toPath())
+            }
+        }
+        stamp.parentFile.mkdirs()
+        stamp.setText('V10 Feral Traversal Rigid\n', 'US-ASCII')
+        logger.lifecycle('[WTY] Feral Traversal: 9 clipes validados; demais animações preservadas.')
+    }
+
+    // Pack authored in Blockbench, split only for repository transport.
+    private static final String FULL_DIGEST = '6cc132824de2f221d40cbda791f2a5a6744704f68e4a9073fdc84137cfe7c6a1'
+    private static Map fullSpecs() {
+        return [
+            idle:[12,true],
+            walk:[2.12,true],
+            run:[0.72,true],
+            idle_restless:[9.6,true],
+            idle_teeth_chatter:[7.8,true],
+            idle_broken_neck:[10.8,true],
+            idle_feral_rest:[12.8,true],
+            idle_unnatural_stillness:[12,true],
+            idle_body_adjustment:[10.4,true],
+            idle_curiosity:[10.6,true],
+            idle_uneasy:[10.2,true],
+            idle_stand_tall:[12.4,true],
+            light_repel:[3.25,'hold_on_last_frame'],
+            roar:[4.8,false],
+            manifestation:[7.5,false],
+            attack_standing:[1.85,false],
+            sprint_start:[1.04,false],
+            sudden_stop:[1.36,false],
+            predatory_turn:[1,false],
+            stumble:[1.36,false],
+            wall_peek:[6.8,'hold_on_last_frame'],
+            window_peek:[7.2,'hold_on_last_frame'],
+            low_window_peek:[5.8,'hold_on_last_frame'],
+            upside_down_peek:[7.5,'hold_on_last_frame'],
+            peek_withdrawal:[2.4,false],
+            shadow_vanish:[3.2,false],
+            drop_down:[2.15,false],
+            deliberate_descent:[3.9,false],
+            testing_light:[8.4,false],
+            crawl_enter:[1.2,false],
+            crawl_loop:[1.25,true],
+            crawl_fast:[0.8,true],
+            crawl_exit:[1.2,false],
+            leap_up:[0.88,false],
+            ledge_grab:[0.66,false],
+            pull_up:[1.55,false]
+        ]
+    }
+
+    // Keep the original rigid rig. The authored crawl sweep spans about 2.78 blocks
+    // across and reaches 2.21 high; a proportional, crawl-only root scale fits it
+    // within the 2x2 opening without stretching any bone or changing standing size.
+    private static void fitTwoBlockCrawl(Map animations) {
+        ['crawl_enter','crawl_loop','crawl_fast','crawl_exit'].each { name ->
+            def clip = animations['animation.pursuer.' + name]
+            def root = clip.bones.root
+            if (!(root?.position instanceof Map))
+                throw new GradleException('Feral V10: crawl root track missing: ' + name)
+            def scales = new LinkedHashMap()
+            root.position.each { time, pos ->
+                double progress = Math.max(0d, Math.min(1d, Double.parseDouble(time.toString()) / (clip.animation_length as double)))
+                double blend = name == 'crawl_enter' ? progress : name == 'crawl_exit' ? 1d-progress : 1d
+                double eased = blend*blend*(3d-2d*blend)
+                double scale = 1d-0.33d*eased
+                scales[time] = [scale,scale,scale]
+                // The root is at ground level. Scale its authored offset too, so the
+                // feet stay near the floor rather than sinking during compression.
+                root.position[time] = pos.collect { ((it as double)*scale) }
+            }
+            root.scale = scales
+        }
+    }
+    private void updateFullPack(File library, File geometry) {
+        def bytes = new ByteArrayOutputStream()
+        File folder = fullPackFolder.get().asFile
+        for (int i=0; i<23; i++) {
+            File part = new File(folder, String.format(java.util.Locale.ROOT, 'pack-%02d.part', i))
+            if (!part.isFile()) throw new GradleException('Feral V10: pacote incompleto: ' + part.name)
+            bytes.write(part.bytes)
+        }
+        byte[] compressed = bytes.toByteArray()
+        String digest = java.security.MessageDigest.getInstance('SHA-256').digest(compressed).encodeHex().toString()
+        if (digest != FULL_DIGEST) throw new GradleException('Feral V10: checksum inválido.')
+        def parser = new JsonSlurper()
+        def authored
+        new java.util.zip.GZIPInputStream(new ByteArrayInputStream(compressed)).withCloseable { stream ->
+            authored = parser.parseText(stream.getText('UTF-8'))
+        }
+        Map specs = fullSpecs()
+        Set<String> expected = specs.keySet().collect { 'animation.pursuer.' + it } as Set
+        if (!(authored.animations instanceof Map) || authored.animations.keySet() != expected)
+            throw new GradleException('Feral V10: esperados exatamente 36 clipes.')
+        Set<String> bones = rigBones(geometry)
+        specs.each { name, spec ->
+            def clip = authored.animations['animation.pursuer.' + name]
+            if (clip.animation_length != spec[0] || clip.loop != spec[1] ||
+                    !(clip.bones instanceof Map) || clip.bones.isEmpty() ||
+                    !bones.containsAll(clip.bones.keySet()))
+                throw new GradleException('Feral V10: geometria/clipe incompatível: ' + name)
+        }
+        byte[] extraBytes = new File(folder,'post-grab.json.gz').bytes
+        if (java.security.MessageDigest.getInstance('SHA-256').digest(extraBytes).encodeHex().toString() != '5a6e72e9f25c29d9360c0ddd06eb6542827e8a7c64d642ef0eef7c8391cdff72')
+            throw new GradleException('Invalid Post Grab pack')
+        new java.util.zip.GZIPInputStream(new ByteArrayInputStream(extraBytes)).withCloseable { stream ->
+            def extra = parser.parseText(stream.getText('UTF-8'))
+            if(extra.size()!=11) throw new GradleException('Incomplete Post Grab pack')
+            extra.each { key, clip ->
+                if(authored.animations.containsKey(key) || !bones.containsAll(clip.bones.keySet()))
+                    throw new GradleException('Incompatible Post Grab clip '+key)
+                authored.animations[key]=clip
+            }
+        }
+        fitTwoBlockCrawl(authored.animations)
+        def current = parser.parse(library)
+        def merged = new LinkedHashMap(current.animations)
+        merged.putAll(authored.animations)
+        merged['animation.pursuer.attack_swipe'] = authored.animations['animation.pursuer.attack_standing']
+        validateV10(merged, bones)
+        validateTraversal(merged,bones)
+        if (merged != current.animations) {
+            File backup = new File(library.parentFile, library.name + '.pre-feral-full.bak')
+            if (!backup.isFile()) Files.copy(library.toPath(), backup.toPath())
+            current.animations = merged
+            File tmp = File.createTempFile('wty-full-', '.tmp', library.parentFile)
+            try {
+                tmp.setText(JsonOutput.toJson(current), 'UTF-8')
+                Files.move(tmp.toPath(), library.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(tmp.toPath())
+            }
+        }
+        File marker = fullMarkerFile.get().asFile
+        marker.parentFile.mkdirs()
+        v10MarkerFile.get().asFile.setText('V10 Feral Complete (validated)\n', 'US-ASCII')
+        marker.setText(FULL_DIGEST + '\n', 'US-ASCII')
+        traversalMarkerFile.get().asFile.setText('V10 Feral Traversal Rigid\n', 'US-ASCII')
+        logger.lifecycle('[WTY] V10: 47 animações validadas e instaladas.')
+    }
+
+    // V10 reuses the original resource IDs. Keep local originals outside the mod jar.
+    private void installUmbra(File geometry) {
+        File pack = fullPackFolder.get().asFile
+        File source = new File(pack, 'umbra')
+        File textures = new File(geometry.parentFile.parentFile.parentFile, 'textures/entity')
+        File backup = new File(pack.parentFile.parentFile, '.gradle/wty-v10-before-umbra')
+        List<File> targets = [geometry, new File(textures, 'pursuer_v9.png'),
+                              new File(textures, 'pursuer_v9_emissive.png')]
+        for (File target : targets) {
+            File asset = new File(source, target.name)
+            if (!asset.isFile() || asset.length() == 0)
+                throw new GradleException('V10 Umbra: missing ' + asset)
+        }
+        for (File target : targets) {
+            File asset = new File(source, target.name)
+            if (target.isFile() && Files.mismatch(asset.toPath(), target.toPath()) == -1L) continue
+            File original = new File(backup, target.name)
+            if (target.isFile() && !original.exists()) {
+                Files.createDirectories(backup.toPath())
+                Files.copy(target.toPath(), original.toPath())
+            }
+            Files.createDirectories(target.parentFile.toPath())
+            Files.copy(asset.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        logger.lifecycle('[WTY] Pursuer V10 Umbra Deltoid Refined')
+    }
+
     @TaskAction void updateClips() {
         File library = animationFile.get().asFile
         File geometry = geometryFile.get().asFile
         File marker = markerFile.get().asFile
         File runMarker = runMarkerFile.get().asFile
-        if (!library.isFile() || !geometry.isFile()) {
+        if (!library.isFile() || (legacyOnly.get() && !geometry.isFile())) {
             throw new GradleException('O modelo base V9.7 ainda precisa estar instalado.')
         }
+        // The Feral branch already ships the complete package. Missing old marker files
+        // or an old local animation library must not silently leave it in V9 mode.
+        if (!legacyOnly.get()) {
+            if (!marker.isFile()) throw new GradleException('Instale primeiro os assets base do Pursuer V10 (geometria e texturas).')
+            if (v10Source.isPresent() || traversalSource.isPresent())
+                logger.lifecycle('[WTY] O pacote de 36 animações substitui os JSONs avulsos.')
+            File umbra = new File(fullPackFolder.get().asFile, 'umbra/' + geometry.name)
+            updateFullPack(library, umbra)
+            installUmbra(geometry)
+            return
+        }
+        if (traversalSource.isPresent() || traversalMarkerFile.get().asFile.isFile() || fullMarkerFile.get().asFile.isFile())
+            throw new GradleException('Feral Traversal exige primeiro a instalação V10.')
         def parser = new JsonSlurper()
         def data = parser.parse(library)
         boolean hasWalkAttack = marker.isFile() &&
@@ -117,4 +418,13 @@ tasks.register('wtyUpdatePursuerAnimations', WtyUpdatePursuerAnimations) {
     geometryFile.set(assetRoot.file('geo/entity/pursuer_v9.geo.json'))
     markerFile.set(assetRoot.file('pursuer/v9_7_swipe.marker'))
     runMarkerFile.set(assetRoot.file('pursuer/v9_7_run.marker'))
+    v10MarkerFile.set(assetRoot.file('pursuer/v10_animation.marker'))
+    def v10Path = providers.gradleProperty('wtyPursuerV10Animation')
+    if (v10Path.isPresent()) v10Source.fileValue(new File(v10Path.get()))
+    traversalMarkerFile.set(assetRoot.file('pursuer/v10_traversal.marker'))
+    fullMarkerFile.set(assetRoot.file('pursuer/v10_full.marker'))
+    fullPackFolder.set(layout.projectDirectory.dir('gradle/pursuer-v10-pack'))
+    legacyOnly.set(providers.gradleProperty('wtyLegacyPursuerAssets').map { it.toBoolean() }.orElse(false))
+    def traversalPath = providers.gradleProperty('wtyPursuerTraversalAnimation')
+    if (traversalPath.isPresent()) traversalSource.fileValue(new File(traversalPath.get()))
 }

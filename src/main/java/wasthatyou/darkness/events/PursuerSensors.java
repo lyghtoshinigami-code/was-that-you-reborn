@@ -1,5 +1,7 @@
 package wasthatyou.darkness.events;
 
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import net.minecraft.util.Mth;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -19,12 +21,13 @@ import wasthatyou.darkness.FunctionalDynamicLight;
 /** Read-only server sensors. No navigation, animation, memory mutation or behavior decisions. */
 final class PursuerSensors {
     private final ListeningEntity mob;
-    private final Map<BlockPos,Integer> samples=new HashMap<>();
+    private final Long2IntOpenHashMap samples=new Long2IntOpenHashMap(64);
+    private final FunctionalDynamicLight.ItemSamples items=new FunctionalDynamicLight.ItemSamples();
     private long sampleTick=Long.MIN_VALUE;
     private record FootSample(Vec3 position,long tick){}
     private final Map<UUID,FootSample> footsteps=new HashMap<>();
     record HeardStep(ServerPlayer player,Vec3 position){}
-    PursuerSensors(ListeningEntity mob){this.mob=mob;}
+    PursuerSensors(ListeningEntity mob){this.mob=mob;samples.defaultReturnValue(-1);}
 
     private boolean clearRay(Vec3 end){
         return mob.level().clip(new ClipContext(mob.getEyePosition(),end,ClipContext.Block.COLLIDER,
@@ -53,16 +56,17 @@ final class PursuerSensors {
         Vec3 unit=direction.normalize();
         double dot=direction.lengthSqr()<0.000001?1:Math.max(unit.dot(headForward),unit.dot(bodyForward));
         // At close range peripheral awareness does not depend on the animated head yaw.
-        return distance<=36?visibleBody(p):PursuerPerception.canAcquire(false,true,distance,visibleBody(p),dot);
+        return (distance<=36||dot>=PursuerHuntRules.VISION_DOT)&&visibleBody(p);
     }
     /** Keep a confirmed target while actually visible. A heard identity alone is not confirmation. */
     ServerPlayer visualTarget(ServerPlayer tracked,ServerPlayer heard,boolean scan,Predicate<ServerPlayer> eligible){
         if(track(tracked,eligible))return tracked;
-        if(acquire(heard,eligible))return heard;
+        if(heard!=tracked&&acquire(heard,eligible))return heard;
         if(!scan||mob.acousticOnly()||!(mob.level() instanceof ServerLevel level))return null;
         ServerPlayer best=null;
         double nearest=Double.POSITIVE_INFINITY;
         for(ServerPlayer p:level.players()){
+            if(p==heard||p==tracked)continue;
             double d=mob.distanceToSqr(p);
             if(d<nearest&&acquire(p,eligible)){nearest=d;best=p;}
         }
@@ -79,16 +83,16 @@ final class PursuerSensors {
             if(!eligible.test(p))continue;
             Vec3 position=p.position();
             double distance=mob.position().distanceTo(position);
-            if(distance>PursuerHuntRules.ACTION_HEARING)continue;
+            if(distance>PursuerHuntRules.ACTION_HEARING*mob.hearingMultiplier())continue;
             UUID id=p.getUUID();present.add(id);
             FootSample prior=footsteps.put(id,new FootSample(position,now));
             if(prior==null||now-prior.tick()<1||now-prior.tick()>PursuerHuntRules.HEARING_SAMPLE_TICKS+2)continue;
             Vec3 delta=position.subtract(prior.position());
             // Server onGround may briefly be false at steps/slabs. Verify physical support as a fallback.
-            boolean supported=p.onGround()||!level.noCollision(p,p.getBoundingBox().move(0,-0.16,0));
+            boolean supported=p.onGround()||level.getBlockCollisions(p,p.getBoundingBox().move(0,-0.16,0)).iterator().hasNext();
             if(Math.abs(delta.y)>1.5||!PursuerPerception.walkingSample(true,p.isShiftKeyDown(),
                     supported&&!p.getAbilities().flying&&!p.isPassenger(),delta.horizontalDistanceSqr()))continue;
-            int range=PursuerHuntRules.hearingRange(true,p.isSprinting());
+            double range=PursuerHuntRules.hearingRange(true,p.isSprinting())*mob.hearingMultiplier();
             if(distance<best&&PursuerPerception.canHear(true,true,distance,range)){
                 nearest=new HeardStep(p,position);best=distance;
             }
@@ -96,27 +100,37 @@ final class PursuerSensors {
         footsteps.keySet().retainAll(present);
         return nearest;
     }
-    int light(BlockPos pos){
+    // A sweep repeatedly crosses the same columns. Keep the hit path free
+    // of bound method references, boxed keys and temporary BlockPos objects.
+    private int light(long key){
         long now=mob.level().getGameTime();
         if(now!=sampleTick){samples.clear();sampleTick=now;}
-        return samples.computeIfAbsent(pos.immutable(),this::sample);
+        int known=samples.get(key);
+        if(known>=0)return known;
+        int value=sample(BlockPos.of(key));
+        if(samples.size()<4096)samples.put(key,value);
+        return value;
     }
     private int sample(BlockPos pos){
         if(!(mob.level() instanceof ServerLevel level)||!level.hasChunkAt(pos))return DarknessRuntime.safeLightThreshold();
-        return DarknessRules.effectiveLight(FunctionalDynamicLight.blockLight(level,pos),
+        return DarknessRules.effectiveLight(FunctionalDynamicLight.blockLight(level,pos,items),
                 level.getBrightness(LightLayer.SKY,pos),level.getDayTime());
     }
-    int light(Vec3 pos){
-        return Math.max(light(BlockPos.containing(pos.x,pos.y,pos.z)),light(BlockPos.containing(pos.x,pos.y+1,pos.z)));
+    private int column(double x,double y,double z){
+        int bx=Mth.floor(x),by=Mth.floor(y),bz=Mth.floor(z);
+        return Math.max(light(BlockPos.asLong(bx,by,bz)),light(BlockPos.asLong(bx,by+1,bz)));
     }
+    int light(Vec3 pos){return column(pos.x,pos.y,pos.z);}
+    double lightRadius(){return Math.max(.15,mob.getBbWidth()*.5-.04);}
     int bodyLight(Vec3 pos){
-        double r=Math.max(0.15,mob.getBbWidth()*0.5-0.04);
+        double r=lightRadius();
         int value=light(pos);
-        for(double x:new double[]{-r,r})for(double z:new double[]{-r,r})
-            value=Math.max(value,light(pos.add(x,0,z)));
-        return value;
+        value=Math.max(value,column(pos.x-r,pos.y,pos.z-r));
+        value=Math.max(value,column(pos.x-r,pos.y,pos.z+r));
+        value=Math.max(value,column(pos.x+r,pos.y,pos.z-r));
+        return Math.max(value,column(pos.x+r,pos.y,pos.z+r));
     }
     int playerLight(ServerPlayer p){
-        return Math.max(light(p.blockPosition()),light(BlockPos.containing(p.getEyePosition())));
+        return Math.max(light(p.blockPosition().asLong()),light(BlockPos.containing(p.getEyePosition()).asLong()));
     }
 }

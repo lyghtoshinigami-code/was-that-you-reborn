@@ -23,6 +23,7 @@ import wasthatyou.darkness.DarknessDomain;
 
 public final class DarknessClient implements ClientModInitializer {
     private static boolean active,debugVisible;
+    static boolean contactDebug() { return debugVisible; }
     private static DarknessPayload latest;
     private static KeyMapping debugKey;
     private static int exposure;
@@ -72,6 +73,8 @@ public final class DarknessClient implements ClientModInitializer {
             TerrorFeedback.tick(audioExposure,terrorSounds&&(latest==null||!latest.physical()));
             PresenceVisuals.tick(latest,shownExposure,terrorSounds);
         });
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(PostGrabEffects::tick);
+        HudRenderCallback.EVENT.register((graphics,delta)->PostGrabEffects.render(graphics,visualMode));
         HudRenderCallback.EVENT.register((graphics, deltaTracker) -> {renderWarning(graphics);renderDebug(graphics);});
     }
 
@@ -139,8 +142,10 @@ public final class DarknessClient implements ClientModInitializer {
 
     public static double visualExposure() { return inActiveWorld() ? shownExposure : 0; }
 
+    static boolean grabVisuals(){return !visualMode.equals("off");}
     public static boolean terrorSoundsEnabled(){return terrorSounds;}
-    public static float worldSoundGain() {
+    public static float worldSoundGain(){return baseWorldSoundGain()*(terrorSounds?PostGrabEffects.gain():1f);}
+    private static float baseWorldSoundGain() {
         if(terrorSounds&&inActiveWorld()&&EncounterClient.silence())return 1.55f;
         return terrorSounds && inActiveWorld() ? Math.min((float)TerrorCues.worldGain(shownExposure),TerrorFeedback.roarBackgroundGain()) : 1;
     }
@@ -148,6 +153,7 @@ public final class DarknessClient implements ClientModInitializer {
         return terrorSounds&&inActiveWorld()?TerrorFeedback.challengeGain():1.0f;
     }
     public static float tremorStrength() {
+        if(terrorTremor&&visualMode.equals("full")&&PostGrabEffects.active())return PostGrabEffects.shake();
         return terrorTremor && visualMode.equals("full") && inActiveWorld()
                 ? (float)TerrorCues.tremor(shownExposure) : 0;
     }

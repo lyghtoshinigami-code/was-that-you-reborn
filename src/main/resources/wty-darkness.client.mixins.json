@@ -7,6 +7,7 @@
     "LightTextureMixin",
     "NightAtmosphereMixin",
     "TerrorSoundMixin",
+    "PursuerContactBufferMixin",
     "TerrorCameraMixin",
     "TerrorHandsMixin",
     "TerrorPlayerMixin",

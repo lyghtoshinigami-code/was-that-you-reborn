@@ -10,13 +10,16 @@ public final class PursuerHuntRules {
     public static final double ROAR_RANGE=10.0;
     public static final double VISION_DOT=-0.25; // broad peripheral vision, not vision directly behind
     public static final int HEARING_SAMPLE_TICKS=2;
+    public static final double UPRIGHT_HEARING_MULTIPLIER=2.0;
+    public static double hearingMultiplier(boolean listeningUpright){return listeningUpright?UPRIGHT_HEARING_MULTIPLIER:1.0;}
     public static int hearingRange(boolean step,boolean sprinting){return step&&!sprinting?STEP_HEARING:ACTION_HEARING;}
     public static final int ATTACK_COOLDOWN=24, REPATH_TICKS=5;
     public static final double V9_STEP_HEIGHT=1.0;
     public static final int SWIPE_TICKS=32,IMPACT_TICK=13;
     public static boolean impact(int remaining){return remaining==SWIPE_TICKS-IMPACT_TICK;}
+    static final double SWIPE_MAX_BOTTOM=2.0;
     public static boolean swipe(double horizontalSquared,double bottom,double top,double facingDot){
-        return horizontalSquared>=0&&horizontalSquared<=9&&bottom<=2&&top>=-0.35
+        return horizontalSquared>=0&&horizontalSquared<=9&&bottom<=SWIPE_MAX_BOTTOM&&top>=-0.35
             &&(horizontalSquared<=0.16||facingDot>=0.10);
     }
     private PursuerHuntRules(){}
