@@ -192,13 +192,32 @@ public final class OtherPresenceEvents {
     private static void tick(MinecraftServer s){
         PresenceSoloChunks.tick();
         var l=s.overworld();
-        if(pendingSurvivalPlaytest){
-            for(ServerPlayer player:l.players()){
-                if(!eligible(player)||player.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL)continue;
-                pendingSurvivalPlaytest=false;
-                if(PresenceMemory.get(l).autoOwner()==null)enableAuto(player,player.createCommandSourceStack());
-                break;
+        if(!s.isDedicatedServer() && Boolean.getBoolean("wty.otherSurvivalPlaytest")){
+            if(pendingSurvivalPlaytest && l.getGameTime()%40==0){
+                for(ServerPlayer player:l.players()){
+                    if(!eligible(player)||player.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL)continue;
+                    String marker="wty.smartOtherStarted";
+                    if(player.getTags().contains(marker)){pendingSurvivalPlaytest=false;break;}
+                    for(int attempt=0;attempt<12;attempt++){
+                        var column=player.blockPosition().offset(l.random.nextInt(65)-32,0,l.random.nextInt(65)-32);
+                        if(!l.hasChunkAt(column))continue;
+                        var ground=l.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,column);
+                        var pos=Vec3.atBottomCenterOf(ground);
+                        if(player.distanceToSqr(pos)<256||!validGround(l,ground)||otherPlayerSees(l,null,pos))continue;
+                        try{
+                            var source=player.createCommandSourceStack().withPermission(2).withPosition(pos);
+                            int result=s.getCommands().getDispatcher().execute("wtylab spawn other",source);
+                            if(result>0){player.addTag(marker);pendingSurvivalPlaytest=false;}
+                        }catch(com.mojang.brigadier.exceptions.CommandSyntaxException ex){
+                            org.slf4j.LoggerFactory.getLogger("WTY").error("Smart NPC spawn failed",ex);
+                            pendingSurvivalPlaytest=false;
+                        }
+                        break;
+                    }
+                    break;
+                }
             }
+            return;
         }
         if(tickAuto(s,l)){wasBusy=true;return;}
         if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()){wasBusy=true;return;}

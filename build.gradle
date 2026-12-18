@@ -195,3 +195,33 @@ apply from: 'gradle/wty-sound-physics.gradle'
 if (providers.gradleProperty("pursuerLab").isPresent()) {
     apply from: "gradle/pursuer-lab.gradle"
 }
+
+if (otherSurvivalPlaytest) {
+    sourceSets.main.java.srcDir 'autonomy-lab/src/smartnpc/java'
+    dependencies {
+        modImplementation 'maven.modrinth:TDrjCMDo:vcWXOzhc'
+        modRuntimeOnly 'maven.modrinth:forge-config-api-port:N5qzq0XV'
+        runtimeOnly 'com.electronwill.night-config:core:3.8.0'
+        runtimeOnly 'com.electronwill.night-config:toml:3.8.0'
+    }
+    tasks.named('processResources') {
+        from('autonomy-lab/src/smartnpc/resources') { exclude 'fabric.mod.json' }
+        doLast {
+            def metadata = new File(destinationDir, 'fabric.mod.json')
+            def mod = new groovy.json.JsonSlurper().parse(metadata)
+            mod.entrypoints.main.add('wasthatyou.lab.smartnpc.PersonaLab')
+            mod.mixins.add('wty-smartnpc-lab.mixins.json')
+            mod.depends.smart_npc = '2.0.8'
+            metadata.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(mod))
+        }
+    }
+    tasks.register('prepareSmartOtherConfig', Copy) {
+        from 'autonomy-lab/smartnpc-wty-v2-config'
+        into 'run-other-survival/config'
+        eachFile { entry ->
+            if (new File(destinationDir, entry.path).exists()) entry.exclude()
+        }
+    }
+    tasks.named('runClient') { dependsOn 'prepareSmartOtherConfig' }
+}
+tasks.named('processResources') { inputs.property 'smartOtherPlaytest', otherSurvivalPlaytest }
