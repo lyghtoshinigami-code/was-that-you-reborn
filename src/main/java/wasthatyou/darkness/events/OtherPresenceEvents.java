@@ -17,10 +17,10 @@ import wasthatyou.darkness.DarknessRuntime;
 public final class OtherPresenceEvents {
     private static long next,nextAuto;
     private static int last=-1;
-    private static boolean wasBusy;
+    private static boolean wasBusy, pendingSurvivalPlaytest;
     private OtherPresenceEvents(){}
     public static void initialize(){
-        ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;nextAuto=0;});
+        ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;nextAuto=0;pendingSurvivalPlaytest=!s.isDedicatedServer()&&Boolean.getBoolean("wty.otherSurvivalPlaytest");});
         ServerTickEvents.END_SERVER_TICK.register(OtherPresenceEvents::tick);
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((entity,level)->PresenceHostileTargets.install(entity));
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,blockEntity)->{
@@ -192,6 +192,14 @@ public final class OtherPresenceEvents {
     private static void tick(MinecraftServer s){
         PresenceSoloChunks.tick();
         var l=s.overworld();
+        if(pendingSurvivalPlaytest){
+            for(ServerPlayer player:l.players()){
+                if(!eligible(player)||player.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL)continue;
+                pendingSurvivalPlaytest=false;
+                if(PresenceMemory.get(l).autoOwner()==null)enableAuto(player,player.createCommandSourceStack());
+                break;
+            }
+        }
         if(tickAuto(s,l)){wasBusy=true;return;}
         if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()){wasBusy=true;return;}
         if(wasBusy){wasBusy=false;schedule(l);return;}

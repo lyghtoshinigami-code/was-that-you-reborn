@@ -57,12 +57,15 @@ if (!(wtyRecognizer in ["whisper", "parakeet"])) {
     throw new GradleException("wtyRecognizer must be whisper or parakeet")
 }
 
+def otherSurvivalPlaytest = providers.gradleProperty("otherSurvivalPlaytest").map { it.toBoolean() }.orElse(false).get()
+
 loom {
 
 	runs {
 		client {
 			// Preserve the existing run/saves directory across launches.
-			runDirectory = file("run")
+			runDirectory = file(otherSurvivalPlaytest ? "run-other-survival" : "run")
+			if (otherSurvivalPlaytest) vmArg("-Dwty.otherSurvivalPlaytest=true")
 			programArguments.addAll(["--username", wtyDevUsername, "--uuid", wtyDevUuid])
 			vmArg("-Dwasthatyou.voice.whisperModel=" + wtyWhisperModel)
 			vmArg("-Dwasthatyou.voice.recognizer=" + wtyRecognizer)
