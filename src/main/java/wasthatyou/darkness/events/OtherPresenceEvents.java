@@ -134,7 +134,19 @@ public final class OtherPresenceEvents {
         if(p==null||!p.isAlive())return true;
         var existing=trainingBody(p);
         if(existing!=null){
-            if(!existing.soloActive()&&existing.level()==p.level())existing.soloMode(p,true);
+            if(existing.level()==p.level()){
+                if(!existing.soloActive())existing.soloMode(p,true);
+                if(existing.distanceToSqr(p)>48*48 && !existing.isPassenger() && !existing.isVehicle()){
+                    Vec3 spot=concealed(p.serverLevel(),existing.position(),existing,p)
+                            ? nearbyCover(p,existing) : null;
+                    if(spot!=null){
+                        existing.getNavigation().stop();
+                        existing.teleportTo(spot.x,spot.y,spot.z);
+                        existing.setDeltaMovement(Vec3.ZERO);
+                        existing.fallDistance=0;
+                    }else existing.getNavigation().moveTo(p,1.0);
+                }
+            }
             return true;
         }
         if(ManifestationController.free()&&!BlackoutEvents.eventActive())spawnCuriosityTest(p,true,true);
@@ -218,13 +230,60 @@ public final class OtherPresenceEvents {
             if(l.hasChunkAt(b)&&!l.getBlockState(b).getCollisionShape(l,b).isEmpty())return true;
         }return false;
     }
+    private static boolean concealed(ServerLevel level,Vec3 pos,OtherPresenceEntity mob,ServerPlayer owner){
+        double r=mob.getBbWidth()*.5,h=mob.getBbHeight();
+        for(var viewer:level.players()){
+            if(!viewer.isAlive()||(viewer!=owner&&viewer.distanceToSqr(pos)>128*128))continue;
+            Vec3 eye=viewer.getEyePosition();
+            for(int camera:new int[]{0,-4,4}){
+                Vec3 end=eye.add(viewer.getLookAngle().scale(camera));
+                Vec3 origin=camera==0?eye:level.clip(new ClipContext(eye,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,viewer)).getLocation().lerp(eye,.02);
+                for(double y:new double[]{.05,h*.5,h-.02}){
+                    if(ray(level,origin,pos.add(0,y,0),viewer))return false;
+                    for(int x:new int[]{-1,1})for(int z:new int[]{-1,1})
+                        if(ray(level,origin,pos.add(x*r,y,z*r),viewer))return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static Vec3 nearbyCover(ServerPlayer owner,OtherPresenceEntity mob){
+        var level=owner.serverLevel();
+        double start=level.random.nextDouble()*Math.PI*2;
+        for(int i=0;i<32;i++){
+            double angle=start+i*2.399963;
+            int radius=25+level.random.nextInt(15);
+            BlockPos column=BlockPos.containing(owner.position().add(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
+            for(int dy:new int[]{0,1,-1,2,-2,3,-3,4,-4,6,-6}){
+                BlockPos q=column.above(dy);
+                if(!validGround(level,q))continue;
+                Vec3 pos=Vec3.atBottomCenterOf(q);
+                var box=mob.getBoundingBox().move(pos.subtract(mob.position()));
+                if(level.getWorldBorder().isWithinBounds(box)&&level.noCollision(mob,box)
+                        &&!level.containsAnyLiquid(box)&&concealed(level,pos,mob,owner))return pos;
+            }
+        }
+        return null;
+    }
+
     private static boolean spawnCuriosityTest(ServerPlayer p,boolean training){return spawnCuriosityTest(p,training,false);}
     private static boolean spawnCuriosityTest(ServerPlayer p,boolean training,boolean automatic){
         var l=p.serverLevel();
         if(BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator()&&!automatic)return false;
-        // Automatic spawn never replaces a living manifestation.
-        if(automatic){if(!ManifestationController.free())return false;}
-        else ManifestationController.stop();
+        if(automatic){
+            if(!ManifestationController.free())return false;
+            var mob=EncounterEntities.OTHER.create(l);
+            if(mob==null)return false;
+            Vec3 pos=nearbyCover(p,mob);
+            if(pos==null){mob.discard();return false;}
+            mob.moveTo(pos.x,pos.y,pos.z,p.getYRot(),0);
+            mob.configure(p,PresenceRules.Mode.CURIOSITY,2400,null);
+            mob.enableAutonomousTraining();
+            if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){schedule(l);return true;}
+            mob.discard();return false;
+        }
+        ManifestationController.stop();
         Vec3 forward=p.getLookAngle().multiply(1,0,1).normalize();
         if(forward.lengthSqr()<0.01)forward=new Vec3(0,0,1);
         for(int radius:new int[]{5,7,3,10,15})for(int i=0;i<16;i++){
@@ -239,7 +298,7 @@ public final class OtherPresenceEvents {
                 mob.moveTo(pos.x,pos.y,pos.z,(float)Math.toDegrees(Math.atan2(-(p.getX()-pos.x),p.getZ()-pos.z)),0);
                 if(!l.noCollision(mob)||l.containsAnyLiquid(mob.getBoundingBox())){mob.discard();continue;}
                 mob.configure(p,PresenceRules.Mode.CURIOSITY,2400,null);
-                if(automatic)mob.enableAutonomousTraining();else if(training)mob.enableTraining();
+                if(training)mob.enableTraining();
                 if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){
                     schedule(l);OtherPresenceConfig.log((automatic?"AUTONOMOUS AUTO":"CURIOSITY TEST")+" spawned at "+q);return true;
                 }
