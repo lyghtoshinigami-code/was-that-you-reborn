@@ -206,8 +206,8 @@ if (otherSurvivalPlaytest) {
     }
     tasks.named('processResources') {
         from('autonomy-lab/src/smartnpc/resources') { exclude 'fabric.mod.json' }
-        doLast {
-            def metadata = new File(destinationDir, 'fabric.mod.json')
+        doLast { task ->
+            def metadata = new File(task.destinationDir, 'fabric.mod.json')
             def mod = new groovy.json.JsonSlurper().parse(metadata)
             mod.entrypoints.main.add('wasthatyou.lab.smartnpc.PersonaLab')
             mod.mixins.add('wty-smartnpc-lab.mixins.json')
@@ -215,11 +215,12 @@ if (otherSurvivalPlaytest) {
             metadata.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(mod))
         }
     }
+    def smartConfigDir = file('run-other-survival/config')
     tasks.register('prepareSmartOtherConfig', Copy) {
         from 'autonomy-lab/smartnpc-wty-v2-config'
-        into 'run-other-survival/config'
+        into smartConfigDir
         eachFile { entry ->
-            if (new File(destinationDir, entry.path).exists()) entry.exclude()
+            if (new File(smartConfigDir, entry.path).exists()) entry.exclude()
         }
     }
     tasks.named('runClient') { dependsOn 'prepareSmartOtherConfig' }
