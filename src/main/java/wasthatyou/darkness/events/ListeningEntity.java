@@ -560,6 +560,8 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
     private BlackoutRegion bounds;
     private boolean temporary,natural;
     private UUID nightOwner;
+    private boolean nightOrigin;
+    private int nightThreatTicks;
     private double nightOrbitAngle;
     private int nightOrbitStep,nextObservation,observeUntil;
     private Vec3 observationPoint;
@@ -599,7 +601,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         return true;
     }
     boolean nightPatrol(){return nightOwner!=null;}
+    boolean nightEncounter(){return nightOrigin;}
     void beginNightPatrol(ServerPlayer owner){
+        nightOrigin=true;nightThreatTicks=0;
         nightOwner=owner.getUUID();
         nextObservation=tickCount+60;
         nightOrbitAngle=Math.atan2(getZ()-owner.getZ(),getX()-owner.getX());
@@ -779,8 +783,9 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
             Vec3 delta=gazePoint.subtract(getEyePosition());
             if(delta.horizontalDistanceSqr()>0.0001){
                 yaw=Mth.clamp(Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(-delta.x,delta.z))-yBodyRot),-65f,65f);
-                pitch=Mth.clamp((float)-Math.toDegrees(Math.atan2(delta.y,delta.horizontalDistance())),-35f,45f);
             }
+            pitch=Mth.clamp((float)-Math.toDegrees(Math.atan2(delta.y,Math.max(0.001,delta.horizontalDistance()))),
+                    nightPatrol()?-55f:-35f,nightPatrol()?60f:45f);
         }
         entityData.set(GAZE_YAW,PursuerMotionPolicy.approach(gazeYaw(),yaw,8));
         entityData.set(GAZE_PITCH,PursuerMotionPolicy.approach(gazePitch(),pitch,6));
@@ -1551,26 +1556,57 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
         if(TRACE_MOTION)System.out.println("[WTY PURSUER ROUTE] reject="+routeRejection+" from="+check.from()+" to="+check.to());
     }
     private void patrol(){roam(null);}
+    private void faceNightOwner(ServerPlayer owner){
+        Vec3 delta=owner.position().subtract(position());
+        if(delta.horizontalDistanceSqr()>0.01){
+            float goal=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+            float yaw=getYRot()+Mth.clamp(Mth.wrapDegrees(goal-getYRot()),-10f,10f);
+            setYRot(yaw);setYBodyRot(yaw);setYHeadRot(yaw);
+        }
+        lookAtEvidence(owner.getEyePosition());
+    }
     private void tickNightPatrol(){
         var server=(ServerLevel)level();
         var owner=server.getServer().getPlayerList().getPlayer(nightOwner);
         if(owner==null||owner.level()!=level()||!owner.isAlive()||owner.isSleeping()
                 ||!NocturnalPresenceRules.night(server.getDayTime())){discard();return;}
-        // This is ambient staging, not target acquisition: no sensory memory or attacks.
+        // Orbit normally, but a nearby visible player can provoke a real hunt.
         entityData.set(VISUAL_CONFIRMED,false);entityData.set(EYE_LEVEL,0);
         entityData.set(INVESTIGATING,false);entityData.set(V9_STALKING,true);
         setRunIntent(false);updateRoamMotion();
         if(shortDropGoal!=null)return;
         Vec3 anchor=owner.position();
         double distance=position().subtract(anchor).horizontalDistance();
+        double actualDistance=distanceTo(owner);
+        boolean clear=hasLineOfSight(owner);
+        boolean close=NocturnalPresenceRules.closeFocus(actualDistance,clear);
+        int repel=PursuerAdaptation.repelThreshold();
+        int safe=PursuerLightRules.huntTolerance(PursuerAdaptation.tolerance(server),repel,false);
+        int ownLight=bodyLight(position());
+        boolean vulnerable=close&&validPlayer(owner)&&inside(anchor)
+                &&!PursuerLightRules.directlyRepelled(ownLight,repel)
+                &&PursuerLightRules.canAttack(ownLight,playerLight(owner),safe);
+        nightThreatTicks=NocturnalPresenceRules.threatTicks(nightThreatTicks,close,vulnerable);
+        if(close){
+            // Close encounters bypass the ordinary observation cooldown.
+            observationPoint=owner.getEyePosition();observeUntil=tickCount+40;
+            nextObservation=observeUntil+100;
+            roamGoal=null;holdPosition();faceNightOwner(owner);
+            if(NocturnalPresenceRules.readyToHunt(nightThreatTicks)){
+                nightOwner=null;nightThreatTicks=0;observationPoint=null;
+                entityData.set(V9_STALKING,false);entityData.set(VISUAL_CONFIRMED,true);
+                rememberSight(owner);
+            }
+            return;
+        }
         if(!observing()&&tickCount>=nextObservation&&tickCount%10==0)observeNight(owner);
-        if(observing()&&distance>=5&&distance<=18&&hasLineOfSight(owner)){
-            holdPosition();
-            if(v10Model())lookAtEvidence(owner.getEyePosition());
-            else if(!v10Model())getLookControl().setLookAt(observationPoint.x,observationPoint.y,observationPoint.z,12,10);
+        if(observing()&&actualDistance<=18&&clear){
+            observationPoint=owner.getEyePosition();
+            roamGoal=null;holdPosition();faceNightOwner(owner);
             return;
         }
         observationPoint=null;
+        if(clear&&actualDistance<=18&&v10Model())lookAtEvidence(owner.getEyePosition());
         if(continueEdgeEscape())return;
         if(roamGoal!=null&&!getNavigation().isDone()&&roamStall<PursuerRoutePolicy.STALL_TICKS
                 &&roamGoal.subtract(anchor).horizontalDistance()<=20
@@ -1600,9 +1636,24 @@ public final class ListeningEntity extends PathfinderMob implements GeoEntity {
                 }
             }
         }
-        // If the player is inside a sealed structure or a narrow passage, keep
-        // wandering along reachable ground rather than standing still or teleporting.
-        roamRetry=0;roam(null);
+        // A blocked orbit must not become unrestricted wandering away from the owner.
+        // Try short local legs that stay nearby (or reduce separation if already far).
+        for(int i=0;i<4;i++){
+            double angle=nightOrbitAngle+i*Math.PI/2;
+            Vec3 point=position().add(Math.cos(angle)*4,0,Math.sin(angle)*4);
+            double separation=point.subtract(anchor).horizontalDistance();
+            if(separation>20&&separation>=distance)continue;
+            Path path=route(point);
+            if(path==null)continue;
+            Vec3 end=PursuerTerrain.groundPoint(this,path.getEntityPosAtNode(this,path.getNodeCount()-1));
+            double endDistance=end.subtract(anchor).horizontalDistance();
+            if(endDistance>20&&endDistance>=distance||end.distanceToSqr(position())<4)continue;
+            if(followRoute(path,PursuerHuntRules.PATROL_SPEED)){
+                roamGoal=end;roamStall=0;nightOrbitAngle=angle;return;
+            }
+        }
+        holdPosition();roamRetry=tickCount+NocturnalPresenceRules.RETRY_TICKS;
+        if(clear&&actualDistance<=18)faceNightOwner(owner);
     }
     private void clearBoundary(){
         boundaryAge=nextBoundaryRoute=0;boundaryAnchor=lastBoundaryGoal=null;lastBoundaryPosition=null;

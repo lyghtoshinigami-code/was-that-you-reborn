@@ -29,7 +29,7 @@ public final class PursuerManifestations {
             boolean end=server.getPlayerList().getPlayer(entry.getKey())!=p||!p.isAlive()||p.isCreative()||p.isSpectator()
                     ||p.isSleeping()||p.hasDisconnected()||p.level()!=e.entity().level()
                     ||p.distanceToSqr(e.entity())>(e.entity().repelling()?32*32:PursuerHuntRules.ROAM_RADIUS*PursuerHuntRules.ROAM_RADIUS)||!e.entity().isAlive()||BlackoutEvents.suppresses(p)
-                    ||e.entity().nightPatrol()&&!NocturnalPresenceRules.night(p.serverLevel().getDayTime());
+                    ||e.entity().nightEncounter()&&!NocturnalPresenceRules.night(p.serverLevel().getDayTime());
             if(end)e.entity().discard();
             else if(!e.entity().repelling())e.entity().followRegion(p);
             return end;
