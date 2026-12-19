@@ -64,7 +64,7 @@ loom {
 	runs {
 		client {
 			// Preserve the existing run/saves directory across launches.
-			runDirectory = file(otherSurvivalPlaytest ? "run-other-survival" : "run")
+			runDirectory = file(otherSurvivalPlaytest ? "run-other-psychological" : "run")
 			if (otherSurvivalPlaytest) vmArg("-Dwty.otherSurvivalPlaytest=true")
 			programArguments.addAll(["--username", wtyDevUsername, "--uuid", wtyDevUuid])
 			vmArg("-Dwasthatyou.voice.whisperModel=" + wtyWhisperModel)
@@ -94,7 +94,7 @@ dependencies {
 
 	// Experimental external survival engine: exact Fabric 1.21.1 release matching inspected upstream source.
 	modImplementation "curse.maven:playerengine-1322604:7542788"
-	modImplementation "dev.architectury:architectury-fabric:${otherSurvivalPlaytest ? '13.0.11' : '13.0.8'}"
+	modImplementation "dev.architectury:architectury-fabric:13.0.8"
 
 	// Pursuer V5.1: pinned GeckoLib 4.9.2, Fabric 1.21.1
 	modImplementation "maven.modrinth:8BmcQJ2H:dnJdtm0u"
@@ -196,33 +196,3 @@ if (providers.gradleProperty("pursuerLab").isPresent()) {
     apply from: "gradle/pursuer-lab.gradle"
 }
 
-if (otherSurvivalPlaytest) {
-    sourceSets.main.java.srcDir 'autonomy-lab/src/smartnpc/java'
-    dependencies {
-        modImplementation 'maven.modrinth:TDrjCMDo:vcWXOzhc'
-        modRuntimeOnly 'maven.modrinth:forge-config-api-port:N5qzq0XV'
-        runtimeOnly 'com.electronwill.night-config:core:3.8.0'
-        runtimeOnly 'com.electronwill.night-config:toml:3.8.0'
-    }
-    tasks.named('processResources') {
-        from('autonomy-lab/src/smartnpc/resources') { exclude 'fabric.mod.json' }
-        doLast { task ->
-            def metadata = new File(task.destinationDir, 'fabric.mod.json')
-            def mod = new groovy.json.JsonSlurper().parse(metadata)
-            mod.entrypoints.main.add('wasthatyou.lab.smartnpc.PersonaLab')
-            mod.mixins.add('wty-smartnpc-lab.mixins.json')
-            mod.depends.smart_npc = '2.0.8'
-            metadata.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(mod))
-        }
-    }
-    def smartConfigDir = file('run-other-survival/config')
-    tasks.register('prepareSmartOtherConfig', Copy) {
-        from 'autonomy-lab/smartnpc-wty-v2-config'
-        into smartConfigDir
-        eachFile { entry ->
-            if (new File(smartConfigDir, entry.path).exists()) entry.exclude()
-        }
-    }
-    tasks.named('runClient') { dependsOn 'prepareSmartOtherConfig' }
-}
-tasks.named('processResources') { inputs.property 'smartOtherPlaytest', otherSurvivalPlaytest }

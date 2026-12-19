@@ -2388,6 +2388,26 @@ public final class OtherPresenceEntity extends PathfinderMob implements
             case NONE -> {}
         }
     }
+    // Bounded native encounters: observation and learned imitation, not a survival planner.
+    private void psychologicalTick(ServerLevel level,ServerPlayer p){
+        if(p==null)return;
+        if(directlySeen(p)||distanceToSqr(p)<64){
+            cancelWood(level);
+            planPhase="psychological_retreat";
+            curiosity.action=PresenceCuriosity.Action.RETREAT;
+            curiosity.nextDecision=age+100;
+            if(getNavigation().isDone()&&age%20==0)moveHidden(level);
+            return;
+        }
+        if(PursuerAdaptation.day(level)<7){
+            planPhase="psychological_watch";
+            if(hasLineOfSight(p))lookAtPoint(p.getEyePosition());
+            if(age%100==0&&getNavigation().isDone()&&!hasLineOfSight(p))moveHidden(level);
+            return;
+        }
+        curiosityTick(level,p);
+    }
+
     private void curiosityTick(ServerLevel level,ServerPlayer p){
         boolean seen=directlySeen(p);
         var memory=PresenceMemory.get(level);
@@ -2624,7 +2644,8 @@ public final class OtherPresenceEntity extends PathfinderMob implements
             if(training){visionDark=!lit(level,BlockPos.containing(getEyePosition()));temperament.tick(this,level,p,age,visionDark);}
             if(training)trainingTick(level,p);
             else {
-                if(!survival.autonomous(this,level,inventory,p,age,false))curiosityTick(level,p);
+                if(Boolean.getBoolean("wty.otherSurvivalPlaytest"))psychologicalTick(level,p);
+                else if(!survival.autonomous(this,level,inventory,p,age,false))curiosityTick(level,p);
                 if(age%10==0)equipObservedTorch(level,p);
             }
             if(externalEnabled()){flushCarried();return;}
@@ -2640,7 +2661,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         if(exiting&&woodTarget!=null)cancelWood(level);
         if(mode==PresenceRules.Mode.PERIPHERAL&&!exiting){
             getNavigation().stop();if(directlySeen(p))looked++;else looked=0;
-            if(looked>=2){OtherPresenceConfig.log("PERIPHERAL noticed");discard();return;}
+            if(looked>=2){OtherPresenceConfig.log("PERIPHERAL noticed");if(Boolean.getBoolean("wty.otherSurvivalPlaytest"))requestExit();else {discard();return;}}
         }
         if(mode==PresenceRules.Mode.PASSING&&age==1&&passingPath!=null&&!exiting){
             if(!getNavigation().moveTo(passingPath,1.2))requestExit();
