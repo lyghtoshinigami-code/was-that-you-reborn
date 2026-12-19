@@ -25,6 +25,7 @@ class RebornAdvancementAssetsTest {
     @Test void everyIconAndTranslationResolves()throws Exception{
         var en=json("assets/"+NS+"/lang/en_us.json");
         var pt=json("assets/"+NS+"/lang/pt_br.json");
+        var atlas=json("assets/minecraft/atlases/blocks.json").getAsJsonArray("sources");
         for(String id:IDS){
             var a=json("data/"+NS+"/advancement/reborn/"+id+".json");
             var display=a.getAsJsonObject("display");
@@ -44,8 +45,12 @@ class RebornAdvancementAssetsTest {
             assertTrue(pt.has("item."+NS+".icon_"+id),id);
             var model=json("assets/"+NS+"/models/item/icon_"+id+".json");
             String texture=model.getAsJsonObject("textures").get("layer0").getAsString();
-            assertEquals(NS+":item/advancement/"+id,texture);
-            try(var in=resource("assets/"+NS+"/textures/item/advancement/"+id+".png")){
+            assertEquals(NS+":item/icon_"+id,texture);
+            assertEquals(texture,model.getAsJsonObject("textures").get("particle").getAsString());
+            boolean stitched=false;
+            for(var source:atlas){var entry=source.getAsJsonObject();if(entry.get("resource").getAsString().equals(texture)&&entry.get("sprite").getAsString().equals(texture))stitched=true;}
+            assertTrue(stitched,id+" missing from atlas");
+            try(var in=resource("assets/"+NS+"/textures/item/icon_"+id+".png")){
                 var image=ImageIO.read(in);
                 assertNotNull(image,id);
                 assertEquals(32,image.getWidth(),id);

@@ -1,6 +1,7 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "was-that-you:item/advancement/something_is_wrong"
+    "layer0": "was-that-you:item/icon_something_is_wrong",
+    "particle": "was-that-you:item/icon_something_is_wrong"
   }
 }

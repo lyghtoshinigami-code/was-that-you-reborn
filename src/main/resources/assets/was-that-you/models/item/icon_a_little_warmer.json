@@ -1,6 +1,7 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "was-that-you:item/advancement/a_little_warmer"
+    "layer0": "was-that-you:item/icon_a_little_warmer",
+    "particle": "was-that-you:item/icon_a_little_warmer"
   }
 }

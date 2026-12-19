@@ -1,0 +1,64 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_a_little_warmer",
+      "sprite": "was-that-you:item/icon_a_little_warmer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_adaptation",
+      "sprite": "was-that-you:item/icon_adaptation"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_another_morning",
+      "sprite": "was-that-you:item/icon_another_morning"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_before_nightfall",
+      "sprite": "was-that-you:item/icon_before_nightfall"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_not_a_sound",
+      "sprite": "was-that-you:item/icon_not_a_sound"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_not_yet",
+      "sprite": "was-that-you:item/icon_not_yet"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_powerless",
+      "sprite": "was-that-you:item/icon_powerless"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_root",
+      "sprite": "was-that-you:item/icon_root"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_safe_for_now",
+      "sprite": "was-that-you:item/icon_safe_for_now"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_something_is_wrong",
+      "sprite": "was-that-you:item/icon_something_is_wrong"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_too_late",
+      "sprite": "was-that-you:item/icon_too_late"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "was-that-you:item/icon_under_the_weather",
+      "sprite": "was-that-you:item/icon_under_the_weather"
+    }
+  ]
+}

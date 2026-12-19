@@ -1,6 +1,7 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "was-that-you:item/advancement/too_late"
+    "layer0": "was-that-you:item/icon_too_late",
+    "particle": "was-that-you:item/icon_too_late"
   }
 }

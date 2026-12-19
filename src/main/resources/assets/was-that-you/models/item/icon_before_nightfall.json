@@ -1,6 +1,7 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "was-that-you:item/advancement/before_nightfall"
+    "layer0": "was-that-you:item/icon_before_nightfall",
+    "particle": "was-that-you:item/icon_before_nightfall"
   }
 }
