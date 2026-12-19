@@ -56,7 +56,7 @@ public final class OtherCuriosityGoal extends Goal {
     }
     @Override public void start() {
         until = npc.tickCount + 160;
-        nextAttempt = npc.tickCount + 900 + npc.getRandom().nextInt(601);
+        nextAttempt = npc.tickCount + 600 + npc.getRandom().nextInt(401);
         npc.setCurrentAiState("ai.player_npc.idle");
         npc.setCurrentAiDetail("WTY curiosity: observing region");
         if (path != null) {
@@ -72,7 +72,9 @@ public final class OtherCuriosityGoal extends Goal {
         return path == null || !npc.getNavigation().isDone();
     }
     @Override public void tick() {
-        npc.getLookControl().setLookAt(focus.x, focus.y + 1, focus.z, 25, 25);
+        var player = state.visiblePlayer(npc, (ServerLevel)npc.level());
+        Vec3 look = player != null ? player.getEyePosition() : focus.add(0,1,0);
+        npc.getLookControl().setLookAt(look.x, look.y, look.z, 25, 25);
     }
     @Override public void stop() {
         npc.getNavigation().stop();

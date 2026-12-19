@@ -50,6 +50,10 @@ public final class PersonaLab implements ModInitializer {
         }
     }
     @Override public void onInitialize() {
+        net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register((entity,source)->{
+            if (entity instanceof PlayerNpcEntity npc && npc.level() instanceof ServerLevel level)
+                SmartOtherDirector.died(npc,level.getServer());
+        });
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, be) -> {
             if (!(player instanceof ServerPlayer serverPlayer)) return;
             if (state.getBlock() instanceof CropBlock)
@@ -88,6 +92,11 @@ public final class PersonaLab implements ModInitializer {
     }
     private static int spawn(net.minecraft.commands.CommandSourceStack source, String name, String role)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        if ("other".equals(role) && Boolean.getBoolean("wty.otherSurvivalPlaytest")
+                && SmartOtherDirector.hasRecordedOther(source.getServer())) {
+            source.sendFailure(Component.literal("The persistent Other already exists (possibly unloaded)."));
+            return 0;
+        }
         for (ServerLevel level : source.getServer().getAllLevels())
             for (Entity e : level.getAllEntities())
                 if (e instanceof PlayerNpcEntity npc && npc.isAlive() && role.equals(role(npc))) {

@@ -194,6 +194,11 @@ public final class OtherPresenceEvents {
     private static long nextAmbient;
     private static void tick(MinecraftServer s){
         PresenceSoloChunks.tick();
+        if(Boolean.getBoolean("wty.otherSurvivalPlaytest")){
+            ManifestationController.stopAmbient();
+            wasthatyou.lab.smartnpc.SmartOtherDirector.tick(s);
+            return;
+        }
         var l=s.overworld();
         if(!Boolean.getBoolean("wty.otherSurvivalPlaytest")&&tickAuto(s,l)){ManifestationController.stopAmbient();return;}
         if(PursuerAdaptation.day(l)<2||!ManifestationController.ambientSlotFree()||l.getGameTime()<nextAmbient)return;

@@ -25,6 +25,10 @@ public final class OtherObjectives {
         if (!stone) job = PlayerNpcInterest.MINING;
         else if (food < 4 && npc.hasInterest(PlayerNpcInterest.FARMING)) job = PlayerNpcInterest.FARMING;
         else if (!iron) job = PlayerNpcInterest.MINING;
+        else if (Math.floorMod(day, 4) == 3 && ((MemoryAccess)npc).wty$memory().preference() != null) {
+            // Learned preference influences only an occasional day after basic survival.
+            job = PlayerNpcInterest.valueOf(((MemoryAccess)npc).wty$memory().preference().name());
+        }
         else if (Math.floorMod(day, 3) == 0) job = PlayerNpcInterest.BUILDING;
         else if (Math.floorMod(day, 3) == 1) job = PlayerNpcInterest.MINING;
         else job = PlayerNpcInterest.EXPLORING;

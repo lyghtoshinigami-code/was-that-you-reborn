@@ -94,7 +94,12 @@ dependencies {
 
 	// Experimental external survival engine: exact Fabric 1.21.1 release matching inspected upstream source.
 	modImplementation "curse.maven:playerengine-1322604:7542788"
-	modImplementation "dev.architectury:architectury-fabric:13.0.8"
+	modImplementation "dev.architectury:architectury-fabric:13.0.11"
+	// Smart NPC remains an external dependency; lab personality is our own code.
+	modImplementation "maven.modrinth:TDrjCMDo:vcWXOzhc"
+	modRuntimeOnly "maven.modrinth:forge-config-api-port:N5qzq0XV"
+	runtimeOnly "com.electronwill.night-config:core:3.8.0"
+	runtimeOnly "com.electronwill.night-config:toml:3.8.0"
 
 	// Pursuer V5.1: pinned GeckoLib 4.9.2, Fabric 1.21.1
 	modImplementation "maven.modrinth:8BmcQJ2H:dnJdtm0u"
@@ -118,7 +123,10 @@ dependencies {
 	modRuntimeOnly "de.maxhenkel.voicechat:voicechat-api:2.6.0:fabric-stub"
 }
 
+sourceSets.main.java.srcDir 'autonomy-lab/src/smartnpc/java'
+
 processResources {
+	from('autonomy-lab/src/smartnpc/resources') { include 'wty-smartnpc-lab.mixins.json' }
 	def version = project.version
 	inputs.property "version", version
 
@@ -196,3 +204,17 @@ if (providers.gradleProperty("pursuerLab").isPresent()) {
     apply from: "gradle/pursuer-lab.gradle"
 }
 
+
+ // Prepare the profile in the selected run directory without replacing existing configs.
+ def smartConfigDir = layout.projectDirectory.dir(otherSurvivalPlaytest ? "run-other-psychological/config" : "run/config").asFile
+ def smartDefaults = layout.projectDirectory.dir("autonomy-lab/smartnpc-wty-v2-config").asFile
+ tasks.register("prepareSmartOtherConfig") {
+     doLast {
+         smartConfigDir.mkdirs()
+         ["smart_npc-server.toml", "smart_npc-names.toml"].each { name ->
+             def target = new File(smartConfigDir, name)
+             if (!target.exists()) java.nio.file.Files.copy(new File(smartDefaults, name).toPath(), target.toPath())
+         }
+     }
+ }
+ tasks.named("runClient") { dependsOn("prepareSmartOtherConfig") }
