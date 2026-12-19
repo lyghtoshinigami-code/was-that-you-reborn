@@ -2494,6 +2494,65 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         configure(p,PresenceRules.Mode.CURIOSITY,Integer.MAX_VALUE,null);
         ambientPresence=true;getEntityData().set(PLAYER_TURN,true);alignPlayerYaw();
     }
+    private OtherManifestations.Scene manifestationScene;
+    private int sceneAge,sceneRetreatAge;
+    private boolean sceneActionDone,sceneRetreat;
+    void configureManifestation(ServerPlayer player,OtherManifestations.Scene scene){
+        configure(player,PresenceRules.Mode.WATCHER,600,null);
+        ambientPresence=true;manifestationScene=scene;
+        var tool=scene.profile().tool();
+        if(tool!=null){
+            var slot=net.minecraft.world.entity.EquipmentSlot.MAINHAND;
+            setItemSlot(slot,new net.minecraft.world.item.ItemStack(tool));
+            setDropChance(slot,0f);
+        }
+        setCanPickUpLoot(false);
+    }
+    String manifestationProfile(){return manifestationScene==null?"legacy":manifestationScene.profile().name();}
+    boolean specializedManifestation(){return manifestationScene!=null;}
+    private void manifestationTick(ServerLevel level,ServerPlayer player){
+        if(player==null||player.distanceToSqr(this)>80*80){discard();return;}
+        sceneAge++;age++;
+        if(sceneAge%20==0&&hasLineOfSight(player))
+            PresenceMemory.get(level).observe(this,player,PresenceRules.mayLearn(PursuerAdaptation.day(level)));
+        if(sceneRetreat){
+            sceneRetreatAge++;
+            if(!anySees(level)){discard();return;}
+            if(sceneRetreatAge%20==1&&getNavigation().isDone()){
+                // Walk away instead of vanishing in front of observers.
+                if(!moveHidden(level)){
+                    Vec3 away=position().subtract(player.position()).multiply(1,0,1).normalize();
+                    for(int i=0;i<3;i++){
+                        Vec3 to=position().add(away.scale(5+i*2));
+                        if(OtherPresenceEvents.validGround(level,BlockPos.containing(to))&&getNavigation().moveTo(to.x,to.y,to.z,0.95))break;
+                    }
+                }
+            }
+            return;
+        }
+        var scene=manifestationScene;
+        boolean work=scene.profile().leavesTrace();
+        if(work&&!sceneActionDone){
+            getNavigation().stop();
+            Vec3 target=Vec3.atCenterOf(scene.target());
+            rotatePlayer(target);
+            if(sceneAge>=15&&sceneAge%12==0)swingBlock();
+            if(sceneAge>=55){
+                OtherManifestations.completeScene(level,this,scene);
+                sceneActionDone=true;
+            }
+        }else if(scene.profile()==OtherManifestations.Profile.EXPLORER){
+            if(sceneAge%40==1&&getNavigation().isDone()){
+                Vec3 spot=DefaultRandomPos.getPos(this,6,2);
+                if(spot!=null&&OtherPresenceEvents.validGround(level,BlockPos.containing(spot)))getNavigation().moveTo(spot.x,spot.y,spot.z,.85);
+            }
+        }else if(hasLineOfSight(player)&&getNavigation().isDone()){
+            rotatePlayer(player.getEyePosition());
+        }
+        if(sceneAge>=scene.profile().duration()||player.distanceToSqr(this)<16||isInLava()||isInWater()){
+            sceneRetreat=true;sceneRetreatAge=0;getNavigation().stop();
+        }
+    }
     boolean ambientPresence(){return ambientPresence;}
     private boolean ambientDirectlySeen(ServerLevel l){
         for(var viewer:l.players())if(viewer.isAlive()&&!viewer.isSpectator()&&directlySeen(viewer))return true;
@@ -2719,6 +2778,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         ServerPlayer p=subject==null?null:level.getServer().getPlayerList().getPlayer(subject);
         spectatorExperiment=training&&p!=null&&p.isSpectator()&&p.level()==level;
         if(p!=null&&(!p.isAlive()||p.level()!=level||p.isSpectator()))p=null;
+        if(manifestationScene!=null){manifestationTick(level,p);return;}
         if(ambientPresence){ambientTick(level,p);return;}
         if(!training&&(p==null||p.distanceToSqr(this)>80*80)){flushCarried();discard();return;}
         // Spectators are not an observation subject, but the training body stays alive.

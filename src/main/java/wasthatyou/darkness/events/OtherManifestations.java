@@ -1,0 +1,268 @@
+package wasthatyou.darkness.events;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/** Environmental evidence and short specialized scenes, independent of the Pursuer. */
+public final class OtherManifestations {
+    private OtherManifestations(){}
+    public enum Profile {
+        LOGGER(2,160,Items.WOODEN_AXE,true),
+        MINER(3,180,Items.STONE_PICKAXE,true),
+        BUILDER(2,180,Items.CRAFTING_TABLE,true),
+        EXPLORER(2,220,Items.TORCH,true),
+        WATCHER(2,150,null,false),
+        INTRUDER(5,160,null,false);
+        final int day,duration; final Item tool; final boolean trace;
+        Profile(int day,int duration,Item tool,boolean trace){this.day=day;this.duration=duration;this.tool=tool;this.trace=trace;}
+        boolean leavesTrace(){return trace;}
+        int duration(){return duration;}
+        Item tool(){return tool;}
+    }
+    record Change(BlockPos pos,BlockState before,BlockState after){}
+    record Scene(Profile profile,Vec3 stand,BlockPos target,List<Change> changes){}
+    private static final class Ledger extends SavedData {
+        long nextTrace,nextActor,traceCount,actorCount;
+        String lastTrace="",lastActor="";
+        BlockPos lastSite;
+        static Ledger load(CompoundTag t,HolderLookup.Provider r){
+            Ledger l=new Ledger();l.nextTrace=t.getLong("NextTrace");l.nextActor=t.getLong("NextActor");
+            l.traceCount=t.getLong("TraceCount");l.actorCount=t.getLong("ActorCount");
+            l.lastTrace=t.getString("LastTrace");l.lastActor=t.getString("LastActor");
+            if(t.contains("LastSite"))l.lastSite=BlockPos.of(t.getLong("LastSite"));
+            return l;
+        }
+        @Override public CompoundTag save(CompoundTag t,HolderLookup.Provider r){
+            t.putLong("NextTrace",nextTrace);t.putLong("NextActor",nextActor);
+            t.putLong("TraceCount",traceCount);t.putLong("ActorCount",actorCount);
+            t.putString("LastTrace",lastTrace);t.putString("LastActor",lastActor);
+            if(lastSite!=null)t.putLong("LastSite",lastSite.asLong());
+            return t;
+        }
+        void record(Scene s,boolean actor){
+            if(actor){actorCount++;lastActor=s.profile().name();}
+            else{traceCount++;lastTrace=s.profile().name();lastSite=s.target();}
+            setDirty();
+        }
+    }
+    private static Ledger ledger(ServerLevel l){
+        return l.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Ledger::new,Ledger::load,null),"wty_other_manifestations");
+    }
+    private static boolean eligible(ServerPlayer p){
+        return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!p.isSleeping()&&p.serverLevel().dimension().equals(Level.OVERWORLD);
+    }
+    static String status(ServerLevel l){
+        Ledger d=ledger(l);var mob=ManifestationController.ambientBody();
+        return "Other | physical="+(mob==null?"none":mob.manifestationProfile())+" | traces="+d.traceCount+
+            " | scenes="+d.actorCount+" | last trace="+d.lastTrace+" | last actor="+d.lastActor+
+            " | next trace="+Math.max(0,(d.nextTrace-l.getGameTime())/20)+"s | next scene="+Math.max(0,(d.nextActor-l.getGameTime())/20)+"s";
+    }
+    static void tick(MinecraftServer server){
+        ServerLevel l=server.overworld();long now=l.getGameTime(),day=PursuerAdaptation.day(l);
+        if(now%100!=0||day<2||BlackoutEvents.eventActive())return;
+        Ledger d=ledger(l);
+        if(d.nextTrace==0||d.nextActor==0){d.nextTrace=now+200;d.nextActor=now+900;d.setDirty();}
+        if(now<d.nextTrace&&now<d.nextActor)return;
+        var players=l.players().stream().filter(OtherManifestations::eligible).toList();
+        if(players.isEmpty())return;
+        var p=players.get(l.random.nextInt(players.size()));
+        // One physical scene at a time; no invisible background work while one is active.
+        if(!ManifestationController.ambientSlotFree())return;
+        if(now>=d.nextTrace){
+            boolean ok=attempt(p,d,false,day);
+            d.nextTrace=now+(ok?1800+l.random.nextInt(1801):200);d.setDirty();
+            if(ok)return;
+        }
+        if(now>=d.nextActor){
+            boolean ok=attempt(p,d,true,day);
+            d.nextActor=now+(ok?2600+l.random.nextInt(2201):200);d.setDirty();
+        }
+    }
+    private static boolean attempt(ServerPlayer p,Ledger d,boolean actor,long day){
+        ServerLevel l=p.serverLevel();
+        List<Profile> options=new ArrayList<>();
+        for(Profile profile:Profile.values()){
+            if(profile.day>day||!actor&&!profile.leavesTrace())continue;
+            if(profile.name().equals(actor?d.lastActor:d.lastTrace))continue;
+            options.add(profile);
+        }
+        // Prefer the same kind of work seen in recent nearby evidence, without repeating every scene.
+        if(actor&&d.lastSite!=null&&Vec3.atCenterOf(d.lastSite).distanceToSqr(p.position())<60*60&&l.random.nextInt(3)==0){
+            try{
+                Profile recent=Profile.valueOf(d.lastTrace);
+                if(options.contains(recent)&&test(p,recent,true))return true;
+            }catch(IllegalArgumentException ignored){}
+        }
+        for(int i=0;i<3&&!options.isEmpty();i++){
+            Profile profile=options.remove(l.random.nextInt(options.size()));
+            if(test(p,profile,actor))return true;
+        }
+        return false;
+    }
+    static boolean test(ServerPlayer p,Profile profile,boolean actor){
+        if(BlackoutEvents.eventActive()||!ManifestationController.ambientSlotFree()||!actor&&!profile.leavesTrace())return false;
+        ServerLevel l=p.serverLevel();
+        Scene scene=find(p,profile,actor);
+        if(scene==null)return false;
+        if(!actor){
+            if(!apply(l,scene,true,p))return false;
+            ledger(l).record(scene,false);
+            OtherPresenceConfig.log("TRACE "+profile+" @ "+scene.target());
+            return true;
+        }
+        OtherPresenceEntity mob=EncounterEntities.OTHER.create(l);
+        if(mob==null)return false;
+        Vec3 at=scene.stand();
+        mob.moveTo(at.x,at.y,at.z,l.random.nextFloat()*360,0);
+        if(!l.noCollision(mob,mob.getBoundingBox())||!OtherPresenceEvents.outsideView(l,at,p)){
+            mob.discard();return false;
+        }
+        mob.configureManifestation(p,scene);
+        if(!l.addFreshEntity(mob)||!ManifestationController.owns(mob)){mob.discard();return false;}
+        ledger(l).record(scene,true);
+        OtherPresenceConfig.log("MANIFESTATION "+profile+" @ "+scene.target());
+        return true;
+    }
+    private static Scene find(ServerPlayer p,Profile profile,boolean actor){
+        ServerLevel l=p.serverLevel();Vec3 center=p.position();
+        int min=24,max=38;
+        if(profile==Profile.INTRUDER){
+            BlockPos bed=p.getRespawnPosition();
+            if(bed==null||!p.getRespawnDimension().equals(l.dimension())||!l.hasChunkAt(bed)
+                    ||p.distanceToSqr(Vec3.atCenterOf(bed))>44*44)return null;
+            center=Vec3.atBottomCenterOf(bed);min=3;max=9;
+        }
+        double start=l.random.nextDouble()*Math.PI*2;
+        for(int i=0;i<18;i++){
+            double angle=start+i*2.399963;int radius=min+l.random.nextInt(max-min+1);
+            BlockPos base=BlockPos.containing(center.add(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
+            for(int dy:new int[]{0,1,-1,2,-2,4,-4,7,-7}){
+                BlockPos q=base.above(dy);
+                if(!l.getWorldBorder().isWithinBounds(q)||!OtherPresenceEvents.validGround(l,q))continue;
+                Vec3 at=Vec3.atBottomCenterOf(q);
+                if(p.distanceToSqr(at)<8*8||p.distanceToSqr(at)>60*60||!OtherPresenceEvents.outsideView(l,at,p))continue;
+                AABB box=new AABB(at.x-.31,at.y,at.z-.31,at.x+.31,at.y+1.95,at.z+.31);
+                if(!l.noCollision(box)||l.containsAnyLiquid(box))continue;
+                if(l.getBlockState(q.below()).is(Blocks.MAGMA_BLOCK))continue;
+                if(!profile.leavesTrace())return new Scene(profile,at,q,List.of());
+                if(!naturalArea(l,q))continue;
+                Scene scene=worksite(l,profile,q,at);
+                if(scene==null||!safeChanges(l,scene)||!hiddenChanges(l,scene,p))continue;
+                return scene;
+            }
+        }
+        return null;
+    }
+    private static boolean naturalGround(BlockState s){
+        return s.is(Blocks.GRASS_BLOCK)||s.is(Blocks.DIRT)||s.is(Blocks.COARSE_DIRT)||s.is(Blocks.PODZOL)
+            ||s.is(Blocks.STONE)||s.is(Blocks.DEEPSLATE)||s.is(Blocks.MOSS_BLOCK)||s.is(Blocks.GRAVEL)
+            ||s.is(Blocks.SAND)||s.is(Blocks.ROOTED_DIRT)||s.is(Blocks.MYCELIUM);
+    }
+    private static boolean naturalArea(ServerLevel l,BlockPos center){
+        if(!l.hasChunkAt(center.below())||!naturalGround(l.getBlockState(center.below())))return false;
+        // Conservative heuristic: reject nearby furniture, glass, placed flooring and shelters.
+        // There is no perfect provenance marker for vanilla blocks in old worlds.
+        for(int x=-3;x<=3;x++)for(int z=-3;z<=3;z++)for(int y=-1;y<=2;y++){
+            BlockPos pos=center.offset(x,y,z);
+            if(!l.hasChunkAt(pos))return false;
+            BlockState s=l.getBlockState(pos);
+            if(s.hasBlockEntity()||s.is(BlockTags.PLANKS)||s.is(BlockTags.DOORS)||s.is(BlockTags.FENCES)
+                    ||s.is(Blocks.GLASS)||s.is(Blocks.GLASS_PANE)||s.is(Blocks.COBBLESTONE)
+                    ||s.is(Blocks.STONE_BRICKS)||s.is(Blocks.TORCH)||s.is(Blocks.WALL_TORCH))return false;
+        }
+        return true;
+    }
+    private static Scene worksite(ServerLevel l,Profile profile,BlockPos q,Vec3 at){
+        for(Direction dir:Direction.Plane.HORIZONTAL){
+            BlockPos target=q.relative(dir);
+            if(!l.hasChunkAt(target)||!l.hasChunkAt(target.above())||!l.hasChunkAt(target.below()))continue;
+            if(profile==Profile.LOGGER){
+                // Cut the lower visible trunk above a stump, only if a leafy trunk exists.
+                BlockPos log=target.above();
+                if(!l.getBlockState(target).is(BlockTags.LOGS)||!l.getBlockState(log).is(BlockTags.LOGS))continue;
+                boolean leaves=false;
+                for(int dx=-2;dx<=2&&!leaves;dx++)for(int dz=-2;dz<=2&&!leaves;dz++)for(int dy=2;dy<=6;dy++){
+                    BlockPos test=target.offset(dx,dy,dz);
+                    if(l.hasChunkAt(test)&&l.getBlockState(test).is(BlockTags.LEAVES)){leaves=true;break;}
+                }
+                if(leaves)return new Scene(profile,at,log,List.of(new Change(log,l.getBlockState(log),Blocks.AIR.defaultBlockState())));
+            }else if(profile==Profile.MINER){
+                BlockState stone=l.getBlockState(target);
+                if(!stone.is(Blocks.STONE)&&!stone.is(Blocks.DEEPSLATE))continue;
+                boolean dry=true;
+                for(Direction side:Direction.values())if(!l.hasChunkAt(target.relative(side))||!l.getFluidState(target.relative(side)).isEmpty())dry=false;
+                if(dry)return new Scene(profile,at,target,List.of(new Change(target,stone,Blocks.AIR.defaultBlockState())));
+            }else if(profile==Profile.BUILDER){
+                if(!placement(l,target))continue;
+                List<Change> changes=new ArrayList<>();
+                changes.add(new Change(target,l.getBlockState(target),Blocks.CRAFTING_TABLE.defaultBlockState()));
+                // Occasionally a modest abandoned camp: a bench, furnace and a low U-shaped wall.
+                BlockPos a=target.relative(dir),b=a.relative(dir.getClockWise()),c=a.relative(dir.getCounterClockWise());
+                BlockPos furnace=target.relative(dir.getClockWise());
+                if(placement(l,a)&&placement(l,b)&&placement(l,c)&&placement(l,furnace)){
+                    changes.add(new Change(a,l.getBlockState(a),Blocks.OAK_PLANKS.defaultBlockState()));
+                    changes.add(new Change(b,l.getBlockState(b),Blocks.OAK_PLANKS.defaultBlockState()));
+                    changes.add(new Change(c,l.getBlockState(c),Blocks.OAK_PLANKS.defaultBlockState()));
+                    if(l.random.nextBoolean())changes.add(new Change(furnace,l.getBlockState(furnace),Blocks.FURNACE.defaultBlockState()));
+                }
+                return new Scene(profile,at,target,List.copyOf(changes));
+            }else if(profile==Profile.EXPLORER){
+                if(!placement(l,target)||!Blocks.TORCH.defaultBlockState().canSurvive(l,target))continue;
+                return new Scene(profile,at,target,List.of(new Change(target,l.getBlockState(target),Blocks.TORCH.defaultBlockState())));
+            }
+        }
+        return null;
+    }
+    private static boolean placement(ServerLevel l,BlockPos p){
+        return l.hasChunkAt(p)&&l.hasChunkAt(p.below())&&l.getBlockState(p).isAir()&&naturalGround(l.getBlockState(p.below()))
+                &&l.getBlockState(p.below()).isSolidRender(l,p.below());
+    }
+    private static boolean safeChanges(ServerLevel l,Scene scene){
+        for(Change c:scene.changes()){
+            if(!l.hasChunkAt(c.pos())||!l.getWorldBorder().isWithinBounds(c.pos())||l.getBlockState(c.pos())!=c.before()
+                    ||c.before().hasBlockEntity()||!l.getFluidState(c.pos()).isEmpty())return false;
+            if(!c.after().isAir()&&(!placement(l,c.pos())||!l.noCollision(new AABB(c.pos()))))return false;
+            for(ServerPlayer p:l.players()){
+                if(p.isAlive()&&!p.isSpectator()&&p.distanceToSqr(Vec3.atCenterOf(c.pos()))<16)return false;
+                BlockPos bed=p.getRespawnPosition();
+                if(bed!=null&&p.getRespawnDimension().equals(l.dimension())&&bed.distSqr(c.pos())<12*12)return false;
+            }
+        }
+        return true;
+    }
+    private static boolean hiddenChanges(ServerLevel l,Scene s,ServerPlayer p){
+        for(Change c:s.changes())if(!OtherPresenceEvents.outsideView(l,Vec3.atBottomCenterOf(c.pos()),p))return false;
+        return true;
+    }
+    private static boolean apply(ServerLevel l,Scene s,boolean hidden,ServerPlayer p){
+        if(s.changes().isEmpty()||!naturalArea(l,BlockPos.containing(s.stand()))||!safeChanges(l,s)||hidden&&!hiddenChanges(l,s,p))return false;
+        for(Change c:s.changes()){
+            if(c.after().isAir())l.destroyBlock(c.pos(),false);
+            else l.setBlockAndUpdate(c.pos(),c.after());
+        }
+        return true;
+    }
+    static void completeScene(ServerLevel l,OtherPresenceEntity mob,Scene scene){
+        if(mob.distanceToSqr(Vec3.atCenterOf(scene.target()))>9)return;
+        if(apply(l,scene,false,null)){
+            ledger(l).record(scene,false);
+            OtherPresenceConfig.log("MANIFESTATION left evidence "+scene.profile());
+        }
+    }
+}

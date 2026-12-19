@@ -95,6 +95,28 @@ public final class OtherPresenceEvents {
                 if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: no physical Other Presence"));return 0;}
                 String report=mob.diagnostics();c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(report),false);return 1;
             }));
+            var manifestation=Commands.literal("manifestation");
+            var trace=Commands.literal("trace");
+            for(var profile:OtherManifestations.Profile.values()){
+                String name=profile.name().toLowerCase(java.util.Locale.ROOT);
+                manifestation.then(Commands.literal(name).executes(c->{
+                    var p=c.getSource().getPlayerOrException();
+                    boolean ok=OtherManifestations.test(p,profile,true);
+                    c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: "+name+" active":"WTY: no safe hidden site or another Other is active"),false);
+                    return ok?1:0;
+                }));
+                if(profile.leavesTrace())trace.then(Commands.literal(name).executes(c->{
+                    var p=c.getSource().getPlayerOrException();
+                    boolean ok=OtherManifestations.test(p,profile,false);
+                    c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: "+name+" trace placed":"WTY: no safe hidden site"),false);
+                    return ok?1:0;
+                }));
+            }
+            root.then(manifestation).then(trace).then(Commands.literal("manifestations").executes(c->{
+                var p=c.getSource().getPlayerOrException();
+                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(OtherManifestations.status(p.serverLevel())),false);
+                return 1;
+            }));
             d.register(root);
             d.register(Commands.literal("olha")
                 .executes(c->{
@@ -193,30 +215,9 @@ public final class OtherPresenceEvents {
     private static void schedule(ServerLevel l){next=l.getGameTime()+OtherPresenceConfig.minInterval+l.random.nextInt(OtherPresenceConfig.maxInterval-OtherPresenceConfig.minInterval+1);}
     private static long nextAmbient;
     private static void tick(MinecraftServer s){
+        // Legacy training remains explicitly accessible, never runs as background AI.
         PresenceSoloChunks.tick();
-        if(Boolean.getBoolean("wty.otherSurvivalPlaytest")){
-            ManifestationController.stopAmbient();
-            wasthatyou.lab.smartnpc.SmartOtherDirector.tick(s);
-            return;
-        }
-        var l=s.overworld();
-        if(!Boolean.getBoolean("wty.otherSurvivalPlaytest")&&tickAuto(s,l)){ManifestationController.stopAmbient();return;}
-        if(PursuerAdaptation.day(l)<2||!ManifestationController.ambientSlotFree()||l.getGameTime()<nextAmbient)return;
-        nextAmbient=l.getGameTime()+100;
-        if(BlackoutEvents.eventActive())return;
-        var candidates=l.players().stream().filter(p->eligible(p)&&!DarknessRuntime.presencePressure(p)).toList();
-        if(candidates.isEmpty())return;
-        var selected=candidates.get(l.random.nextInt(candidates.size()));
-        var mob=EncounterEntities.OTHER.create(l);
-        if(mob==null)return;
-        var spot=ambientSpot(selected,mob);
-        if(spot==null){mob.discard();return;}
-        mob.moveTo(spot.x,spot.y,spot.z,l.random.nextFloat()*360,0);
-        mob.configureAmbient(selected);
-        if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){
-            OtherPresenceConfig.log("AMBIENT presence joined day="+PursuerAdaptation.day(l));return;
-        }
-        mob.discard();
+        OtherManifestations.tick(s);
     }
     /** Conservative visibility: no spawn or reposition in the normal view cone, including body edges. */
     static boolean outsideView(ServerLevel l,Vec3 pos,Entity context){

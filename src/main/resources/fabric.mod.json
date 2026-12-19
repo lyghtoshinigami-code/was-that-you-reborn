@@ -16,8 +16,7 @@
     "main": [
       "wasthatyou.WasThatYou",
       "wasthatyou.darkness.DarknessInitializer",
-      "wasthatyou.awakening.fabric.MindInitializer",
-      "wasthatyou.lab.smartnpc.PersonaLab"
+      "wasthatyou.awakening.fabric.MindInitializer"
     ],
     "voicechat": [
       "wasthatyou.voice.WTYVoicePlugin",
@@ -37,8 +36,7 @@
     "voicechat": "*",
     "geckolib": ">=4.9.2 <5",
     "playerengine": "*",
-    "architectury": ">=13.0.11",
-    "smart_npc": "2.0.8"
+    "architectury": ">=13.0.11"
   },
   "mixins": [
     {
@@ -48,7 +46,6 @@
     "wty-fragile-light.mixins.json",
     "wty-darkness.common.mixins.json",
     "wty-mind.mixins.json",
-    "wty-playerengine-experiment.mixins.json",
-    "wty-smartnpc-lab.mixins.json"
+    "wty-playerengine-experiment.mixins.json"
   ]
 }
