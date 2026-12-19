@@ -234,8 +234,11 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
     private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> EXTERNAL_RELAXED =
         net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
+    private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> PERIPHERAL_SCENE =
+        net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
+    public boolean peripheralScene(){return getEntityData().get(PERIPHERAL_SCENE);}
     @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder){
-        super.defineSynchedData(builder);builder.define(PLAYER_TURN,false);builder.define(EXTERNAL_PRESENTATION,false);builder.define(EXTERNAL_RELAXED,false);
+        super.defineSynchedData(builder);builder.define(PLAYER_TURN,false);builder.define(EXTERNAL_PRESENTATION,false);builder.define(EXTERNAL_RELAXED,false);builder.define(PERIPHERAL_SCENE,false);
     }
     private boolean playerTurn(){return getEntityData().get(PLAYER_TURN);}
     @Override protected net.minecraft.world.entity.ai.control.BodyRotationControl createBodyControl(){
@@ -2495,11 +2498,11 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         ambientPresence=true;getEntityData().set(PLAYER_TURN,true);alignPlayerYaw();
     }
     private OtherManifestations.Scene manifestationScene;
-    private int sceneAge,sceneRetreatAge;
-    private boolean sceneActionDone,sceneRetreat;
+    private int sceneAge,sceneOutsideTicks;
+    private boolean sceneActionDone;
     void configureManifestation(ServerPlayer player,OtherManifestations.Scene scene){
         configure(player,PresenceRules.Mode.WATCHER,600,null);
-        ambientPresence=true;manifestationScene=scene;
+        ambientPresence=true;manifestationScene=scene;getEntityData().set(PERIPHERAL_SCENE,true);
         var tool=scene.profile().tool();
         if(tool!=null){
             var slot=net.minecraft.world.entity.EquipmentSlot.MAINHAND;
@@ -2512,24 +2515,21 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     boolean specializedManifestation(){return manifestationScene!=null;}
     private void manifestationTick(ServerLevel level,ServerPlayer player){
         if(player==null||player.distanceToSqr(this)>80*80){discard();return;}
+        // The very first tick of a direct glance ends the scene, before work or movement.
+        for(var viewer:level.players()){
+            if(!viewer.isAlive()||viewer.isSpectator())continue;
+            Vec3 delta=getEyePosition().subtract(viewer.getEyePosition());
+            if(delta.lengthSqr()<64*64&&PresenceRules.manifestationDirect(delta.normalize().dot(viewer.getLookAngle()))
+                    &&viewer.hasLineOfSight(this)){
+                OtherPresenceConfig.log("MANIFESTATION perceived "+manifestationProfile());
+                discard();return;
+            }
+        }
         sceneAge++;age++;
+        if(OtherManifestations.peripheralView(level,player,position()))sceneOutsideTicks=0;
+        else if(++sceneOutsideTicks>=8){discard();return;}
         if(sceneAge%20==0&&hasLineOfSight(player))
             PresenceMemory.get(level).observe(this,player,PresenceRules.mayLearn(PursuerAdaptation.day(level)));
-        if(sceneRetreat){
-            sceneRetreatAge++;
-            if(!anySees(level)){discard();return;}
-            if(sceneRetreatAge%20==1&&getNavigation().isDone()){
-                // Walk away instead of vanishing in front of observers.
-                if(!moveHidden(level)){
-                    Vec3 away=position().subtract(player.position()).multiply(1,0,1).normalize();
-                    for(int i=0;i<3;i++){
-                        Vec3 to=position().add(away.scale(5+i*2));
-                        if(OtherPresenceEvents.validGround(level,BlockPos.containing(to))&&getNavigation().moveTo(to.x,to.y,to.z,0.95))break;
-                    }
-                }
-            }
-            return;
-        }
         var scene=manifestationScene;
         boolean work=scene.profile().leavesTrace();
         if(work&&!sceneActionDone){
@@ -2550,7 +2550,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
             rotatePlayer(player.getEyePosition());
         }
         if(sceneAge>=scene.profile().duration()||player.distanceToSqr(this)<16||isInLava()||isInWater()){
-            sceneRetreat=true;sceneRetreatAge=0;getNavigation().stop();
+            discard();
         }
     }
     boolean ambientPresence(){return ambientPresence;}

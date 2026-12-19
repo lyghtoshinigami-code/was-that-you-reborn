@@ -73,5 +73,21 @@ final class OtherPresenceRenderer extends MobRenderer<OtherPresenceEntity,Humano
             hat.copyFrom(head);
         }
     }
+    // Local render suppression closes the gap between a mouse turn and the server's removal packet.
+    private final java.util.Set<OtherPresenceEntity> perceived=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    @Override public boolean shouldRender(OtherPresenceEntity mob,net.minecraft.client.renderer.culling.Frustum frustum,double x,double y,double z){
+        if(mob.peripheralScene()){
+            if(perceived.contains(mob))return false;
+            var player=Minecraft.getInstance().player;
+            if(player!=null){
+                var delta=mob.getEyePosition().subtract(player.getEyePosition());
+                if(delta.lengthSqr()<64*64&&wasthatyou.darkness.events.PresenceRules.manifestationDirect(delta.normalize().dot(player.getLookAngle()))
+                        &&player.hasLineOfSight(mob)){
+                    perceived.add(mob);return false;
+                }
+            }
+        }
+        return super.shouldRender(mob,frustum,x,y,z);
+    }
     @Override public ResourceLocation getTextureLocation(OtherPresenceEntity mob){return TEXTURE;}
 }

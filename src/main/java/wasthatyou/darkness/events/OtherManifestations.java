@@ -130,13 +130,35 @@ public final class OtherManifestations {
         if(mob==null)return false;
         Vec3 at=scene.stand();
         mob.moveTo(at.x,at.y,at.z,l.random.nextFloat()*360,0);
-        if(!l.noCollision(mob,mob.getBoundingBox())||!OtherPresenceEvents.outsideView(l,at,p)){
+        if(!l.noCollision(mob,mob.getBoundingBox())||!peripheralSpawn(l,p,at)){
             mob.discard();return false;
         }
         mob.configureManifestation(p,scene);
         if(!l.addFreshEntity(mob)||!ManifestationController.owns(mob)){mob.discard();return false;}
         ledger(l).record(scene,true);
         OtherPresenceConfig.log("MANIFESTATION "+profile+" @ "+scene.target());
+        return true;
+    }
+    private static boolean visibleSample(ServerLevel level,ServerPlayer p,Vec3 point){
+        return level.clip(new net.minecraft.world.level.ClipContext(p.getEyePosition(),point,
+                net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                net.minecraft.world.level.ClipContext.Fluid.NONE,p)).getType()==net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+    static boolean peripheralView(ServerLevel level,ServerPlayer p,Vec3 at){
+        Vec3 point=at.add(0,1.5,0);
+        Vec3 delta=point.subtract(p.getEyePosition());
+        return delta.lengthSqr()>1&&PresenceRules.manifestationPeripheral(delta.normalize().dot(p.getLookAngle()))
+                &&visibleSample(level,p,point);
+    }
+    private static boolean peripheralSpawn(ServerLevel level,ServerPlayer subject,Vec3 at){
+        if(!peripheralView(level,subject,at))return false;
+        for(ServerPlayer viewer:level.players()){
+            if(viewer==subject||!viewer.isAlive()||viewer.isSpectator())continue;
+            Vec3 point=at.add(0,1.5,0),delta=point.subtract(viewer.getEyePosition());
+            if(delta.lengthSqr()<16)return false;
+            if(delta.lengthSqr()<64*64&&PresenceRules.manifestationDirect(delta.normalize().dot(viewer.getLookAngle()))
+                    &&visibleSample(level,viewer,point))return false;
+        }
         return true;
     }
     private static Scene find(ServerPlayer p,Profile profile,boolean actor){
@@ -149,21 +171,27 @@ public final class OtherManifestations {
             center=Vec3.atBottomCenterOf(bed);min=3;max=9;
         }
         double start=l.random.nextDouble()*Math.PI*2;
-        for(int i=0;i<18;i++){
-            double angle=start+i*2.399963;int radius=min+l.random.nextInt(max-min+1);
+        Vec3 forward=p.getLookAngle();
+        double heading=Math.atan2(forward.z,forward.x);
+        for(int i=0;i<(actor?24:18);i++){
+            // Deliberately sample both sides of the player's gaze; intruder must remain near the bed.
+            double angle=actor&&profile!=Profile.INTRUDER
+                ?heading+(i%2==0?1:-1)*Math.toRadians(36+(i/2)%6*3+l.random.nextDouble()*2)
+                :start+i*2.399963;
+            int radius=min+l.random.nextInt(max-min+1);
             BlockPos base=BlockPos.containing(center.add(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
             for(int dy:new int[]{0,1,-1,2,-2,4,-4,7,-7}){
                 BlockPos q=base.above(dy);
                 if(!l.getWorldBorder().isWithinBounds(q)||!OtherPresenceEvents.validGround(l,q))continue;
                 Vec3 at=Vec3.atBottomCenterOf(q);
-                if(p.distanceToSqr(at)<8*8||p.distanceToSqr(at)>60*60||!OtherPresenceEvents.outsideView(l,at,p))continue;
+                if(p.distanceToSqr(at)<8*8||p.distanceToSqr(at)>60*60||!(actor?peripheralSpawn(l,p,at):OtherPresenceEvents.outsideView(l,at,p)))continue;
                 AABB box=new AABB(at.x-.31,at.y,at.z-.31,at.x+.31,at.y+1.95,at.z+.31);
                 if(!l.noCollision(box)||l.containsAnyLiquid(box))continue;
                 if(l.getBlockState(q.below()).is(Blocks.MAGMA_BLOCK))continue;
                 if(!profile.leavesTrace())return new Scene(profile,at,q,List.of());
                 if(!naturalArea(l,q))continue;
                 Scene scene=worksite(l,profile,q,at);
-                if(scene==null||!safeChanges(l,scene)||!hiddenChanges(l,scene,p))continue;
+                if(scene==null||!safeChanges(l,scene)||!actor&&!hiddenChanges(l,scene,p))continue;
                 return scene;
             }
         }
