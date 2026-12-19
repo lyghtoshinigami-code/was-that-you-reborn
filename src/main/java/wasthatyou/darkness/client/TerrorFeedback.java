@@ -167,8 +167,14 @@ final class TerrorFeedback {
         var mc=Minecraft.getInstance();var p=mc.player;
         if(p==null||!p.isAlive()||p.isSpectator()||p.isCreative()||p.isSleeping()||!Float.isFinite(cue.gain()))return;
         if(p.position().distanceToSqr(new net.minecraft.world.phys.Vec3(cue.x(),cue.y(),cue.z()))>18*18)return;
-        String key=switch(cue.kind()){case 0->"chain";case 1->"creak";case 2->"stone";default->"rustle";};
-        var sound=spatial(key,Math.max(0,Math.min(0.24f,cue.gain())),0.83f,cue.x(),cue.y(),cue.z());
+        var kind=wasthatyou.darkness.OmnipresenceSoundscape.Cue.fromId(cue.kind());
+        if(kind==null||!Double.isFinite(cue.x())||!Double.isFinite(cue.y())||!Double.isFinite(cue.z()))return;
+        var id=ResourceLocation.fromNamespaceAndPath("was-that-you","darkness.omnipresence."+kind.key);
+        if(kind==wasthatyou.darkness.OmnipresenceSoundscape.Cue.BREATH&&customNamespace()!=null)
+            id=ResourceLocation.fromNamespaceAndPath("wty_darkness_audio","darkness.scatter.breath");
+        var sound=new SimpleSoundInstance(id,SoundSource.AMBIENT,Math.max(0,Math.min(.30f,cue.gain())),
+            kind.pitch(RANDOM.nextFloat()),RandomSource.create(),false,0,SoundInstance.Attenuation.LINEAR,
+            cue.x(),cue.y(),cue.z(),false);
         mc.getSoundManager().play(sound);
     }
     private static SimpleSoundInstance spatial(String key,float volume,float pitch,double x,double y,double z){

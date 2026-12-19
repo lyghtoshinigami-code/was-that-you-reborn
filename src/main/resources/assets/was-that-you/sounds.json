@@ -238,5 +238,211 @@
         "weight": 1
       }
     ]
+  },
+  "darkness.omnipresence.chain": {
+    "sounds": [
+      {
+        "name": "minecraft:block.chain.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.creak": {
+    "sounds": [
+      {
+        "name": "minecraft:block.wooden_door.close",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.wooden_door.open",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.stone": {
+    "sounds": [
+      {
+        "name": "minecraft:block.basalt.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.stone.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.rustle": {
+    "sounds": [
+      {
+        "name": "minecraft:block.grass.step",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.azalea_leaves.step",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.chain_drag": {
+    "sounds": [
+      {
+        "name": "minecraft:block.chain.step",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.chain.break",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.claw": {
+    "sounds": [
+      {
+        "name": "minecraft:block.gravel.break",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.stone.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.hoof": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.horse.step",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.horse.step_wood",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.jaw": {
+    "sounds": [
+      {
+        "name": "minecraft:block.bone_block.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:entity.warden.tendril_clicks",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.twig": {
+    "sounds": [
+      {
+        "name": "minecraft:block.bamboo.break",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.wood.break",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.human_step": {
+    "sounds": [
+      {
+        "name": "minecraft:block.stone.step",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.gravel.step",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.knock": {
+    "sounds": [
+      {
+        "name": "minecraft:block.wood.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.dig": {
+    "sounds": [
+      {
+        "name": "minecraft:block.gravel.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.rooted_dirt.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.tool": {
+    "sounds": [
+      {
+        "name": "minecraft:block.stone.hit",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.wood.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.breath": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.sniff",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.whisper": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.sniff",
+        "type": "event",
+        "volume": 0.7
+      }
+    ]
+  },
+  "darkness.omnipresence.low": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.ambient",
+        "type": "event",
+        "volume": 0.6
+      }
+    ]
+  },
+  "darkness.omnipresence.stone_roll": {
+    "sounds": [
+      {
+        "name": "minecraft:block.gravel.break",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.basalt.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.wood_step": {
+    "sounds": [
+      {
+        "name": "minecraft:block.wood.step",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.grass_step": {
+    "sounds": [
+      {
+        "name": "minecraft:block.grass.step",
+        "type": "event"
+      },
+      {
+        "name": "minecraft:block.azalea_leaves.step",
+        "type": "event"
+      }
+    ]
   }
 }
