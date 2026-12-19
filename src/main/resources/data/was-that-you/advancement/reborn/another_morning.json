@@ -2,7 +2,8 @@
   "parent": "was-that-you:reborn/root",
   "display": {
     "icon": {
-      "id": "was-that-you:icon_another_morning"
+      "id": "was-that-you:icon_another_morning",
+      "count": 1
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.another_morning"

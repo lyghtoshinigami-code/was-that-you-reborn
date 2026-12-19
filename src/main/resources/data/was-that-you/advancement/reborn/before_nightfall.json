@@ -2,7 +2,8 @@
   "parent": "was-that-you:reborn/root",
   "display": {
     "icon": {
-      "id": "was-that-you:icon_before_nightfall"
+      "id": "was-that-you:icon_before_nightfall",
+      "count": 1
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.before_nightfall"

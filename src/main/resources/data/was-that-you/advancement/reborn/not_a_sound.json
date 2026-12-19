@@ -2,7 +2,8 @@
   "parent": "was-that-you:reborn/powerless",
   "display": {
     "icon": {
-      "id": "was-that-you:icon_not_a_sound"
+      "id": "was-that-you:icon_not_a_sound",
+      "count": 1
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.not_a_sound"

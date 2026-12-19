@@ -2,7 +2,8 @@
   "parent": "was-that-you:reborn/something_is_wrong",
   "display": {
     "icon": {
-      "id": "minecraft:bone"
+      "id": "was-that-you:icon_too_late",
+      "count": 1
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.too_late"

@@ -31,9 +31,13 @@ public final class DarknessMilestones extends SavedData {
         var a=advancement(p,name);
         if(a!=null)p.getAdvancements().award(a,"event");
     }
+    /** Reconcile old saved history with native advancement data after load/reload. */
+    public static void restoreIntroduction(ServerPlayer p){
+        if(get(p).introduced&&!earned(p,"something_is_wrong"))award(p,"something_is_wrong");
+    }
     static boolean introduce(ServerPlayer p){
         var history=get(p);
-        if(history.introduced)return false;
+        if(history.introduced){restoreIntroduction(p);return false;}
         var a=advancement(p,"something_is_wrong");
         boolean previouslySeen=a!=null&&p.getAdvancements().getOrStartProgress(a).isDone();
         history.introduced=true;history.setDirty();

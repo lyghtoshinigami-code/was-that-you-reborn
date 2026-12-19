@@ -42,8 +42,8 @@
   "screen.was-that-you.hearing.enabled": "Allowed this session",
   "screen.was-that-you.hearing.disabled": "Disabled",
   "item.was-that-you.listener_spawn_egg": "He Wanted to Be Spawn Egg",
-  "advancement.was-that-you.reborn.adaptation": "Adaptation",
-  "advancement.was-that-you.reborn.adaptation.description": "What worked yesterday no longer works today.",
+  "advancement.was-that-you.reborn.adaptation": "An Unfortunate Discovery",
+  "advancement.was-that-you.reborn.adaptation.description": "Unfortunately, you both learned something today.",
   "entity.was-that-you.other_presence": "Watcher",
   "item.was-that-you.icon_something_is_wrong": "Something Is Wrong",
   "item.was-that-you.icon_before_nightfall": "Before Nightfall",
@@ -56,5 +56,11 @@
   "hud.was-that-you.noise.voice": "Voice Chat",
   "hud.was-that-you.noise.voice_off": "Voice Chat: disabled",
   "hud.was-that-you.silence.title": "DEAD SILENCE",
-  "hud.was-that-you.silence.warning": "Do not make a sound. It cannot see, but it hears."
+  "hud.was-that-you.silence.warning": "Do not make a sound. It cannot see, but it hears.",
+  "item.was-that-you.icon_a_little_warmer": "A Little Warmer",
+  "item.was-that-you.icon_adaptation": "An Unfortunate Discovery",
+  "item.was-that-you.icon_root": "A New Beginning",
+  "item.was-that-you.icon_safe_for_now": "Safe for Now",
+  "item.was-that-you.icon_too_late": "Too Late",
+  "item.was-that-you.icon_under_the_weather": "Under the Weather"
 }

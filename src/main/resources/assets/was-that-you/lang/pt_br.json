@@ -42,8 +42,8 @@
   "screen.was-that-you.hearing.enabled": "Autorizado nesta sessão",
   "screen.was-that-you.hearing.disabled": "Desativado",
   "item.was-that-you.listener_spawn_egg": "Ovo gerador de He Wanted to Be",
-  "advancement.was-that-you.reborn.adaptation": "Adaptation",
-  "advancement.was-that-you.reborn.adaptation.description": "Aquilo que funcionava ontem já não funciona hoje.",
+  "advancement.was-that-you.reborn.adaptation": "An Unfortunate Discovery",
+  "advancement.was-that-you.reborn.adaptation.description": "Infelizmente, vocês dois aprenderam algo hoje.",
   "entity.was-that-you.other_presence": "Observador",
   "item.was-that-you.icon_something_is_wrong": "Something Is Wrong",
   "item.was-that-you.icon_before_nightfall": "Before Nightfall",
@@ -56,5 +56,11 @@
   "hud.was-that-you.noise.voice": "Voice Chat",
   "hud.was-that-you.noise.voice_off": "Voice Chat: desativado",
   "hud.was-that-you.silence.title": "DEAD SILENCE",
-  "hud.was-that-you.silence.warning": "Não faça barulho. Ele não enxerga, mas ouve."
+  "hud.was-that-you.silence.warning": "Não faça barulho. Ele não enxerga, mas ouve.",
+  "item.was-that-you.icon_a_little_warmer": "A Little Warmer",
+  "item.was-that-you.icon_adaptation": "An Unfortunate Discovery",
+  "item.was-that-you.icon_root": "A New Beginning",
+  "item.was-that-you.icon_safe_for_now": "Safe for Now",
+  "item.was-that-you.icon_too_late": "Too Late",
+  "item.was-that-you.icon_under_the_weather": "Under the Weather"
 }

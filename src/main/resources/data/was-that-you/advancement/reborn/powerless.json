@@ -2,7 +2,8 @@
   "parent": "was-that-you:reborn/something_is_wrong",
   "display": {
     "icon": {
-      "id": "was-that-you:icon_powerless"
+      "id": "was-that-you:icon_powerless",
+      "count": 1
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.powerless"

@@ -2,7 +2,8 @@
   "parent": "was-that-you:reborn/under_the_weather",
   "display": {
     "icon": {
-      "id": "minecraft:coal"
+      "id": "was-that-you:icon_a_little_warmer",
+      "count": 1
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.a_little_warmer"

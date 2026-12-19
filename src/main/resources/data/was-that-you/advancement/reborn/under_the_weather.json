@@ -2,7 +2,8 @@
   "parent": "was-that-you:reborn/before_nightfall",
   "display": {
     "icon": {
-      "id": "minecraft:water_bucket"
+      "id": "was-that-you:icon_under_the_weather",
+      "count": 1
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.under_the_weather"

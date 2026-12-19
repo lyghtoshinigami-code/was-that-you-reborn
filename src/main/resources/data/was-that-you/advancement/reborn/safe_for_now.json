@@ -2,7 +2,8 @@
   "parent": "was-that-you:reborn/something_is_wrong",
   "display": {
     "icon": {
-      "id": "minecraft:lantern"
+      "id": "was-that-you:icon_safe_for_now",
+      "count": 1
     },
     "title": {
       "translate": "advancement.was-that-you.reborn.safe_for_now"

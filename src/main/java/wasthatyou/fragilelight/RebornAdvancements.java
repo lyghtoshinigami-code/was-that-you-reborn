@@ -20,10 +20,17 @@ public final class RebornAdvancements {
         ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->{
             // Native award is idempotent; never revoke or reannounce completed progress.
             award(handler.player,"root");
+            wasthatyou.darkness.DarknessMilestones.restoreIntroduction(handler.player);
         });
         ServerLifecycleEvents.SERVER_STARTED.register(RebornAdvancements::checkRegistry);
         ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server,manager,success)->{
-            if(success)checkRegistry(server);
+            if(success){
+                checkRegistry(server);
+                for(ServerPlayer player:server.getPlayerList().getPlayers()){
+                    award(player,"root");
+                    wasthatyou.darkness.DarknessMilestones.restoreIntroduction(player);
+                }
+            }
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(s->nights.clear());
     }
@@ -56,11 +63,13 @@ public final class RebornAdvancements {
             long time=p.serverLevel().getDayTime(), phase=Math.floorMod(time,24000L);
             boolean night=phase>=13000&&phase<23000;
             Night old=nights.get(p);
-            boolean continuous=old!=null&&time>=old.time()&&(time-old.time()<=20||old.slept());
-            if(continuous&&old.seen()&&!night && (phase>=23000||Math.floorDiv(time,24000)>Math.floorDiv(old.time(),24000)))
+            boolean continuous=old!=null&&time>=old.time()&&time-old.time()<=20;
+            boolean sleptThrough=old!=null&&old.slept()&&Math.floorDiv(time,24000L)==Math.floorDiv(old.time(),24000L)+1&&phase<1000;
+            if(old!=null&&old.seen()&&!night&&(continuous||sleptThrough)&&
+                    (phase>=23000||phase<1000))
                 award(p,"another_morning");
             nights.put(p,new Night(time,night,
-                night&&((continuous&&old.slept())||p.isSleeping())));
+                night&&p.isSleeping()));
         }
     }
 }
