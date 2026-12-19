@@ -348,10 +348,6 @@
       {
         "name": "minecraft:block.stone.step",
         "type": "event"
-      },
-      {
-        "name": "minecraft:block.gravel.step",
-        "type": "event"
       }
     ]
   },
@@ -441,6 +437,102 @@
       },
       {
         "name": "minecraft:block.azalea_leaves.step",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.cow": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.cow.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.pig": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.pig.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.sheep": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.sheep.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.chicken": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.chicken.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.wolf": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.wolf.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.fox": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.fox.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.horse": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.horse.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.cat": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.cat.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.bat": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.bat.ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.gravel_step": {
+    "sounds": [
+      {
+        "name": "minecraft:block.gravel.step",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.sand_step": {
+    "sounds": [
+      {
+        "name": "minecraft:block.sand.step",
+        "type": "event"
+      }
+    ]
+  },
+  "darkness.omnipresence.snow_step": {
+    "sounds": [
+      {
+        "name": "minecraft:block.snow.step",
         "type": "event"
       }
     ]

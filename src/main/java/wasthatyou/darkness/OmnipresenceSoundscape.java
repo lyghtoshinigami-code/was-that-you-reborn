@@ -14,10 +14,21 @@ public final class OmnipresenceSoundscape {
         TWIG("twig",.80f,1.15f), HUMAN_STEP("human_step",.90f,1.15f), KNOCK("knock",.65f,.90f),
         DIG("dig",.75f,1.05f), TOOL("tool",.85f,1.10f), BREATH("breath",.65f,.88f),
         WHISPER("whisper",1.05f,1.25f), LOW("low",.55f,.75f), STONE_ROLL("stone_roll",.70f,.98f),
-        WOOD_STEP("wood_step",.83f,1.10f), GRASS_STEP("grass_step",.82f,1.10f);
+        WOOD_STEP("wood_step",.83f,1.10f), GRASS_STEP("grass_step",.82f,1.10f),
+        COW("cow",.87f,1.09f), PIG("pig",.88f,1.12f), SHEEP("sheep",.88f,1.12f), CHICKEN("chicken",.90f,1.15f),
+        WOLF("wolf",.87f,1.10f), FOX("fox",.87f,1.10f), HORSE("horse",.85f,1.08f), CAT("cat",.90f,1.12f), BAT("bat",.91f,1.15f),
+        GRAVEL_STEP("gravel_step",.88f,1.10f), SAND_STEP("sand_step",.88f,1.10f), SNOW_STEP("snow_step",.88f,1.10f);
         public final String key;
         public final float minPitch,maxPitch;
         Cue(String key,float minPitch,float maxPitch){this.key=key;this.minPitch=minPitch;this.maxPitch=maxPitch;}
+        public boolean footstep(){return switch(this){
+            case HUMAN_STEP,WOOD_STEP,GRASS_STEP,HOOF,GRAVEL_STEP,SAND_STEP,SNOW_STEP -> true;
+            default -> false;
+        };}
+        public boolean animal(){return switch(this){
+            case COW,PIG,SHEEP,CHICKEN,WOLF,FOX,HORSE,CAT,BAT -> true;
+            default -> false;
+        };}
         public static Cue fromId(int id){return id>=0&&id<values().length?values()[id]:null;}
         public float pitch(float unit){return minPitch+(maxPitch-minPitch)*Math.max(0,Math.min(1,unit));}
     }
@@ -45,13 +56,47 @@ public final class OmnipresenceSoundscape {
         if(valid.isEmpty())return choices[rng.applyAsInt(choices.length)];
         return valid.get(rng.applyAsInt(valid.size()));
     }
+    public static Cue defaultStep(Context context){
+        return switch(context){case HOUSE->Cue.WOOD_STEP;case FOREST,OPEN->Cue.GRASS_STEP;case CAVE->Cue.HUMAN_STEP;};
+    }
+    private static Cue[] animals(Context context){
+        return switch(context){
+            case FOREST -> new Cue[]{Cue.WOLF,Cue.FOX,Cue.CHICKEN,Cue.SHEEP};
+            case CAVE -> new Cue[]{Cue.BAT};
+            case HOUSE -> new Cue[]{Cue.CAT,Cue.WOLF,Cue.CHICKEN};
+            case OPEN -> new Cue[]{Cue.COW,Cue.PIG,Cue.SHEEP,Cue.CHICKEN,Cue.HORSE};
+        };
+    }
     public static List<Cue> plan(Context context,Cue last,IntUnaryOperator rng){
+        return plan(context,last,defaultStep(context),rng);
+    }
+    public static List<Cue> plan(Context context,Cue last,Cue step,IntUnaryOperator rng){
+        if(step==null||!step.footstep())step=defaultStep(context);
+        int type=rng.applyAsInt(100);
+        // Deliberate repetition within a footstep trail is a walking cadence, not a random sound loop.
+        if(type<24&&step!=last){
+            int length=3+rng.applyAsInt(4);
+            return java.util.Collections.nCopies(length,step);
+        }
+        if(type>=24&&type<40){
+            Cue[] choices=animals(context);
+            var available=new ArrayList<Cue>();
+            for(Cue a:choices)if(a!=last)available.add(a);
+            if(!available.isEmpty()){
+                Cue animal=available.get(rng.applyAsInt(available.size()));
+                if(rng.applyAsInt(100)<56)return List.of(animal);
+                // An ordinary animal noise can be followed by footsteps or a rustle; no fake entity.
+                Cue detail=animal==Cue.BAT||animal==Cue.CHICKEN?Cue.RUSTLE:animal==Cue.HORSE?Cue.HOOF:step;
+                return List.of(animal,detail);
+            }
+        }
         Cue first=pick(palette(context),last,rng);
         int roll=rng.applyAsInt(100),length=roll<73?1:roll<93?2:3;
         var plan=new ArrayList<Cue>();plan.add(first);
         for(int i=1;i<length;i++)plan.add(pick(companions(context,first),plan.getLast(),rng));
         return List.copyOf(plan);
     }
+    public static int stepGap(IntUnaryOperator rng){return 9+rng.applyAsInt(6);} // 0.45–0.70 s
     /** Bright places keep more silence. Rare long pauses prevent a predictable rhythm. */
     public static int delay(boolean dim,IntUnaryOperator rng){
         if(rng.applyAsInt(100)<18)return 1200+rng.applyAsInt(1201); // 60–120 s

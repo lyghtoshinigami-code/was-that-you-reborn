@@ -107,15 +107,29 @@ public final class Omnipresence {
         }
         return Context.OPEN;
     }
+    /** Select the surface from the actual nearby sound origin, with a contextual fallback. */
+    private static Cue stepAt(ServerPlayer p,Vec3 origin,Context context){
+        var level=p.serverLevel();var pos=BlockPos.containing(origin);
+        if(!level.hasChunkAt(pos))return OmnipresenceSoundscape.defaultStep(context);
+        var block=level.getBlockState(pos.below());
+        if(block.is(BlockTags.PLANKS)||block.is(BlockTags.LOGS))return Cue.WOOD_STEP;
+        if(block.is(BlockTags.SAND))return Cue.SAND_STEP;
+        if(block.is(Blocks.GRAVEL))return Cue.GRAVEL_STEP;
+        if(block.is(Blocks.SNOW)||block.is(Blocks.SNOW_BLOCK)||block.is(Blocks.POWDER_SNOW)||level.getBlockState(pos).is(Blocks.SNOW))return Cue.SNOW_STEP;
+        if(block.is(BlockTags.DIRT)||block.is(Blocks.GRASS_BLOCK)||block.is(BlockTags.LEAVES))return Cue.GRASS_STEP;
+        if(block.is(Blocks.STONE)||block.is(Blocks.DEEPSLATE)||block.is(Blocks.COBBLESTONE)||block.is(Blocks.STONE_BRICKS))return Cue.HUMAN_STEP;
+        return OmnipresenceSoundscape.defaultStep(context);
+    }
     private static void playPulse(ServerPlayer p,Nearby n,long now,int light,boolean surface){
         var level=p.serverLevel();boolean dim=light<=7;
         if(n.scene.isEmpty()){
-            n.scene=OmnipresenceSoundscape.plan(context(p,surface),n.lastCue,level.random::nextInt);
+            Context ctx=context(p,surface);
             n.cueIndex=0;
             double angle=level.random.nextDouble()*Math.PI*2;
             double radius=6+level.random.nextDouble()*5;
             n.anchor=p.position().add(Math.cos(angle)*radius,0,Math.sin(angle)*radius);
             n.direction=angle+(level.random.nextBoolean()?1:-1)*Math.PI/2;
+            n.scene=OmnipresenceSoundscape.plan(ctx,n.lastCue,stepAt(p,n.anchor,ctx),level.random::nextInt);
         }
         // Never move a half-finished scene to a different location if the player runs away.
         if(n.anchor==null||n.anchor.distanceToSqr(p.position())>14*14||
@@ -124,17 +138,19 @@ public final class Omnipresence {
         }
         Cue cue=n.scene.get(n.cueIndex++);
         float gain=(dim?.29f:.18f)*(.85f+level.random.nextFloat()*.15f);
+        if(cue.animal())gain*=.90f;
         if(cue==Cue.WHISPER||cue==Cue.LOW)gain*=.72f;
-        ServerPlayNetworking.send(p,new PresencePulsePayload(n.anchor.x,n.anchor.y+0.9,n.anchor.z,cue.ordinal(),gain));
+        ServerPlayNetworking.send(p,new PresencePulsePayload(n.anchor.x,n.anchor.y+(cue.footstep()?.1:.9),n.anchor.z,cue.ordinal(),gain));
         n.lastCue=cue;
         if(n.cueIndex>=n.scene.size()){
             n.cancelScene();n.nextPulse=now+OmnipresenceSoundscape.delay(dim,level.random::nextInt);
         }else{
             // One plausible direction, not three unrelated points around the listener.
-            double distance=1.3+level.random.nextDouble()*1.2;
+            boolean walking=cue.footstep()&&n.scene.get(n.cueIndex).footstep();
+            double distance=walking?.55+level.random.nextDouble()*.45:1.3+level.random.nextDouble()*1.2;
             if(cue==Cue.KNOCK||cue==Cue.TOOL||cue==Cue.DIG)distance*=.25;
             n.anchor=n.anchor.add(Math.cos(n.direction)*distance,0,Math.sin(n.direction)*distance);
-            n.nextPulse=now+OmnipresenceSoundscape.sequenceGap(level.random::nextInt);
+            n.nextPulse=now+(walking?OmnipresenceSoundscape.stepGap(level.random::nextInt):OmnipresenceSoundscape.sequenceGap(level.random::nextInt));
         }
     }
     public static String status(ServerPlayer p){
