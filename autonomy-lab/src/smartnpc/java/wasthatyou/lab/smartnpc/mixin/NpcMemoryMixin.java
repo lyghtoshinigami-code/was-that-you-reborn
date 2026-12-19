@@ -29,14 +29,20 @@ public abstract class NpcMemoryMixin extends PathfinderMob implements MemoryAcce
                 && "other".equals(PersonaLab.role((PlayerNpcEntity)(Object)this))) cir.setReturnValue(false);
     }
     protected NpcMemoryMixin(EntityType<? extends PathfinderMob> type, Level level) { super(type, level); }
-    @Unique private final OtherPresenceState wty$presence = new OtherPresenceState();
+    // Mob's constructor calls registerGoals before subclass/mixin field initializers.
+    // Lazily allocate once, so the goal and the tick/save hooks share the same state.
+    @Unique private OtherPresenceState wty$presence;
+    @Unique private OtherPresenceState wty$presenceState() {
+        if (wty$presence == null) wty$presence = new OtherPresenceState();
+        return wty$presence;
+    }
     @Shadow(remap = false) private long selectedDailyJobDay;
     @Shadow(remap = false) private PlayerNpcInterest selectedDailyJobInterest;
     @Shadow(remap = false) private void selectDailyJob(long day, PlayerNpcInterest job, String reason) { throw new AssertionError(); }
 
     @Inject(method = "registerGoals", at = @At("TAIL"))
     private void wty$registerCuriosity(CallbackInfo ci) {
-        this.goalSelector.addGoal(4, new OtherCuriosityGoal((PlayerNpcEntity)(Object)this, wty$presence));
+        this.goalSelector.addGoal(4, new OtherCuriosityGoal((PlayerNpcEntity)(Object)this, wty$presenceState()));
     }
 
     @Inject(method = "tickDailyJobSelection", at = @At("HEAD"), cancellable = true, remap = false)
@@ -74,7 +80,7 @@ public abstract class NpcMemoryMixin extends PathfinderMob implements MemoryAcce
         if (!(npc.level() instanceof ServerLevel level) || PersonaLab.role(npc).isEmpty()
                 || !npc.isAlive()) return;
         if ("other".equals(PersonaLab.role(npc))) {
-            wty$presence.tick(npc, level);
+            wty$presenceState().tick(npc, level);
             if (!wty$settlementUnlocked && npc.tickCount % 100 == 0 && PlayerResidence.established(level)) {
                 wty$settlementUnlocked = true;
                 PersonaLab.LOG.info("Other settlement unlocked: player has established a sheltered respawn bed");
@@ -92,14 +98,14 @@ public abstract class NpcMemoryMixin extends PathfinderMob implements MemoryAcce
         m.putLong("Observations", wty$memory.observations());
         m.putIntArray("Scores", wty$memory.snapshot());
         tag.put("WTYPersonaMemory", m);
-        wty$presence.save(tag);
+        wty$presenceState().save(tag);
         tag.putBoolean("WTYSettlementUnlocked", wty$settlementUnlocked);
     }
     @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
     private void wty$read(CompoundTag tag, CallbackInfo ci) {
         CompoundTag m = tag.getCompound("WTYPersonaMemory");
         wty$memory.restore(m.getLong("Sightings"), m.getLong("Observations"), m.getIntArray("Scores"));
-        wty$presence.load(tag);
+        wty$presenceState().load(tag);
         wty$settlementUnlocked = tag.getBoolean("WTYSettlementUnlocked");
     }
     // The upstream routine controller remains sole executor. Change only its next
