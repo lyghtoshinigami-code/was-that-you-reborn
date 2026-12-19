@@ -10,13 +10,24 @@ import net.minecraft.world.level.Level;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import wasthatyou.darkness.events.ListeningEntity;
+import wasthatyou.darkness.events.PursuerManifestations;
 
 public final class RebornAdvancements {
-    private record Night(long time,boolean seen,boolean slept){}
-    private static final Map<ServerPlayer,Night> nights=new IdentityHashMap<>();
+    private static final Map<ServerPlayer,AnotherMorningRules.Attempt> nights=new IdentityHashMap<>();
     private RebornAdvancements(){}
     static void initialize(){
         ServerTickEvents.END_SERVER_TICK.register(RebornAdvancements::tick);
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((entity,source,baseDamage,damage,blocked)->{
+            if(!(entity instanceof ServerPlayer p)||!eligible(p)||!p.serverLevel().dimension().equals(Level.OVERWORLD))return;
+            var attacker=source.getEntity() instanceof ListeningEntity mob?mob:
+                source.getDirectEntity() instanceof ListeningEntity direct?direct:null;
+            if(attacker==null||attacker.comparisonPreview()||!(baseDamage>0||damage>0||blocked))return;
+            long time=p.serverLevel().getDayTime();
+            if(AnotherMorningRules.night(time))nights.put(p,AnotherMorningRules.attacked(nights.get(p),time));
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->nights.remove(handler.player));
         ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->{
             // Native award is idempotent; never revoke or reannounce completed progress.
             award(handler.player,"root");
@@ -60,16 +71,13 @@ public final class RebornAdvancements {
         nights.keySet().retainAll(players);
         for(ServerPlayer p:players){
             if(!eligible(p)||!p.serverLevel().dimension().equals(Level.OVERWORLD)){nights.remove(p);continue;}
-            long time=p.serverLevel().getDayTime(), phase=Math.floorMod(time,24000L);
-            boolean night=phase>=13000&&phase<23000;
-            Night old=nights.get(p);
-            boolean continuous=old!=null&&time>=old.time()&&time-old.time()<=20;
-            boolean sleptThrough=old!=null&&old.slept()&&Math.floorDiv(time,24000L)==Math.floorDiv(old.time(),24000L)+1&&phase<1000;
-            if(old!=null&&old.seen()&&!night&&(continuous||sleptThrough)&&
-                    (phase>=23000||phase<1000))
-                award(p,"another_morning");
-            nights.put(p,new Night(time,night,
-                night&&p.isSleeping()));
+            long time=p.serverLevel().getDayTime();
+            var old=nights.get(p);
+            if(AnotherMorningRules.survived(old,time))award(p,"another_morning");
+            if(!AnotherMorningRules.night(time)){nights.remove(p);continue;}
+            boolean grabbed=p.getVehicle() instanceof ListeningEntity mob&&!mob.comparisonPreview();
+            boolean patrolling=PursuerManifestations.patrollingNear(p,20);
+            nights.put(p,AnotherMorningRules.sample(old,time,patrolling,grabbed,p.isSleeping()));
         }
     }
 }

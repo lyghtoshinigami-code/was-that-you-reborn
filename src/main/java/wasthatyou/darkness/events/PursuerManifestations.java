@@ -39,6 +39,12 @@ public final class PursuerManifestations {
     public static boolean ambient(ServerPlayer p){
         return active(p)&&active.get(p.getUUID()).entity().nightPatrol();
     }
+    /** Actual nighttime patrol assigned to this player; not an abstract sound or somebody else's body. */
+    public static boolean patrollingNear(ServerPlayer p,double radius){
+        if(!ambient(p))return false;
+        var mob=active.get(p.getUUID()).entity();
+        return !mob.comparisonPreview()&&mob.distanceToSqr(p)<=radius*radius;
+    }
     static void track(ServerPlayer p,ListeningEntity entity){
         if(active(p))return;
         entity.markTemporary();active.put(p.getUUID(),new Encounter(p,entity));
