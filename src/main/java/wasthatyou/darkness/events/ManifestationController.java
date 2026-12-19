@@ -3,11 +3,15 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.world.entity.Entity;
 
-/** One active physical identity per server; inert comparison previews are separate. */
+/** One encounter body plus a separate discreet Other Presence; training and comparison previews remain exclusive. */
 public final class ManifestationController {
     public enum Form { NONE, PURSUER, HUMANOID }
     private static Entity body;
-    private static OtherPresenceEntity playtestOther;
+    private static OtherPresenceEntity playtestOther,ambientOther;
+    static OtherPresenceEntity ambientBody(){return ambientOther!=null&&ambientOther.isAlive()?ambientOther:null;}
+    static boolean ambientSlotFree(){return ambientBody()==null&&comparisons.isEmpty()&&!(body instanceof OtherPresenceEntity other&&other.isAlive())&&
+        (playtestOther==null||!playtestOther.isAlive());}
+    static void stopAmbient(){var other=ambientBody();ambientOther=null;if(other!=null){other.flushCarried();other.discard();}}
     static boolean autoSlotFree(){
         return Boolean.getBoolean("wty.otherSurvivalPlaytest")
                 ? (playtestOther==null||!playtestOther.isAlive()) && !(body instanceof OtherPresenceEntity)
@@ -16,14 +20,19 @@ public final class ManifestationController {
     private static final java.util.Set<ListeningEntity> comparisons=new java.util.HashSet<>();
     private ManifestationController(){}
     public static void initialize(){
-        ServerLifecycleEvents.SERVER_STARTING.register(s->{body=null;playtestOther=null;comparisons.clear();});
-        ServerLifecycleEvents.SERVER_STOPPING.register(s->{if(playtestOther!=null){playtestOther.flushCarried();playtestOther.discard();playtestOther=null;}PresenceSoloChunks.clear();stop();});
+        ServerLifecycleEvents.SERVER_STARTING.register(s->{body=null;playtestOther=null;ambientOther=null;comparisons.clear();});
+        ServerLifecycleEvents.SERVER_STOPPING.register(s->{stopAmbient();if(playtestOther!=null){playtestOther.flushCarried();playtestOther.discard();playtestOther=null;}PresenceSoloChunks.clear();stop();});
         ServerEntityEvents.ENTITY_LOAD.register((entity,world)->{
             if(!(entity instanceof ListeningEntity)&&!(entity instanceof OtherPresenceEntity))return;
             if(entity instanceof ListeningEntity mob&&mob.comparisonPreview()){
                 if(form()!=Form.NONE||BlackoutEvents.eventActive()||comparisons.size()>=2){mob.discard();return;}
                 comparisons.add(mob);return;
             }
+            if(entity instanceof OtherPresenceEntity other&&other.ambientPresence()){
+                if(ambientOther!=other&&!ambientSlotFree()){other.discard();return;}
+                ambientOther=other;return;
+            }
+            if(entity instanceof OtherPresenceEntity&&ambientBody()!=null){stopAmbient();}
             if(Boolean.getBoolean("wty.otherSurvivalPlaytest") && entity instanceof OtherPresenceEntity other && other.soloActive()){
                 if(playtestOther!=null && playtestOther!=other && playtestOther.isAlive()){other.discard();return;}
                 playtestOther=other;return;
@@ -34,7 +43,7 @@ public final class ManifestationController {
             if(body!=null&&body.isAlive()&&body!=entity){entity.discard();return;}
             body=entity;
         });
-        ServerEntityEvents.ENTITY_UNLOAD.register((entity,world)->{if(playtestOther==entity)playtestOther=null;if(body==entity)body=null;comparisons.remove(entity);});
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity,world)->{if(ambientOther==entity){ambientOther.flushCarried();ambientOther=null;}if(playtestOther==entity)playtestOther=null;if(body==entity)body=null;comparisons.remove(entity);});
     }
     public static Form form(){return body==null||!body.isAlive()?Form.NONE:body instanceof ListeningEntity?Form.PURSUER:Form.HUMANOID;}
     static OtherPresenceEntity trainingBody(net.minecraft.server.level.ServerPlayer player){if(playtestOther!=null&&playtestOther.trainingFor(player)&&owns(playtestOther))return playtestOther;return body instanceof OtherPresenceEntity other&&other.trainingFor(player)&&owns(other)?other:null;}
@@ -51,7 +60,7 @@ public final class ManifestationController {
     }
     public static boolean free(){return form()==Form.NONE&&comparisons.isEmpty();}
     static boolean ownsComparison(ListeningEntity mob){return comparisons.contains(mob)&&mob.isAlive();}
-    public static boolean owns(Entity e){return e!=null&&(body==e||playtestOther==e)&&e.isAlive();}
+    public static boolean owns(Entity e){return e!=null&&(body==e||playtestOther==e||ambientOther==e)&&e.isAlive();}
     public static void requestHumanoidExit(){if(body instanceof OtherPresenceEntity other&&other.isAlive()&&!other.trainingActive())other.requestExit();}
     public static void stop(){if(body instanceof OtherPresenceEntity other&&other.isAlive())other.flushCarried();if(body!=null)body.discard();body=null;for(var mob:new java.util.ArrayList<>(comparisons))mob.discard();comparisons.clear();}
 }

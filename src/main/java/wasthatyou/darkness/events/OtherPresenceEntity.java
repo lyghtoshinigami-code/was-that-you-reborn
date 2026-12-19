@@ -225,7 +225,9 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     private int lifetime,age,exitAge,looked;
     private boolean exiting;
     private Path passingPath;
-    private boolean training;
+    private boolean training,ambientPresence;
+    private PresenceHabits.Habit ambientHabit;
+    private int ambientRetreatUntil,nextAmbientMove,nextAmbientRelocation;
     private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> PLAYER_TURN =
         net.minecraft.network.syncher.SynchedEntityData.defineId(OtherPresenceEntity.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
     private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> EXTERNAL_PRESENTATION =
@@ -2488,6 +2490,104 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         super.die(source);
     }
     void configure(ServerPlayer p,PresenceRules.Mode m,int ticks,Path path){subject=p.getUUID();mode=m;lifetime=ticks;passingPath=path;}
+    void configureAmbient(ServerPlayer p){
+        configure(p,PresenceRules.Mode.CURIOSITY,Integer.MAX_VALUE,null);
+        ambientPresence=true;getEntityData().set(PLAYER_TURN,true);alignPlayerYaw();
+    }
+    boolean ambientPresence(){return ambientPresence;}
+    private boolean ambientDirectlySeen(ServerLevel l){
+        for(var viewer:l.players())if(viewer.isAlive()&&!viewer.isSpectator()&&directlySeen(viewer))return true;
+        return false;
+    }
+    private boolean ambientRoute(ServerLevel level,ServerPlayer owner,boolean retreat){
+        int routes=0;Path fallback=null;
+        double current=distanceTo(owner);
+        for(int i=0;i<12;i++){
+            Vec3 q=DefaultRandomPos.getPos(this,10,3);
+            if(q==null||!OtherPresenceEvents.validGround(level,BlockPos.containing(q)))continue;
+            double distance=q.distanceTo(owner.position());
+            if(distance<PresenceHabits.NEAR||distance>(retreat?56:PresenceHabits.RELOCATE))continue;
+            boolean hidden=OtherPresenceEvents.outsideView(level,q,this);
+            if(retreat&&current<PresenceHabits.NEAR&&distance<=current)continue;
+            if(!hidden&&(!retreat||distance<current+2))continue;
+            if(++routes>4)break;
+            Path path=getNavigation().createPath(BlockPos.containing(q),0);
+            if(path==null||!path.canReach())continue;
+            if(!hidden){if(fallback==null)fallback=path;continue;}
+            boolean clear=true;
+            if(!retreat)for(int k=1;k<path.getNodeCount();k+=2){
+                var node=path.getNode(k);
+                if(!OtherPresenceEvents.outsideView(level,new Vec3(node.x+.5,node.y,node.z+.5),this)){clear=false;break;}
+            }
+            if(clear&&getNavigation().moveTo(path,retreat?1.15:.80))return true;
+        }
+        return fallback!=null&&getNavigation().moveTo(fallback,1.15);
+    }
+    private void ambientTick(ServerLevel level,ServerPlayer p){
+        age++;aimPending=false;
+        if(p==null||p.isCreative()){if(inventoryRestored)flushCarried();discard();return;}
+        if(!inventoryRestored){PresenceMemory.get(level).restoreInventory(inventory,this);inventoryRestored=true;}
+        double distance=distanceTo(p);
+        if(distance>PresenceHabits.RELOCATE&&age>=nextAmbientRelocation){
+            nextAmbientRelocation=age+100;
+            if(OtherPresenceEvents.outsideView(level,position(),this)){
+                cancelWood(level);
+                if(OtherPresenceEvents.relocateAmbient(p,this)){
+                    ambientHabit=null;nextAmbientMove=age+20;distance=distanceTo(p);
+                }else if(distance>PresenceHabits.LOST){flushCarried();discard();return;}
+            }
+        }
+        boolean threatened=distance<PresenceHabits.NEAR||ambientDirectlySeen(level);
+        if(threatened)ambientRetreatUntil=age+100;
+        if(age<ambientRetreatUntil){
+            if(ambientHabit!=null){cancelWood(level);getNavigation().stop();ambientHabit=null;}
+            planPhase="ambient_retreat";curiosity.action=PresenceCuriosity.Action.RETREAT;
+            if(!getNavigation().isDone()&&age>nextAmbientMove+120)getNavigation().stop();
+            if(getNavigation().isDone()&&age>=nextAmbientMove){nextAmbientMove=age+20;ambientRoute(level,p,true);}
+        }else{
+            var memory=PresenceMemory.get(level);
+            boolean learned=memory.activityKnowledge(subject,"wood_break_seen")+memory.activityKnowledge(subject,"wood_break_practiced")>0;
+            var habit=p.isSleeping()||BlackoutEvents.eventActive()?PresenceHabits.Habit.REST:
+                PresenceHabits.at(level.getDayTime(),subject.getMostSignificantBits()^subject.getLeastSignificantBits(),PursuerAdaptation.day(level),learned);
+            if(habit!=ambientHabit){
+                cancelWood(level);getNavigation().stop();ambientHabit=habit;nextAmbientMove=age;
+            }
+            planPhase="ambient_"+habit.name().toLowerCase(java.util.Locale.ROOT);
+            curiosity.action=switch(habit){case WALK,INSPECT->PresenceCuriosity.Action.EXPLORE;case WATCH->PresenceCuriosity.Action.WATCH;case REST->PresenceCuriosity.Action.REST;case IMITATE->PresenceCuriosity.Action.IMITATE;};
+            if(habit!=PresenceHabits.Habit.IMITATE&&!getNavigation().isDone()&&age>nextAmbientMove+120)getNavigation().stop();
+            switch(habit){
+                case WALK,INSPECT -> {
+                    if(getNavigation().isDone()&&age>=nextAmbientMove){
+                        nextAmbientMove=age+60+random.nextInt(80);
+                        if(habit==PresenceHabits.Habit.INSPECT&&random.nextBoolean()){
+                            // Look at ordinary terrain rather than tracking the player every time.
+                            double a=random.nextDouble()*Math.PI*2;
+                            lookAtPoint(position().add(Math.cos(a)*4,.7,Math.sin(a)*4));
+                        }else ambientRoute(level,p,false);
+                    }
+                }
+                case WATCH -> {
+                    if(!p.isSleeping()&&visibleTo(p)&&distance<40&&age%40<20){
+                        lookAtPoint(p.getEyePosition());
+                        if(age%20==0)memory.observe(this,p,PresenceRules.mayLearn(PursuerAdaptation.day(level)));
+                    }else if(getNavigation().isDone()&&age>=nextAmbientMove){nextAmbientMove=age+80;ambientRoute(level,p,false);}
+                }
+                case REST -> {getNavigation().stop();}
+                case IMITATE -> {
+                    if(!OtherPresenceEvents.outsideView(level,position(),this)){cancelWood(level);getNavigation().stop();}
+                    else if(age>=nextAmbientMove||woodTarget!=null){
+                        if(!workWood(level)){cancelWood(level);nextAmbientMove=age+160;}
+                    }
+                }
+            }
+            // Learn only from actions actually seen, and only during occasional attention.
+            if(habit!=PresenceHabits.Habit.REST&&habit!=PresenceHabits.Habit.IMITATE&&age%80==0&&visibleTo(p))
+                memory.observe(this,p,PresenceRules.mayLearn(PursuerAdaptation.day(level)));
+        }
+        updateLocomotion(level,p);updateAttention();
+        if(ambientHabit==PresenceHabits.Habit.IMITATE&&age%10==0)pickupNearby(level);
+        if(age%100==0)flushCarried();
+    }
     public void requestExit(){if(!exiting){if((externalEnabled()||external.hasController())&&level() instanceof ServerLevel l)stopExternal(l,true);expedition.reset();exiting=true;setSprinting(false);setShiftKeyDown(false);getNavigation().stop();if(level() instanceof ServerLevel l)cancelWood(l);}}
     private boolean visibleTo(ServerPlayer p){return p.hasLineOfSight(this)&&p.getEyePosition().distanceToSqr(getEyePosition())<=64*64;}
     private boolean directlySeen(ServerPlayer p){return visibleTo(p)&&PresenceRules.direct(getEyePosition().subtract(p.getEyePosition()).normalize().dot(p.getLookAngle()));}
@@ -2619,6 +2719,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         ServerPlayer p=subject==null?null:level.getServer().getPlayerList().getPlayer(subject);
         spectatorExperiment=training&&p!=null&&p.isSpectator()&&p.level()==level;
         if(p!=null&&(!p.isAlive()||p.level()!=level||p.isSpectator()))p=null;
+        if(ambientPresence){ambientTick(level,p);return;}
         if(!training&&(p==null||p.distanceToSqr(this)>80*80)){flushCarried();discard();return;}
         // Spectators are not an observation subject, but the training body stays alive.
         if(spectatorExperiment&&!solo){solo=true;OtherPresenceConfig.log("TRAINING spectator independent mode enabled");}

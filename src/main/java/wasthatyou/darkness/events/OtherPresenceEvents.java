@@ -20,7 +20,7 @@ public final class OtherPresenceEvents {
     private static boolean wasBusy, pendingSurvivalPlaytest;
     private OtherPresenceEvents(){}
     public static void initialize(){
-        ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;nextAuto=0;pendingSurvivalPlaytest=!s.isDedicatedServer()&&Boolean.getBoolean("wty.otherSurvivalPlaytest");});
+        ServerLifecycleEvents.SERVER_STARTED.register(s->{OtherPresenceConfig.load();next=s.overworld().getGameTime()+OtherPresenceConfig.minInterval;last=-1;wasBusy=false;nextAuto=0;nextAmbient=0;pendingSurvivalPlaytest=!s.isDedicatedServer()&&Boolean.getBoolean("wty.otherSurvivalPlaytest");});
         ServerTickEvents.END_SERVER_TICK.register(OtherPresenceEvents::tick);
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((entity,level)->PresenceHostileTargets.install(entity));
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,blockEntity)->{
@@ -91,8 +91,9 @@ public final class OtherPresenceEvents {
             for(String alias:new String[]{"tp","teleportar"})root.then(Commands.literal(alias).executes(c->teleportToTrainingBody(c.getSource().getPlayerOrException(),c.getSource())));
             root.then(Commands.literal("status").executes(c->{
                 var p=c.getSource().getPlayerOrException();var mob=trainingBody(p);
-                if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: no training body"));return 0;}
-                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(mob.diagnostics()),false);return 1;
+                if(mob==null)mob=ManifestationController.ambientBody();
+                if(mob==null){c.getSource().sendFailure(net.minecraft.network.chat.Component.literal("WTY: no physical Other Presence"));return 0;}
+                String report=mob.diagnostics();c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(report),false);return 1;
             }));
             d.register(root);
             d.register(Commands.literal("olha")
@@ -114,6 +115,7 @@ public final class OtherPresenceEvents {
         if(memory.autoOwner()!=null&&!memory.autoOwner().equals(p.getUUID())){
             source.sendFailure(net.minecraft.network.chat.Component.literal("WTY: já existe outro dono do modo automático."));return 0;
         }
+        ManifestationController.stopAmbient();
         memory.setAutoOwner(p.getUUID());
         var mob=trainingBody(p);
         boolean active=mob!=null&&(mob.soloActive()||mob.soloMode(p,true));
@@ -189,28 +191,69 @@ public final class OtherPresenceEvents {
     }
     private static boolean eligible(ServerPlayer p){return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&!p.isSleeping()&&p.serverLevel().dimension().equals(Level.OVERWORLD);}
     private static void schedule(ServerLevel l){next=l.getGameTime()+OtherPresenceConfig.minInterval+l.random.nextInt(OtherPresenceConfig.maxInterval-OtherPresenceConfig.minInterval+1);}
+    private static long nextAmbient;
     private static void tick(MinecraftServer s){
         PresenceSoloChunks.tick();
         var l=s.overworld();
-        if(!Boolean.getBoolean("wty.otherSurvivalPlaytest")&&tickAuto(s,l)){wasBusy=true;return;}
-        if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()){wasBusy=true;return;}
-        if(wasBusy){wasBusy=false;schedule(l);return;}
-        if(l.getGameTime()<next)return;
-        schedule(l);long day=PursuerAdaptation.day(l);
-        if(day<2||l.random.nextInt(3)==0)return;
+        if(!Boolean.getBoolean("wty.otherSurvivalPlaytest")&&tickAuto(s,l)){ManifestationController.stopAmbient();return;}
+        if(PursuerAdaptation.day(l)<2||!ManifestationController.ambientSlotFree()||l.getGameTime()<nextAmbient)return;
+        nextAmbient=l.getGameTime()+100;
+        if(BlackoutEvents.eventActive())return;
         var candidates=l.players().stream().filter(p->eligible(p)&&!DarknessRuntime.presencePressure(p)).toList();
         if(candidates.isEmpty())return;
-        int count=day>=3?4:1;
-        int index=PresenceRules.nextIndex(last,l.random.nextInt(count),count);
-        var mode=PresenceRules.Mode.values()[index];
-        // Prefer previously observed areas occasionally, without exposing hidden player data to the mob.
-        ServerPlayer selected=candidates.get(l.random.nextInt(candidates.size()));
-        if(day>=4&&mode==PresenceRules.Mode.WATCHER&&l.random.nextBoolean()){
-            var memory=PresenceMemory.get(l);
-            for(var p:candidates)if(memory.familiarity(l,p.getUUID(),p.blockPosition())>
-                    memory.familiarity(l,selected.getUUID(),selected.blockPosition()))selected=p;
+        var selected=candidates.get(l.random.nextInt(candidates.size()));
+        var mob=EncounterEntities.OTHER.create(l);
+        if(mob==null)return;
+        var spot=ambientSpot(selected,mob);
+        if(spot==null){mob.discard();return;}
+        mob.moveTo(spot.x,spot.y,spot.z,l.random.nextFloat()*360,0);
+        mob.configureAmbient(selected);
+        if(l.addFreshEntity(mob)&&ManifestationController.owns(mob)){
+            OtherPresenceConfig.log("AMBIENT presence joined day="+PursuerAdaptation.day(l));return;
         }
-        spawn(selected,mode,false);
+        mob.discard();
+    }
+    /** Conservative visibility: no spawn or reposition in the normal view cone, including body edges. */
+    static boolean outsideView(ServerLevel l,Vec3 pos,Entity context){
+        for(var p:l.players()){
+            if(!p.isAlive()||p.isSpectator()||p.distanceToSqr(pos)>80*80)continue;
+            var eye=p.getEyePosition();
+            for(double[] offset:new double[][]{{0,.15,0},{0,.9,0},{0,1.7,0},{-.32,.9,0},{.32,.9,0},{0,.9,-.32},{0,.9,.32}}){
+                Vec3 q=pos.add(offset[0],offset[1],offset[2]),d=q.subtract(eye);
+                if(d.lengthSqr()<16)return false;
+                if(d.normalize().dot(p.getLookAngle())>=.05&&ray(l,eye,q,context))return false;
+            }
+        }
+        return true;
+    }
+    private static Vec3 ambientSpot(ServerPlayer owner,OtherPresenceEntity mob){
+        var l=owner.serverLevel();Vec3 fallback=null;
+        double angle=l.random.nextDouble()*Math.PI*2;
+        for(int i=0;i<32;i++){
+            double a=angle+i*2.399963;
+            int radius=24+l.random.nextInt(15);
+            BlockPos base=BlockPos.containing(owner.position().add(Math.cos(a)*radius,0,Math.sin(a)*radius));
+            for(int dy:new int[]{0,1,-1,2,-2,3,-3,4,-4,6,-6}){
+                var q=base.above(dy);
+                if(!validGround(l,q)||!l.getWorldBorder().isWithinBounds(q)||l.getBlockState(q.below()).is(net.minecraft.world.level.block.Blocks.MAGMA_BLOCK))continue;
+                var pos=Vec3.atBottomCenterOf(q);
+                var box=mob.getBoundingBox().move(pos.subtract(mob.position()));
+                if(!l.noCollision(mob,box)||l.containsAnyLiquid(box)||!outsideView(l,pos,owner))continue;
+                if(hiddenFromAll(l,pos,owner))return pos;
+                if(fallback==null)fallback=pos;
+            }
+        }
+        return fallback;
+    }
+    static boolean relocateAmbient(ServerPlayer p,OtherPresenceEntity mob){
+        var l=p.serverLevel();
+        if(!outsideView(l,mob.position(),mob)||mob.isPassenger()||mob.isVehicle())return false;
+        var spot=ambientSpot(p,mob);
+        if(spot==null||!outsideView(l,mob.position(),mob))return false;
+        mob.getNavigation().stop();
+        mob.teleportTo(spot.x,spot.y,spot.z);
+        mob.setDeltaMovement(Vec3.ZERO);mob.fallDistance=0;
+        return true;
     }
     static boolean validGround(ServerLevel l,BlockPos q){return l.hasChunkAt(q)&&l.hasChunkAt(q.below())&&l.hasChunkAt(q.above())&&l.getBlockState(q.below()).isSolidRender(l,q.below())&&l.getBlockState(q).getCollisionShape(l,q).isEmpty()&&l.getBlockState(q.above()).getCollisionShape(l,q.above()).isEmpty();}
     private static boolean ray(ServerLevel l,Vec3 from,Vec3 to,Entity context){return l.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,context)).getType()==HitResult.Type.MISS;}
@@ -271,6 +314,7 @@ public final class OtherPresenceEvents {
     private static boolean spawnCuriosityTest(ServerPlayer p,boolean training,boolean automatic){
         var l=p.serverLevel();
         if(BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator()&&!automatic)return false;
+        ManifestationController.stopAmbient();
         if(automatic){
             if(!ManifestationController.autoSlotFree())return false;
             var mob=EncounterEntities.OTHER.create(l);
@@ -309,6 +353,7 @@ public final class OtherPresenceEvents {
     }
     private static boolean spawn(ServerPlayer p,PresenceRules.Mode mode,boolean forced){
         var l=p.serverLevel();long day=PursuerAdaptation.day(l);
+        if(forced)ManifestationController.stopAmbient();
         if(!ManifestationController.availableForEvent()||BlackoutEvents.eventActive()||!p.isAlive()||p.isSpectator()||!l.dimension().equals(Level.OVERWORLD)||(!forced&&(!eligible(p)||!PresenceRules.unlocked(mode,day)||DarknessRuntime.presencePressure(p))))return false;
         Vec3 eye=p.getEyePosition(),look=p.getLookAngle();double start=l.random.nextDouble()*Math.PI*2;
         for(int i=0;i<48;i++){
