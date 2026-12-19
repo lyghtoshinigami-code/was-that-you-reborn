@@ -157,6 +157,6 @@ public final class Omnipresence {
         var n=states.get(p.getUUID());
         if(PursuerManifestations.ambient(p))return "NIGHT STALKER";
         if(!ManifestationController.free()||BlackoutEvents.eventActive())return "PHYSICAL / OCCUPIED";
-        return n==null?"INACTIVE":"ABSTRACT";
+        return (n==null?"INACTIVE":"ABSTRACT")+(NocturnalPresenceRules.night(p.serverLevel().getDayTime())?" | NIGHT: "+PursuerManifestations.nightStatus(p):"");
     }
 }
