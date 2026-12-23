@@ -99,8 +99,8 @@ public final class OmnipresenceSoundscape {
     public static int stepGap(IntUnaryOperator rng){return 9+rng.applyAsInt(6);} // 0.45–0.70 s
     /** Bright places keep more silence. Rare long pauses prevent a predictable rhythm. */
     public static int delay(boolean dim,IntUnaryOperator rng){
-        if(rng.applyAsInt(100)<18)return 1200+rng.applyAsInt(1201); // 60–120 s
-        return dim?200+rng.applyAsInt(301):400+rng.applyAsInt(601); // 10–25 / 20–50 s
+        if(rng.applyAsInt(100)<30)return 2400+rng.applyAsInt(3601); // 120–300 s
+        return dim?700+rng.applyAsInt(1101):1200+rng.applyAsInt(1201); // 35–90 / 60–120 s
     }
     public static int sequenceGap(IntUnaryOperator rng){return 14+rng.applyAsInt(21);} // 0.7–1.7 s
 }
