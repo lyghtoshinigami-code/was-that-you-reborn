@@ -18,15 +18,17 @@ public final class Omnipresence {
     private static long pauseUntil;
     private Omnipresence(){}
     static void pauseForPreview(MinecraftServer server){pauseUntil=server.overworld().getGameTime()+200;}
-    public static void clear(){pauseUntil=0;}
-    // Kept for existing DarknessRuntime lifecycle callers; no per-player timers remain.
-    public static void retain(MinecraftServer server){}
-    public static void reset(ServerPlayer p){}
+    public static void clear(){pauseUntil=0;FalseComfort.clear();}
+    // The only transient optional visual scene is restored when invalid or expired.
+    public static void retain(MinecraftServer server){FalseComfort.retain(server);}
+    public static void reset(ServerPlayer p){FalseComfort.cancel(p);}
     public static boolean tick(ServerPlayer p,int light,int exposure,boolean surface,boolean physical){
         var level=p.serverLevel();long now=level.getGameTime();
+        if(physical||exposure>0||light<=0||now<pauseUntil)FalseComfort.cancel(p);
         if(physical||!DreadDirector.slotFree()||now<pauseUntil){
             DreadDirector.occupied(level,now);return false;
         }
+        SafeHaven.sample(p,light,exposure);
         return DreadDirector.tick(p,light,exposure,surface);
     }
     /** Called only when a new scene starts, never scans beyond loaded nearby blocks. */
@@ -90,8 +92,40 @@ public final class Omnipresence {
         }
         return null;
     }
+    /** A single context-appropriate human cue, with no entity or follow-up. */
+    static Cue playFalseCue(ServerPlayer p,boolean footsteps,Cue last,Cue earlier){
+        if(!ServerPlayNetworking.canSend(p,PresencePulsePayload.TYPE))return null;
+        var l=p.serverLevel();Vec3 look=p.getLookAngle();double heading=Math.atan2(look.z,look.x);
+        Context ctx=footsteps?Context.HOUSE:context(p,l.canSeeSky(p.blockPosition().above()));
+        for(int i=0;i<16;i++){
+            double angle=heading+(i%2==0?1:-1)*Math.toRadians(85+l.random.nextDouble()*85);
+            double radius=5+l.random.nextDouble()*6;
+            BlockPos base=BlockPos.containing(p.position().add(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
+            for(int dy:new int[]{0,1,-1,2,-2}){
+                BlockPos at=base.above(dy);
+                if(!l.getWorldBorder().isWithinBounds(at)||!OtherPresenceEvents.validGround(l,at))continue;
+                Vec3 origin=Vec3.atBottomCenterOf(at);Cue step=stepAt(p,origin,ctx);
+                var pool=new java.util.ArrayList<Cue>();
+                if(footsteps)pool.add(step);
+                else{
+                    pool.add(step);
+                    switch(ctx){
+                        case HOUSE -> {pool.add(Cue.KNOCK);pool.add(Cue.CREAK);}
+                        case CAVE -> {pool.add(Cue.DIG);pool.add(Cue.STONE_ROLL);}
+                        case FOREST,OPEN -> {pool.add(Cue.TWIG);pool.add(Cue.RUSTLE);}
+                    }
+                }
+                pool.removeIf(c->c==last||c==earlier);
+                if(pool.isEmpty())continue;
+                Cue cue=pool.get(l.random.nextInt(pool.size()));
+                ServerPlayNetworking.send(p,new PresencePulsePayload(origin.x,origin.y+(cue.footstep()?.1:.9),origin.z,cue.ordinal(),.20f+l.random.nextFloat()*.05f));
+                return cue;
+            }
+        }
+        return null;
+    }
     public static String status(ServerPlayer p){
         String state=PursuerManifestations.ambient(p)?"NIGHT STALKER":DreadDirector.slotFree()?"ABSTRACT":"OCCUPIED";
-        return state+" | "+DreadDirector.status(p.serverLevel());
+        return state+" | "+DreadDirector.status(p.serverLevel())+" | familiar sites="+SafeHaven.count(p);
     }
 }

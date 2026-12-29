@@ -120,11 +120,34 @@ public final class OtherPresenceEvents {
                 c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(OtherManifestations.status(p.serverLevel())),false);
                 return 1;
             }));
+            var comfort=Commands.literal("comfort");
+            for(var kind:FalseComfortRules.Anomaly.values()){
+                var name=kind.name().toLowerCase(java.util.Locale.ROOT);
+                comfort.then(Commands.literal(name).executes(c->{
+                    var p=c.getSource().getPlayerOrException();boolean ok=DreadDirector.testComfort(p,kind);
+                    c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: "+name+" illusion":"WTY: occupied or no safe hidden candidate"),false);
+                    return ok?1:0;
+                }));
+            }
+            comfort.then(Commands.literal("peace").executes(c->{
+                var p=c.getSource().getPlayerOrException();boolean ok=DreadDirector.testPeace(p);
+                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: optional peace started":"WTY: occupied or wrong dimension"),false);return ok?1:0;
+            })).then(Commands.literal("unfulfilled").executes(c->{
+                var p=c.getSource().getPlayerOrException();boolean ok=DreadDirector.testUnfulfilled(p);
+                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: one cue; then quiet":"WTY: occupied or no safe origin"),false);return ok?1:0;
+            })).then(Commands.literal("forget").executes(c->{
+                var p=c.getSource().getPlayerOrException();
+                if(!p.serverLevel().dimension().equals(net.minecraft.world.level.Level.OVERWORLD))return 0;
+                FalseComfort.cancel(p);SafeHaven.forget(p);
+                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal("WTY: your familiar sites cleared"),false);return 1;
+            })).then(Commands.literal("cancel").executes(c->{
+                FalseComfort.cancel(c.getSource().getPlayerOrException());return 1;
+            }));
             root.then(Commands.literal("dread").then(Commands.literal("audio").executes(c->{
                 var p=c.getSource().getPlayerOrException();boolean ok=DreadDirector.testAudio(p);
                 c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: DREAD audio test":"WTY: occupied, unsupported client or no safe origin"),false);
                 return ok?1:0;
-            })));
+            })).then(comfort));
             d.register(root);
             d.register(Commands.literal("olha")
                 .executes(c->{

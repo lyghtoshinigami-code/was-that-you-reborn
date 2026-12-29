@@ -83,9 +83,8 @@ public final class OtherManifestations {
         if(!eligible(p)||!DreadDirector.slotFree())return false;
         ServerLevel l=p.serverLevel();Ledger d=ledger(l);
         long day=PursuerAdaptation.day(l);
-        // Preserve the older rare door anomaly without allowing it to dominate the trace pool.
-        if(day>=Profile.DOOR.day&&!Profile.DOOR.name().equals(d.lastTrace)&&l.random.nextInt(12)==0
-                &&test(p,Profile.DOOR,false))return true;
+        // Familiar door anomalies now belong to False Comfort (client-only, no real door edits).
+        // The explicit legacy trace-door command remains available for testing.
         var options=AlmostHumanRules.options(day,AlmostHuman.underground(l,p.blockPosition()),d.lastTrace,l.random::nextInt);
         for(var kind:options)if(test(p,Profile.valueOf(kind.name()),false))return true;
         return false;

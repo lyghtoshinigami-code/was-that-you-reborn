@@ -1,0 +1,20 @@
+# The False Comfort
+     
+This is an optional environmental DREAD system, not an additional entity. **The Pursuer** refers exclusively to the physical large creature (including its physical patrol/hunt). **The Other Presence** is the humanoid apparition; Unfinished Echo is the separate voice system. The shared OMNIPRESENCE controller remains responsible for encounter exclusivity.
+     
+- **False Peace:** from day 2, a due DREAD opportunity can intentionally produce absolutely nothing. The probability is 22% in daytime and 34% at night; the next optional opportunity is delayed 8–25 active game minutes. Existing one-to-three-day long quiet periods remain. No forced makeup event when peace expires.
+- **Familiar Anomalies:** from day 3 near an established site with light at least 8, rare temporary owner-only visual block updates may show a closed unpowered wooden door open, a torch absent, an unlit campfire lit or a phantom campfire on bare mineral ground; or one quiet footstep in a nearby loaded area. No authoritative block edits, real fire, light change, dropped items or spawned actor. The pre-existing automatic door-closing trace is retired in favor of the visual anomaly; its explicit legacy test remains.
+- **Unfulfilled Threat:** one ordinary, positional cue (step, creak, knock, digging, twig or similar), followed by 8–20 active game minutes of optional quiet. There is no scripted chase, reveal or secondary cue. Real darkness and combat remain independent, so an independently triggered encounter is still possible.
+- **Broken Expectations:** night does not guarantee a patrol. Existing rare daytime Other glimpses remain possible, and bright familiar sites have their own weighted pool. No fixed night sequence, no extra hourly timer.
+- **Safe Haven:** one sample per 10 eligible active game seconds in light >=8, accumulated locally across reloads, approximately 6 minutes to recognize a place. Bounded to 12 coarse areas per player and 24 tracked players; no external service, microphone, detailed activity timeline or chunk tickets. An area includes horizontal distance <=12 and vertical difference <=5 from its anchor. A bed is not required. Old exploratory sites can be evicted; the player's own site memory can be cleared.
+- **Psychological Pacing:** persistent PEACE/AFTERMATH/WAITING phases, with shared DREAD scheduling, last anomaly and cue recency; optional illusions occupy the same slot as Other, voice and physical manifestations. Illusions last 12–31 seconds, restore the current server block state on expiry, approach (<=7 blocks), changed real state, extended distance, exposure, sleep, death or real encounter. Dimension change/disconnect refreshes chunks normally. Vanilla block-update packets temporarily alter the recipient's client representation only, so rendering/light/interaction behavior needs an in-game check. The real Pursuer, Blackout and lethal darkness are not suppressed by calm.
+     
+## Manual checks (operator, survival, overworld, backup world)
+     
+- `/wtypresence dread comfort door`, `torch`, `campfire`, `footstep`: candidate needs a loaded site behind the player 9–16 blocks away for visuals. Face away from the scene before testing. The tests bypass learned familiarity and automatic spacing, not slot or placement checks.
+- `/wtypresence dread comfort peace`, `unfulfilled`: test optional quiet or a single cue followed by quiet.
+- `/wtypresence dread comfort cancel`: restore the current player's visual scene; `forget`: restore it and clear their site memory.
+- `/wtydark status`: phase, next opportunity, counts, last anomaly, voice cooldown and familiar-site count (debug only).
+- With two clients, confirm that only the selected owner sees the anomaly and the world's actual door/light/fire state is unchanged. Check restoration on approach, real block edits, teleport, death, sleep, world reload and Pursuer spawn. Verify interaction packets do not change real blocks because of a phantom and there is no overlap with automatic voice.
+     
+Pure rules are covered by tests. Full Fabric compilation and multiplayer/client validation are required before release.

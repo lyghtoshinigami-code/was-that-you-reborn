@@ -102,7 +102,7 @@ public final class UnfinishedEcho {
         return choices.get(Math.floorMod(seed,choices.size()));
     }
     private static boolean start(ServerPlayer p,Kind kind,boolean manual){
-        if(!eligible(p,manual)||active()||!DreadDirector.voicePhysicalFree()||FirstWords.busy()
+        if(!eligible(p,manual)||active()||!DreadDirector.voiceOpportunityFree()||FirstWords.busy()
                 ||VoicePlayback.isPlaying(p.getUUID())||!FirstWords.enabled()||!manual&&!VoiceEcho.dreadQuiet(p))return false;
         boolean original=switch(kind){
             case FALSE_VOICE,CONTEXTUAL_SPEECH -> true;
