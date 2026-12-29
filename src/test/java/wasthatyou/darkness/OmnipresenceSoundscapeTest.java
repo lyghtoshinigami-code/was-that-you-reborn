@@ -31,7 +31,7 @@ class OmnipresenceSoundscapeTest {
             all.addAll(heard);
         }
         var expected=EnumSet.allOf(Cue.class);
-        expected.removeAll(EnumSet.of(Cue.GRAVEL_STEP,Cue.SAND_STEP,Cue.SNOW_STEP,Cue.BLOCK_PLACE));
+        expected.removeAll(EnumSet.of(Cue.GRAVEL_STEP,Cue.SAND_STEP,Cue.SNOW_STEP,Cue.BLOCK_PLACE,Cue.DOOR_CLOSE,Cue.LADDER_STEP,Cue.LEAVES,Cue.BLOCK_BREAK));
         assertEquals(expected,all);
         for(var step:EnumSet.of(Cue.GRAVEL_STEP,Cue.SAND_STEP,Cue.SNOW_STEP)){
             boolean found=false;
@@ -43,6 +43,8 @@ class OmnipresenceSoundscapeTest {
         }
         assertNull(Cue.fromId(-1));assertNull(Cue.fromId(1000));
         assertEquals(Cue.CHAIN,Cue.fromId(0));assertEquals(Cue.RUSTLE,Cue.fromId(3));
+        assertEquals(Cue.DOOR_CLOSE,Cue.fromId(Cue.BLOCK_PLACE.ordinal()+1));
+        assertEquals(Cue.LADDER_STEP,Cue.fromId(Cue.DOOR_CLOSE.ordinal()+1));
     }
     @Test void uncertainCuesNeverRepeatEitherRecentCue(){
         var r=new Random(93);

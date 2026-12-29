@@ -18,13 +18,14 @@ public final class Omnipresence {
     private static long pauseUntil;
     private Omnipresence(){}
     static void pauseForPreview(MinecraftServer server){pauseUntil=server.overworld().getGameTime()+200;}
-    public static void clear(){pauseUntil=0;FalseComfort.clear();}
+    public static void clear(){pauseUntil=0;FalseComfort.clear();NearMiss.clear();}
     // The only transient optional visual scene is restored when invalid or expired.
-    public static void retain(MinecraftServer server){FalseComfort.retain(server);}
-    public static void reset(ServerPlayer p){FalseComfort.cancel(p);}
+    public static void retain(MinecraftServer server){FalseComfort.retain(server);NearMiss.retain(server);}
+    public static void reset(ServerPlayer p){FalseComfort.cancel(p);NearMiss.cancel(p);}
     public static boolean tick(ServerPlayer p,int light,int exposure,boolean surface,boolean physical){
         var level=p.serverLevel();long now=level.getGameTime();
-        if(physical||exposure>0||light<=0||now<pauseUntil)FalseComfort.cancel(p);
+        NearMissSites.sample(p);
+        if(physical||exposure>0||light<=0||now<pauseUntil){FalseComfort.cancel(p);NearMiss.cancel(p);}
         if(physical||!DreadDirector.slotFree()||now<pauseUntil){
             DreadDirector.occupied(level,now);return false;
         }
@@ -56,7 +57,7 @@ public final class Omnipresence {
         return Context.OPEN;
     }
     /** Select the surface from the actual nearby sound origin, with a contextual fallback. */
-    private static Cue stepAt(ServerPlayer p,Vec3 origin,Context context){
+    static Cue stepAt(ServerPlayer p,Vec3 origin,Context context){
         var level=p.serverLevel();var pos=BlockPos.containing(origin);
         if(!level.hasChunkAt(pos))return OmnipresenceSoundscape.defaultStep(context);
         var block=level.getBlockState(pos.below());

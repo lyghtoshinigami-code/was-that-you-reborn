@@ -52,6 +52,8 @@ public final class DarknessClient implements ClientModInitializer {
             if(terrorSounds&&inActiveWorld()&&latest!=null&&!latest.physical()&&!EncounterClient.silence())
                 TerrorFeedback.abstractPulse(payload);
         }));
+        ClientPlayNetworking.registerGlobalReceiver(wasthatyou.darkness.NearMissVisualPayload.TYPE,(payload,context)->context.client().execute(()->
+            NearMissVisuals.accept(context.client(),!visualMode.equals("off")&&inActiveWorld()&&latest!=null&&!latest.physical()&&!EncounterClient.silence()?payload:wasthatyou.darkness.NearMissVisualPayload.stop(),!visualMode.equals("off"))));
         ClientPlayNetworking.registerGlobalReceiver(DarknessIntroPayload.TYPE,(payload,context)->{
             if(terrorSounds&&inActiveWorld()&&exposure>0&&(latest==null||!latest.physical()))TerrorFeedback.introduce();
         });
@@ -63,9 +65,10 @@ public final class DarknessClient implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             active = false; exposure = 0; shownExposure = 0; debugVisible=false;latest=null;PresenceVisuals.reset();
-            TerrorFeedback.disconnect();
+            TerrorFeedback.disconnect();NearMissVisuals.clear();
         });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            NearMissVisuals.tick(client,!visualMode.equals("off")&&inActiveWorld()&&latest!=null&&!latest.physical()&&!EncounterClient.silence());
             while(debugKey.consumeClick()){if(client.player!=null&&client.screen==null)debugVisible=!debugVisible;}
             if (!inActiveWorld()) { shownExposure = 0; PresenceVisuals.reset(); TerrorFeedback.disconnect(); return; }
             shownExposure += (exposure - shownExposure) * 0.25;

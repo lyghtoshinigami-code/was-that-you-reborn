@@ -98,6 +98,21 @@ final class FalseComfort {
         }
         return null;
     }
+    /** A closing-door near miss changes only the recipient's distant visual state. */
+    static boolean nearClose(ServerPlayer p,BlockPos q){
+        if(!eligible(p)||!DreadDirector.slotFree())return false;
+        ServerLevel l=p.serverLevel();BlockPos upper=q.above();
+        if(!loaded(l,q)||!loaded(l,upper)||!hidden(p,q)||!hidden(p,upper))return false;
+        BlockState lower=l.getBlockState(q),top=l.getBlockState(upper);
+        if(!lower.is(BlockTags.WOODEN_DOORS)||!lower.hasProperty(DoorBlock.HALF)
+                ||lower.getValue(DoorBlock.HALF)!=DoubleBlockHalf.LOWER||!lower.getValue(DoorBlock.OPEN)
+                ||lower.getValue(DoorBlock.POWERED)||!top.is(lower.getBlock())||!top.getValue(DoorBlock.OPEN)
+                ||top.getValue(DoorBlock.HALF)!=DoubleBlockHalf.UPPER||top.getValue(DoorBlock.POWERED)
+                ||l.hasNeighborSignal(q)||l.hasNeighborSignal(upper))return false;
+        List<Image> images=List.of(new Image(q,lower,lower.setValue(DoorBlock.OPEN,false)),new Image(upper,top,top.setValue(DoorBlock.OPEN,false)));
+        for(Image image:images)send(p,image.pos(),image.apparent());
+        scene=new Scene(p,l,images,l.getGameTime()+illusionDuration(l.random::nextInt));return true;
+    }
     private static List<Image> images(ServerLevel l,ServerPlayer p,BlockPos q,Anomaly kind){
         BlockState state=l.getBlockState(q);
         if(kind==Anomaly.DOOR){

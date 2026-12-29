@@ -28,6 +28,7 @@ public final class OtherManifestations {
         EXPLORER(2,220,Items.TORCH,true),
         WATCHER(2,150,null,false),
         INTRUDER(5,160,null,false),
+        NEAR_DOOR(3,24,null,false), NEAR_TREE(3,20,null,false), NEAR_TUNNEL(3,26,null,false),
         DOOR(3,0,null,true),
         REPLANTED_TREE(2,0,null,true), FRESH_STUMP(3,0,null,true),
         ORE_WORK(3,0,null,true), CROPS(3,0,null,true), BRIDGE(3,0,null,true),
@@ -38,6 +39,7 @@ public final class OtherManifestations {
         Profile(int day,int duration,Item tool,boolean trace){this.day=day;this.duration=duration;this.tool=tool;this.trace=trace;}
         boolean leavesTrace(){return trace;}
         boolean traceOnly(){return trace&&duration==0;}
+        boolean nearMiss(){return this==NEAR_DOOR||this==NEAR_TREE||this==NEAR_TUNNEL;}
         int duration(){return duration;}
         Item tool(){return tool;}
     }
@@ -108,7 +110,7 @@ public final class OtherManifestations {
             return true;
         }
         if(profile.traceOnly())return false;
-        Scene scene=find(p,profile,actor);
+        Scene scene=profile.nearMiss()?nearScene(p,profile):find(p,profile,actor);
         if(scene==null)return false;
         OtherPresenceEntity mob=EncounterEntities.OTHER.create(l);
         if(mob==null)return false;
@@ -176,6 +178,40 @@ public final class OtherManifestations {
                     &&visibleSample(level,viewer,point))return false;
         }
         return true;
+    }
+    /** A peripheral silhouette takes one short route behind an actual occluder. */
+    private static Scene nearScene(ServerPlayer p,Profile profile){
+        if(!eligible(p))return null;
+        ServerLevel l=p.serverLevel();Vec3 f=p.getLookAngle();
+        double heading=Math.atan2(f.z,f.x);
+        for(int i=0;i<36;i++){
+            double a=heading+(i%2==0?1:-1)*Math.toRadians(36+l.random.nextDouble()*15);
+            double radius=12+l.random.nextInt(15);
+            BlockPos base=BlockPos.containing(p.position().add(Math.cos(a)*radius,0,Math.sin(a)*radius));
+            for(int dy:new int[]{0,1,-1,2,-2,3,-3}){
+                BlockPos q=base.above(dy);Vec3 at=Vec3.atBottomCenterOf(q);
+                if(!l.getWorldBorder().isWithinBounds(q)||!OtherPresenceEvents.validGround(l,q)||!peripheralSpawn(l,p,at))continue;
+                for(Direction dir:Direction.Plane.HORIZONTAL){
+                    BlockPos one=q.relative(dir),end=one.relative(dir);
+                    if(!OtherPresenceEvents.validGround(l,one)||!OtherPresenceEvents.validGround(l,end)
+                        ||!l.getWorldBorder().isWithinBounds(end)||!l.getFluidState(one).isEmpty()||!l.getFluidState(end).isEmpty())continue;
+                    boolean landmark=false;
+                    for(Direction side:Direction.Plane.HORIZONTAL){
+                        for(BlockPos test:List.of(q.relative(side),one.relative(side),end.relative(side))){
+                            if(!l.hasChunkAt(test)||!l.hasChunkAt(test.above()))continue;
+                            var block=l.getBlockState(test);
+                            if(profile==Profile.NEAR_DOOR)landmark|=block.is(BlockTags.WOODEN_DOORS);
+                            else if(profile==Profile.NEAR_TREE)landmark|=block.is(BlockTags.LOGS)&&l.getBlockState(test.above()).is(BlockTags.LOGS);
+                            else landmark|=block.isSolidRender(l,test)&&l.getBlockState(test.above()).isSolidRender(l,test.above())
+                                &&l.hasChunkAt(one.above(2))&&l.getBlockState(one.above(2)).isSolidRender(l,one.above(2));
+                        }
+                    }
+                    if(!landmark||visibleSample(l,p,Vec3.atBottomCenterOf(end).add(0,1.5,0)))continue;
+                    return new Scene(profile,at,end,List.of());
+                }
+            }
+        }
+        return null;
     }
     private static Scene find(ServerPlayer p,Profile profile,boolean actor){
         ServerLevel l=p.serverLevel();Vec3 center=p.position();

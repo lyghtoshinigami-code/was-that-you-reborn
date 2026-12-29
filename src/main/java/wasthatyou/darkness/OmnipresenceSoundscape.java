@@ -18,12 +18,14 @@ public final class OmnipresenceSoundscape {
         COW("cow",.87f,1.09f), PIG("pig",.88f,1.12f), SHEEP("sheep",.88f,1.12f), CHICKEN("chicken",.90f,1.15f),
         WOLF("wolf",.87f,1.10f), FOX("fox",.87f,1.10f), HORSE("horse",.85f,1.08f), CAT("cat",.90f,1.12f), BAT("bat",.91f,1.15f),
         GRAVEL_STEP("gravel_step",.88f,1.10f), SAND_STEP("sand_step",.88f,1.10f), SNOW_STEP("snow_step",.88f,1.10f),
-        BLOCK_PLACE("block_place",.94f,1.05f);
+        BLOCK_PLACE("block_place",.94f,1.05f),
+        DOOR_CLOSE("door_close",.92f,1.08f), LADDER_STEP("ladder_step",.9f,1.1f), LEAVES("leaves",.9f,1.1f),
+        BLOCK_BREAK("block_break",.93f,1.08f);
         public final String key;
         public final float minPitch,maxPitch;
         Cue(String key,float minPitch,float maxPitch){this.key=key;this.minPitch=minPitch;this.maxPitch=maxPitch;}
         public boolean footstep(){return switch(this){
-            case HUMAN_STEP,WOOD_STEP,GRASS_STEP,HOOF,GRAVEL_STEP,SAND_STEP,SNOW_STEP -> true;
+            case HUMAN_STEP,WOOD_STEP,GRASS_STEP,HOOF,GRAVEL_STEP,SAND_STEP,SNOW_STEP,LADDER_STEP -> true;
             default -> false;
         };}
         public boolean animal(){return switch(this){

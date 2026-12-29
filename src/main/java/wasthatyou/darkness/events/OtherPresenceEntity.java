@@ -2514,6 +2514,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     }
     String manifestationProfile(){return manifestationScene==null?"legacy":manifestationScene.profile().name();}
     boolean specializedManifestation(){return manifestationScene!=null;}
+    boolean nearMissFor(ServerPlayer p){return manifestationScene!=null&&manifestationScene.profile().nearMiss()&&p.getUUID().equals(subject);}
     private void manifestationTick(ServerLevel level,ServerPlayer player){
         if(player==null||player.isCreative()||player.isSleeping()||player.distanceToSqr(this)>80*80||BlackoutEvents.eventActive()||!ManifestationController.free()){discard();return;}
         // The very first tick of a direct glance ends the scene, before work or movement.
@@ -2533,7 +2534,11 @@ public final class OtherPresenceEntity extends PathfinderMob implements
             PresenceMemory.get(level).observe(this,player,PresenceRules.mayLearn(PursuerAdaptation.day(level)));
         var scene=manifestationScene;
         boolean work=scene.profile().leavesTrace();
-        if(work&&!sceneActionDone){
+        if(scene.profile().nearMiss()){
+            Vec3 end=Vec3.atBottomCenterOf(scene.target());
+            if(sceneAge==1){rotatePlayer(end);if(!getNavigation().moveTo(end.x,end.y,end.z,1.15)){discard();return;}}
+            if(distanceToSqr(end)<.65||sceneAge>=4&&getNavigation().isDone()){discard();return;}
+        }else if(work&&!sceneActionDone){
             getNavigation().stop();
             Vec3 target=Vec3.atCenterOf(scene.target());
             rotatePlayer(target);

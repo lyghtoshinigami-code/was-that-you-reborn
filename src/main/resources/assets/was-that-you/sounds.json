@@ -537,5 +537,9 @@
       }
     ]
   },
-  "darkness.omnipresence.block_place": {"sounds":[{"name":"minecraft:block.wood.place","type":"event"},{"name":"minecraft:block.stone.place","type":"event"}]}
+  "darkness.omnipresence.block_place": {"sounds":[{"name":"minecraft:block.wood.place","type":"event"},{"name":"minecraft:block.stone.place","type":"event"}]},
+  "darkness.omnipresence.door_close": {"sounds":[{"name":"minecraft:block.wooden_door.close","type":"event"}]},
+  "darkness.omnipresence.ladder_step": {"sounds":[{"name":"minecraft:block.ladder.step","type":"event"}]},
+  "darkness.omnipresence.leaves": {"sounds":[{"name":"minecraft:block.grass.break","type":"event"}]},
+  "darkness.omnipresence.block_break": {"sounds":[{"name":"minecraft:block.stone.break","type":"event"}]}
 }

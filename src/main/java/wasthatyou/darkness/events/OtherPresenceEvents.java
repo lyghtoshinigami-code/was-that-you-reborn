@@ -25,11 +25,17 @@ public final class OtherPresenceEvents {
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((entity,level)->PresenceHostileTargets.install(entity));
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,blockEntity)->{
             if(!(world instanceof ServerLevel level)||!(player instanceof ServerPlayer subject))return;
+            NearMiss.mined(subject,pos);
             AlmostHuman.recordPlayerEdit(level,pos);
             PresenceMemory.get(level).removedWood(level,pos);
             PresenceMemory.get(level).invalidateStation(level,pos);
             for(var mob:level.getEntitiesOfClass(OtherPresenceEntity.class,new net.minecraft.world.phys.AABB(pos).inflate(40)))
                 mob.observeBlockBreak(level,subject,pos,state);
+        });
+        net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT.register((player,world,hand,pos,direction)->{
+            if(world instanceof ServerLevel level&&player instanceof ServerPlayer subject&&level.hasChunkAt(pos)
+                    &&level.getBlockState(pos).is(net.minecraft.tags.BlockTags.WOODEN_DOORS))NearMiss.knocked(subject,pos);
+            return net.minecraft.world.InteractionResult.PASS;
         });
         CommandRegistrationCallback.EVENT.register((d,r,e)->{
             var root=Commands.literal("wtypresence").requires(s->s.hasPermission(2));
@@ -143,7 +149,18 @@ public final class OtherPresenceEvents {
             })).then(Commands.literal("cancel").executes(c->{
                 FalseComfort.cancel(c.getSource().getPlayerOrException());return 1;
             }));
-            root.then(Commands.literal("dread").then(Commands.literal("audio").executes(c->{
+            var nearMiss=Commands.literal("nearmiss");
+            for(var kind:NearMissRules.Kind.values()){
+                var name=kind.name().toLowerCase(java.util.Locale.ROOT);
+                nearMiss.then(Commands.literal(name).executes(c->{
+                    var p=c.getSource().getPlayerOrException();boolean ok=DreadDirector.testNearMiss(p,kind);
+                    c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: near miss "+name+" accepted":"WTY: occupied, missing permission/client or no suitable site"),false);return ok?1:0;
+                }));
+            }
+            nearMiss.then(Commands.literal("cancel").executes(c->{
+                var p=c.getSource().getPlayerOrException();NearMiss.cancel(p);FalseComfort.cancel(p);return 1;
+            }));
+            root.then(Commands.literal("dread").then(nearMiss).then(Commands.literal("audio").executes(c->{
                 var p=c.getSource().getPlayerOrException();boolean ok=DreadDirector.testAudio(p);
                 c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: DREAD audio test":"WTY: occupied, unsupported client or no safe origin"),false);
                 return ok?1:0;

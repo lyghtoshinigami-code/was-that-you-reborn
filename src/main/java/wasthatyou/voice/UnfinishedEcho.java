@@ -23,11 +23,11 @@ public final class UnfinishedEcho {
     private UnfinishedEcho(){}
     private static final class Session {
         final MinecraftServer server;final ServerLevel level;final UUID owner;final Vec3 origin;
-        final long started;final boolean original,manual;final Kind kind;
+        final long started;final boolean original,manual,nearReply;final Kind kind;
         CompletableFuture<Boolean> pending;Object handle;
-        Session(ServerPlayer p,Vec3 origin,Kind kind,boolean original,boolean manual){
+        Session(ServerPlayer p,Vec3 origin,Kind kind,boolean original,boolean manual,boolean nearReply){
             server=p.getServer();level=p.serverLevel();owner=p.getUUID();this.origin=origin;this.kind=kind;
-            this.original=original;this.manual=manual;started=level.getGameTime();
+            this.original=original;this.manual=manual;this.nearReply=nearReply;started=level.getGameTime();
         }
     }
     private static Session session;
@@ -101,9 +101,16 @@ public final class UnfinishedEcho {
         }
         return choices.get(Math.floorMod(seed,choices.size()));
     }
-    private static boolean start(ServerPlayer p,Kind kind,boolean manual){
+    public static boolean nearReplyAvailable(ServerPlayer p){
+        return eligible(p,false)&&VoiceConsent.dreadReplyAllowed(p)&&!active()&&FirstWords.enabled()&&!FirstWords.busy()&&VoiceEcho.nearReplyReady(p);
+    }
+    public static boolean tryNearReply(ServerPlayer p,boolean manual){
+        return (manual?eligible(p,true)&&VoiceConsent.dreadReplyAllowed(p):nearReplyAvailable(p))&&start(p,Kind.INTERRUPTED_SPEECH,manual,true);
+    }
+    private static boolean start(ServerPlayer p,Kind kind,boolean manual){return start(p,kind,manual,false);}
+    private static boolean start(ServerPlayer p,Kind kind,boolean manual,boolean nearReply){
         if(!eligible(p,manual)||active()||!DreadDirector.voiceOpportunityFree()||FirstWords.busy()
-                ||VoicePlayback.isPlaying(p.getUUID())||!FirstWords.enabled()||!manual&&!VoiceEcho.dreadQuiet(p))return false;
+                ||VoicePlayback.isPlaying(p.getUUID())||!FirstWords.enabled()||!manual&&!(nearReply?VoiceEcho.nearReplyReady(p):VoiceEcho.dreadQuiet(p)))return false;
         boolean original=switch(kind){
             case FALSE_VOICE,CONTEXTUAL_SPEECH -> true;
             case MEMORY_ECHO,IMPERFECT_MIMICRY -> false;
@@ -111,7 +118,7 @@ public final class UnfinishedEcho {
         };
         if(original?!VoiceConsent.dreadOriginalAllowed(p):!VoiceEcho.dreadReady(p,manual))return false;
         Vec3 origin=source(p);if(origin==null)return false;
-        Session s=new Session(p,origin,kind,original,manual);session=s;
+        Session s=new Session(p,origin,kind,original,manual,nearReply);session=s;
         boolean accepted=false;
         try{
             if(original){
@@ -143,7 +150,8 @@ public final class UnfinishedEcho {
         return session==s&&p!=null&&p.getServer()==s.server&&p.serverLevel()==s.level&&p.getUUID().equals(s.owner)
             &&eligible(p,s.manual)&&DreadDirector.voicePhysicalFree()&&s.origin.distanceToSqr(p.position())<=24*24
             &&s.level.hasChunkAt(BlockPos.containing(s.origin))&&s.level.getGameTime()-s.started<=SESSION_LIMIT
-            &&(s.original?VoiceConsent.dreadOriginalAllowed(p):VoiceConsent.dreadEchoAllowed(p));
+            &&(s.original?VoiceConsent.dreadOriginalAllowed(p):VoiceConsent.dreadEchoAllowed(p))
+            &&(!s.nearReply||VoiceConsent.dreadReplyAllowed(p));
     }
     static boolean playbackAllowed(ServerPlayer p){Session s=session;return s!=null&&valid(s,p);}
     static void tick(MinecraftServer server){
@@ -158,6 +166,7 @@ public final class UnfinishedEcho {
         }
         if(s.handle==null||VoicePlayback.playbackHandle(s.owner)!=s.handle)session=null;
     }
+    public static void stopNearReply(ServerPlayer p){if(session!=null&&session.nearReply&&p.getUUID().equals(session.owner))reset();}
     static void stop(ServerPlayer p){if(session!=null&&p.getUUID().equals(session.owner))reset();}
     static void reset(){
         Session s=session;session=null;if(s==null)return;
@@ -170,12 +179,12 @@ public final class UnfinishedEcho {
     private static int configure(ServerPlayer p,String feature,boolean on){
         boolean ok=VoiceConsent.setDread(p,feature,on);
         tell(p,ok?feature+" "+(on?"ON":"OFF")+(feature.equals("echo")&&!on?" | memória fixada apagada":"")
-            :"Preferência indisponível: autorize escuta e aprendizado antes de echo, ou original antes de ollama.");
+            :"Preferência indisponível: autorize escuta e aprendizado antes de echo, ou original antes de ollama; reply exige escuta e original.");
         return ok?1:0;
     }
     private static int status(ServerPlayer p){
         tell(p,"original="+VoiceConsent.dreadOriginalAllowed(p)+" | echo="+VoiceConsent.dreadEchoAllowed(p)
-            +" | ollama="+VoiceConsent.dreadOllamaAllowed(p)+" | slots="+DreadMemory.get(p).count()+"/"+DreadMemory.SLOTS
+            +" | reply="+VoiceConsent.dreadReplyAllowed(p)+" | ollama="+VoiceConsent.dreadOllamaAllowed(p)+" | slots="+DreadMemory.get(p).count()+"/"+DreadMemory.SLOTS
             +" | last="+DreadMemory.get(p).lastKind()+" | voicechat="+connected(p)+" | active="+active());
         return 1;
     }
@@ -187,7 +196,7 @@ public final class UnfinishedEcho {
     }
     static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> commands(){
         var root=Commands.literal("dread").executes(ctx->status(ctx.getSource().getPlayerOrException()));
-        for(String feature:List.of("echo","original","ollama"))root.then(Commands.literal(feature)
+        for(String feature:List.of("echo","original","ollama","reply"))root.then(Commands.literal(feature)
             .then(Commands.literal("on").executes(ctx->configure(ctx.getSource().getPlayerOrException(),feature,true)))
             .then(Commands.literal("off").executes(ctx->configure(ctx.getSource().getPlayerOrException(),feature,false))));
         var test=Commands.literal("test");

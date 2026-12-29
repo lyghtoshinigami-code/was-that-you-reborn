@@ -16,7 +16,7 @@ final class VoiceConsent extends SavedData {
     private boolean echo, language, talk, decided, readOnly, fragments, fragmentsDecided;
     private boolean important, importantDecided, localArchive, ramArchive;
     private int ambientMode;
-    private boolean dreadOriginal,dreadEcho,dreadOllama;
+    private boolean dreadOriginal,dreadEcho,dreadOllama,dreadReply;
     private static MinecraftServer promptedWorld;
     private static UUID promptedOwner;
     private static boolean restored, fragmentsPrompted, importantPrompted;
@@ -52,6 +52,7 @@ final class VoiceConsent extends SavedData {
         result.dreadOriginal=tag.getBoolean("dreadOriginal");
         result.dreadEcho=result.language&&result.echo&&tag.getBoolean("dreadEcho");
         result.dreadOllama=result.dreadOriginal&&tag.getBoolean("dreadOllama");
+        result.dreadReply=result.echo&&result.dreadOriginal&&tag.getBoolean("dreadReply");
         return result;
     }
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
@@ -69,17 +70,20 @@ final class VoiceConsent extends SavedData {
         if(dreadOriginal)tag.putBoolean("dreadOriginal",true);else tag.remove("dreadOriginal");
         if(dreadEcho)tag.putBoolean("dreadEcho",true);else tag.remove("dreadEcho");
         if(dreadOllama)tag.putBoolean("dreadOllama",true);else tag.remove("dreadOllama");
+        if(dreadReply)tag.putBoolean("dreadReply",true);else tag.remove("dreadReply");
         return tag;
     }
     static boolean dreadOriginalAllowed(ServerPlayer p){return privateOwner(p)&&!get(p).readOnly&&get(p).dreadOriginal;}
     static boolean dreadEchoAllowed(ServerPlayer p){return privateOwner(p)&&!get(p).readOnly&&get(p).echo&&get(p).language&&get(p).dreadEcho;}
     static boolean dreadOllamaAllowed(ServerPlayer p){return dreadOriginalAllowed(p)&&get(p).dreadOllama;}
+    static boolean dreadReplyAllowed(ServerPlayer p){return dreadOriginalAllowed(p)&&echoAllowed(p)&&get(p).dreadReply;}
     static boolean setDread(ServerPlayer p,String feature,boolean on){
         if(!privateOwner(p))return false;var d=get(p);if(d.readOnly)return false;
         switch(feature){
-            case "original" -> {d.dreadOriginal=on;if(!on)d.dreadOllama=false;}
+            case "original" -> {d.dreadOriginal=on;if(!on){d.dreadOllama=false;d.dreadReply=false;}}
             case "echo" -> {if(on&&(!d.echo||!d.language))return false;if(d.dreadEcho!=on)dreadRevision++;d.dreadEcho=on;}
             case "ollama" -> {if(on&&!d.dreadOriginal)return false;d.dreadOllama=on;}
+            case "reply" -> {if(on&&(!d.echo||!d.decided||!d.dreadOriginal))return false;d.dreadReply=on;}
             default -> {return false;}
         }
         d.setDirty();
@@ -223,7 +227,7 @@ final class VoiceConsent extends SavedData {
         if (!data.readOnly) {
             data.decided = true;
             data.echo = data.language = data.talk = allow;
-            if (!allow) {data.fragments = false;data.important=false;data.localArchive=false;data.ramArchive=false;data.ambientMode=0;data.dreadOriginal=false;data.dreadEcho=false;data.dreadOllama=false;}
+            if (!allow) {data.fragments = false;data.important=false;data.localArchive=false;data.ramArchive=false;data.ambientMode=0;data.dreadOriginal=false;data.dreadEcho=false;data.dreadOllama=false;data.dreadReply=false;}
             data.setDirty();
         }
         if (!allow) {
@@ -286,6 +290,7 @@ final class VoiceConsent extends SavedData {
         }
         if (!language || !talk) ambientMode = 0;
         if (!echo || !language) dreadEcho=false;
+        if (!echo) dreadReply=false;
         setDirty();
         return true;
     }

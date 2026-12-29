@@ -14,7 +14,8 @@ import wasthatyou.voice.UnfinishedEchoRules;
 public final class DreadDirector {
     private DreadDirector(){}
     private static final class Ledger extends SavedData {
-        long next, count,nextVoice,settleUntil,quietCount;
+        long next, count,nextVoice,settleUntil,quietCount,nextNear,nearCount;
+        NearMissRules.Kind lastNear,earlierNear;
         FalseComfortRules.Phase phase=FalseComfortRules.Phase.WAITING;
         FalseComfortRules.Anomaly lastAnomaly;
         DreadRules.Event last, earlier;
@@ -33,12 +34,16 @@ public final class DreadDirector {
             var phase=parse(FalseComfortRules.Phase.class,t.getString("Phase"));
             d.phase=phase!=null?phase:d.calm?FalseComfortRules.Phase.PEACE:FalseComfortRules.Phase.WAITING;
             d.lastAnomaly=parse(FalseComfortRules.Anomaly.class,t.getString("LastAnomaly"));
+            d.nextNear=t.getLong("NextNear");d.nearCount=t.getLong("NearCount");
+            d.lastNear=parse(NearMissRules.Kind.class,t.getString("LastNear"));d.earlierNear=parse(NearMissRules.Kind.class,t.getString("EarlierNear"));
             return d;
         }
         @Override public CompoundTag save(CompoundTag t,HolderLookup.Provider lookup){
             t.putLong("Next",next);t.putLong("Count",count);t.putBoolean("Calm",calm);t.putLong("NextVoice",nextVoice);
             t.putLong("QuietCount",quietCount);t.putLong("SettleUntil",settleUntil);t.putString("Phase",phase.name());
             if(lastAnomaly!=null)t.putString("LastAnomaly",lastAnomaly.name());
+            t.putLong("NextNear",nextNear);t.putLong("NearCount",nearCount);
+            if(lastNear!=null)t.putString("LastNear",lastNear.name());if(earlierNear!=null)t.putString("EarlierNear",earlierNear.name());
             if(last!=null)t.putString("Last",last.name());
             if(earlier!=null)t.putString("Earlier",earlier.name());
             if(lastCue!=null)t.putString("LastCue",lastCue.name());
@@ -47,7 +52,7 @@ public final class DreadDirector {
         }
         void record(DreadRules.Event event,long now,ServerLevel l){
             earlier=last;last=event;count++;
-            var pause=FalseComfortRules.after(event,l.random::nextInt);
+            var pause=event==DreadRules.Event.NEAR_MISS?new FalseComfortRules.Pause(NearMissRules.quietAfter(l.random::nextInt),FalseComfortRules.Phase.PEACE):FalseComfortRules.after(event,l.random::nextInt);
             next=now+pause.ticks();phase=pause.phase();calm=phase==FalseComfortRules.Phase.PEACE;
             settleUntil=now+90*DreadRules.SECOND;
             setDirty();
@@ -61,7 +66,7 @@ public final class DreadDirector {
     public static boolean voicePhysicalFree(){
         return ManifestationController.free()&&ManifestationController.ambientSlotFree()&&!BlackoutEvents.eventActive();
     }
-    public static boolean voiceOpportunityFree(){return voicePhysicalFree()&&!FalseComfort.active();}
+    public static boolean voiceOpportunityFree(){return voicePhysicalFree()&&!FalseComfort.active()&&!NearMiss.active();}
     static boolean slotFree(){return voiceOpportunityFree()&&(!voiceInstalled()||!UnfinishedEcho.active());}
     static void occupied(ServerLevel l,long now){
         if(now%20!=0)return;
@@ -85,12 +90,18 @@ public final class DreadDirector {
         if(day>=2&&FalseComfortRules.skip(night,l.random::nextInt)){
             peace(d,now,l);return false;
         }
-        boolean voice=false;
-        if(day>=2&&voiceInstalled()&&(d.nextVoice==0||now>=d.nextVoice)&&UnfinishedEcho.available(p)){
-            if(d.nextVoice==0){d.nextVoice=now+UnfinishedEchoRules.initialDelay(l.random::nextInt);d.setDirty();}
-            else voice=true;
+        boolean voice=false,reply=false;
+        if(day>=2&&voiceInstalled()&&(d.nextVoice==0||now>=d.nextVoice)){
+            boolean original=UnfinishedEcho.available(p),reactive=UnfinishedEcho.nearReplyAvailable(p);
+            if(d.nextVoice==0&&(original||reactive)){d.nextVoice=now+UnfinishedEchoRules.initialDelay(l.random::nextInt);d.setDirty();}
+            else if(d.nextVoice>0){voice=original;reply=reactive;}
         }
-        DreadRules.Event event=DreadRules.choose(day,night,dim,voice,light>=8&&SafeHaven.near(p),true,d.last,d.earlier,l.random::nextInt);
+        boolean near=false;
+        if(day>=2){
+            if(d.nextNear==0){d.nextNear=now+6*NearMissRules.MINUTE+l.random.nextInt(9*NearMissRules.MINUTE+1);d.setDirty();}
+            else near=now>=d.nextNear;
+        }
+        DreadRules.Event event=DreadRules.choose(day,night,dim,voice,light>=8&&SafeHaven.near(p),true,near,d.last,d.earlier,l.random::nextInt);
         boolean success=false;
         if(event!=null)switch(event){
             case AUDIO -> success=audio(p,light,surface,d);
@@ -106,6 +117,12 @@ public final class DreadDirector {
                 Cue cue=Omnipresence.playFalseCue(p,false,d.lastCue,d.earlierCue);
                 if(cue!=null){recordCue(d,cue);success=true;}
             }
+            case NEAR_MISS -> {
+                // Consume even a failed site search; no new independent event clock.
+                d.nextNear=now+NearMissRules.cooldown(l.random::nextInt);d.setDirty();
+                var kind=NearMiss.automatic(p,d.lastNear,d.earlierNear,reply);
+                if(kind!=null){recordNear(d,kind,l,now);success=true;}
+            }
             case VOICE -> {
                 // Even an unavailable clip/model consumes the rare voice opportunity.
                 d.nextVoice=now+UnfinishedEchoRules.afterAttempt(l.random::nextInt);d.setDirty();
@@ -120,6 +137,17 @@ public final class DreadDirector {
             if(event==null){d.earlier=d.last;d.last=null;}
         }
         return success&&event==DreadRules.Event.DIM_HUNT;
+    }
+    private static void recordNear(Ledger d,NearMissRules.Kind kind,ServerLevel l,long now){
+        d.earlierNear=d.lastNear;d.lastNear=kind;d.nearCount++;
+        if(kind==NearMissRules.Kind.VOICE_REPLY)d.nextVoice=now+UnfinishedEchoRules.afterAttempt(l.random::nextInt);
+        d.setDirty();
+    }
+    static boolean testNearMiss(ServerPlayer p,NearMissRules.Kind kind){
+        if(!p.serverLevel().dimension().equals(net.minecraft.world.level.Level.OVERWORLD)||!slotFree())return false;
+        var l=p.serverLevel();var d=ledger(l);long now=l.getGameTime();
+        if(!NearMiss.test(p,kind))return false;
+        d.nextNear=now+NearMissRules.cooldown(l.random::nextInt);recordNear(d,kind,l,now);d.record(DreadRules.Event.NEAR_MISS,now,l);return true;
     }
     private static void peace(Ledger d,long now,ServerLevel l){
         var pause=FalseComfortRules.quiet(l.random::nextInt);
@@ -169,6 +197,6 @@ public final class DreadDirector {
     }
     static String status(ServerLevel l){
         Ledger d=ledger(l);
-        return "DREAD | "+FalseComfortRules.phase(d.phase,l.getGameTime(),d.next,d.settleUntil)+" | next="+Math.max(0,(d.next-l.getGameTime()+19)/20)+"s | events="+d.count+" | last="+d.last+" | cue="+d.lastCue+" | quiet="+d.quietCount+" | familiar="+d.lastAnomaly+" | illusion="+FalseComfort.active()+" | voice next="+Math.max(0,(d.nextVoice-l.getGameTime()+19)/20)+"s";
+        return "DREAD | "+FalseComfortRules.phase(d.phase,l.getGameTime(),d.next,d.settleUntil)+" | next="+Math.max(0,(d.next-l.getGameTime()+19)/20)+"s | events="+d.count+" | last="+d.last+" | cue="+d.lastCue+" | quiet="+d.quietCount+" | familiar="+d.lastAnomaly+" | illusion="+FalseComfort.active()+" | voice next="+Math.max(0,(d.nextVoice-l.getGameTime()+19)/20)+"s | near="+d.nearCount+" | last near="+d.lastNear+" | near next="+Math.max(0,(d.nextNear-l.getGameTime()+19)/20)+"s | camps="+NearMissSites.count(l);
     }
 }

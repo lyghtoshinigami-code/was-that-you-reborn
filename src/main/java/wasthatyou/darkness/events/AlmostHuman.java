@@ -158,7 +158,8 @@ public final class AlmostHuman {
             ||state.is(Blocks.LADDER)||state.is(Blocks.WHEAT);
     }
     /** Inspect a bounded envelope, rejecting established work sites and untracked old builds conservatively. */
-    private static boolean naturalEnvelope(ServerLevel l,Plan p){
+    private static boolean naturalEnvelope(ServerLevel l,Plan p){return naturalEnvelope(l,p,Set.of());}
+    private static boolean naturalEnvelope(ServerLevel l,Plan p,Set<BlockPos> owned){
         int minX=p.anchor.getX(),maxX=minX,minY=p.anchor.getY(),maxY=minY,minZ=p.anchor.getZ(),maxZ=minZ;
         for(Edit e:p.edits.values()){
             BlockPos q=e.pos();minX=Math.min(minX,q.getX());maxX=Math.max(maxX,q.getX());
@@ -166,13 +167,14 @@ public final class AlmostHuman {
         }
         for(int x=minX-2;x<=maxX+2;x++)for(int z=minZ-2;z<=maxZ+2;z++)for(int y=minY-1;y<=maxY+1;y++){
             BlockPos at=new BlockPos(x,y,z);
-            if(!loaded(l,at)||suspicious(l.getBlockState(at)))return false;
+            if(!loaded(l,at)||suspicious(l.getBlockState(at))&&!owned.contains(at))return false;
         }
         return true;
     }
-    private static boolean safe(ServerLevel l,Ledger d,Plan p){
-        if((p.edits.isEmpty()&&p.drop.isEmpty())||d.nearSite(p.anchor)||d.protectedAt(p.anchor)
-                ||!loaded(l,p.anchor)||!behindEveryone(l,p.anchor)||!naturalEnvelope(l,p))return false;
+    private static boolean safe(ServerLevel l,Ledger d,Plan p){return safe(l,d,p,Set.of());}
+    private static boolean safe(ServerLevel l,Ledger d,Plan p,Set<BlockPos> owned){
+        if((p.edits.isEmpty()&&p.drop.isEmpty())||owned.isEmpty()&&d.nearSite(p.anchor)||d.protectedAt(p.anchor)
+                ||!loaded(l,p.anchor)||!behindEveryone(l,p.anchor)||!naturalEnvelope(l,p,owned))return false;
         if(!p.drop.isEmpty()&&!l.getEntitiesOfClass(Entity.class,new AABB(p.anchor).inflate(.4)).isEmpty())return false;
         for(Edit e:p.edits.values()){
             BlockPos q=e.pos();
@@ -182,7 +184,10 @@ public final class AlmostHuman {
         }
         return true;
     }
-    static BlockPos tryPlace(ServerPlayer p,Kind kind){
+    record NearEvidence(BlockPos anchor,BlockPos furnace){}
+    static BlockPos tryPlace(ServerPlayer p,Kind kind){Plan plan=tryPlan(p,kind,false);return plan==null?null:plan.anchor;}
+    static NearEvidence tryNearPlace(ServerPlayer p,Kind kind){Plan plan=tryPlan(p,kind,true);return plan==null?null:new NearEvidence(plan.anchor,plan.furnace);}
+    private static Plan tryPlan(ServerPlayer p,Kind kind,boolean near){
         if(!p.isAlive()||p.isSpectator()||p.isSleeping()||!DreadDirector.slotFree())return null;
         ServerLevel l=p.serverLevel();
         if(!l.dimension().equals(Level.OVERWORLD))return null;
@@ -191,7 +196,7 @@ public final class AlmostHuman {
         double heading=Math.atan2(look.z,look.x);
         for(int i=0;i<20&&probes<24;i++){
             double angle=heading+Math.PI+(l.random.nextDouble()-.5)*Math.PI*.85;
-            double radius=26+l.random.nextInt(29);
+            double radius=near?17+l.random.nextInt(7):26+l.random.nextInt(29);
             BlockPos base=BlockPos.containing(p.position().add(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
             if(!loaded(l,base))continue;
             int top=l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,base.getX(),base.getZ());
@@ -205,12 +210,44 @@ public final class AlmostHuman {
                 if(kind!=Kind.BUILDER&&kind!=Kind.DROPPED_ITEMS&&kind!=Kind.EXPLORER&&underground(l,q)!=kind.underground)continue;
                 if(++probes>24)return null;
                 Plan plan=plan(l,q,kind);
+                if(near&&plan!=null){
+                    if(kind==Kind.FRESH_STUMP){
+                        for(Edit edit:plan.edits.values())if(edit.before().is(BlockTags.LOGS)){
+                            plan.drop=new ItemStack(edit.before().getBlock().asItem(),1+l.random.nextInt(2));break;
+                        }
+                    }else if(kind==Kind.WARM_FURNACE)plan.drop=new ItemStack(Items.STICK,1+l.random.nextInt(2));
+                }
                 if(plan!=null&&safe(l,d,plan)&&apply(l,plan)){
-                    d.recordSite(plan.anchor);return plan.anchor;
+                    d.recordSite(plan.anchor);return plan;
                 }
             }
         }
         return null;
+    }
+    /** Extend only an exact, unmodified camp recorded by NearMissSites, never a player build. */
+    static List<BlockPos> extendNearCamp(ServerPlayer p,BlockPos bench,BlockPos furnace,List<BlockPos> previous){
+        ServerLevel l=p.serverLevel();Ledger d=ledger(l);
+        if(!DreadDirector.slotFree()||!loaded(l,bench)||!loaded(l,furnace)||d.protectedAt(bench)||d.protectedAt(furnace)
+            ||!behindEveryone(l,bench)||!behindEveryone(l,furnace)
+            ||!l.getBlockState(bench).is(Blocks.CRAFTING_TABLE)||!l.getBlockState(furnace).is(Blocks.FURNACE))return List.of();
+        Set<BlockPos> owned=new HashSet<>();owned.add(bench);owned.add(furnace);
+        for(BlockPos q:previous){
+            if(!loaded(l,q)||d.protectedAt(q)||!l.getBlockState(q).is(Blocks.OAK_PLANKS))return List.of();
+            owned.add(q);
+        }
+        Direction start=direction(l);
+        for(int i=0;i<4;i++){
+            Direction side=start;for(int k=0;k<i;k++)side=side.getClockWise();
+            for(int distance=2;distance<=4;distance++){
+                BlockPos a=bench.relative(side,distance),b=a.relative(side.getClockWise());
+                if(owned.contains(a)||owned.contains(b)||!walkable(l,a)||!walkable(l,b))continue;
+                Plan plan=new Plan(bench);
+                if(!plan.place(l,a,Blocks.OAK_PLANKS.defaultBlockState())||!plan.place(l,b,Blocks.OAK_PLANKS.defaultBlockState())
+                    ||!safe(l,d,plan,owned)||!apply(l,plan))continue;
+                d.traces++;d.setDirty();return List.of(a,b);
+            }
+        }
+        return List.of();
     }
     private static Direction direction(ServerLevel l){
         return new Direction[]{Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST}[l.random.nextInt(4)];

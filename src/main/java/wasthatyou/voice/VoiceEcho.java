@@ -849,6 +849,13 @@ public final class VoiceEcho {
 
     /** DREAD reuses only a whole recognized gameplay recording from this private owner. */
     static synchronized void clearDreadTags(){repertoire.dreadTags.clear();}
+    /** Only the existing already-authorized session's transient end-of-speech timing.
+     * No additional capture, text recognition, analysis or persistent speech log. */
+    static synchronized boolean nearReplyReady(ServerPlayer p){
+        if(!allowed(p)||!ownerMatches(p)||suspended||capture!=null||lastPacket==0||VoicePlayback.isPlaying(p.getUUID()))return false;
+        long elapsed=System.nanoTime()-lastPacket;
+        return elapsed>=700_000_000L&&elapsed<=5_000_000_000L;
+    }
     static synchronized boolean dreadQuiet(ServerPlayer p){
         return !ownerMatches(p)||capture==null&&pending.isEmpty()&&!DECODING.get()
                 &&(lastPacket==0||System.nanoTime()-lastPacket>=12_000_000_000L);

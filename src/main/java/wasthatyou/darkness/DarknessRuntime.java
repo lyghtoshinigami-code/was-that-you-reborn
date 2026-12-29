@@ -42,6 +42,7 @@ public final class DarknessRuntime {
         wasthatyou.darkness.events.OtherPresenceEvents.initialize();
         PursuerRepulsion.initialize();
         PayloadTypeRegistry.playS2C().register(PresencePulsePayload.TYPE,PresencePulsePayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(NearMissVisualPayload.TYPE,NearMissVisualPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DarknessIntroPayload.TYPE,DarknessIntroPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DarknessPayload.TYPE, DarknessPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(LightRepelledPayload.TYPE, LightRepelledPayload.CODEC);
