@@ -219,6 +219,47 @@ public final class FirstWords {
         return result;
     }
 
+    /** Isolated DREAD synthesis path: fixed game-context candidates, no player voice or raw transcript. */
+    static CompletableFuture<Boolean> requestDread(ServerPlayer player,Vec3 origin,UnfinishedEchoRules.Kind kind,
+            java.util.function.Function<String,String> phraseSelector,java.util.function.BooleanSupplier valid,int variant){
+        if(!enabled||!available()||!VoiceConsent.dreadOriginalAllowed(player)
+                ||VoicePlayback.isPlaying(player.getUUID())||!valid.getAsBoolean())
+            return CompletableFuture.completedFuture(false);
+        var job=SPEECH.claim();if(job==null)return CompletableFuture.completedFuture(false);
+        var server=player.getServer();var level=player.serverLevel();var id=player.getUUID();
+        long now=server.overworld().getGameTime();var result=job.result;
+        WORKER.execute(()->{
+            boolean handoff=false;
+            try{
+                if(result.isDone()||!SPEECH.current(job))return;
+                String phrase=phraseSelector.apply(SPEECH.previous(job));
+                if(phrase==null||phrase.isBlank()||SPEECH.recentlySpoken(job,phrase)||result.isDone()||!SPEECH.current(job))return;
+                short[] samples=DreadAudioShape.render(synthesize(phrase,FreeExpression.Tone.QUIET),kind,variant);
+                if(samples.length==0||result.isDone()||!SPEECH.beginDelivery(job))return;
+                server.execute(()->{
+                    try{
+                        var current=server.getPlayerList().getPlayer(id);
+                        boolean eligible=!result.isDone()&&SPEECH.current(job)&&enabled&&available()&&current==player
+                            &&current.serverLevel()==level&&server.overworld().getGameTime()-now<=UnfinishedEchoRules.SESSION_LIMIT
+                            &&VoiceConsent.dreadOriginalAllowed(current)&&valid.getAsBoolean()
+                            &&origin.distanceToSqr(current.position())<=24*24&&level.hasChunkAt(BlockPos.containing(origin));
+                        boolean started=eligible&&VoicePlayback.play(current,origin,samples,VoicePlayback.Scope.DREAD_ORIGINAL,null);
+                        if(started)SPEECH.remember(job,phrase);
+                        result.complete(started);
+                    }catch(RuntimeException e){result.complete(false);}
+                    finally{SPEECH.release(job);}
+                });
+                handoff=true;
+            }catch(Exception e){
+                if(e instanceof InterruptedException)Thread.currentThread().interrupt();
+                log("DREAD_SYNTHESIS_UNAVAILABLE | "+e.getClass().getSimpleName());
+            }finally{
+                if(!handoff){result.complete(false);SPEECH.release(job);}
+            }
+        });
+        return result;
+    }
+
     /** Self-directed expression while a real independent body is active.
      * No nearby listener is required for the decision; only actual listeners receive audio. */
     public static void expressIndependent(net.minecraft.server.level.ServerLevel level,

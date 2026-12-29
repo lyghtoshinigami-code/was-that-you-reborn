@@ -1,6 +1,7 @@
 package wasthatyou.voice;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonParser;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -148,6 +149,22 @@ final class LocalLanguageModel {
                 """);
         body.addProperty("prompt", evidence);
         body.getAsJsonObject("options").addProperty("temperature",0.65);
+        return send(body);
+    }
+
+    /** Bounded local choice only. No transcript, player name, microphone data or arbitrary output. */
+    static CompletableFuture<String> dreadChoice(String context,java.util.List<String> candidates){
+        if(candidates.isEmpty()||candidates.size()>12)return CompletableFuture.completedFuture(null);
+        var schema=new JsonObject();schema.addProperty("type","object");schema.addProperty("additionalProperties",false);
+        var properties=new JsonObject();var phrase=new JsonObject();phrase.addProperty("type","string");
+        var allowed=new JsonArray();for(String candidate:candidates)allowed.add(candidate);
+        phrase.add("enum",allowed);properties.add("phrase",phrase);schema.add("properties",properties);
+        var required=new JsonArray();required.add("phrase");schema.add("required",required);
+        var evidence=new JsonObject();evidence.addProperty("game_context",context);evidence.add("choices",allowed.deepCopy());
+        var body=requestBody(evidence.toString(),schema);
+        body.addProperty("system","Escolha exatamente uma das frases fornecidas para uma voz fictícia no Minecraft. Retorne apenas o JSON com phrase, sem acrescentar palavras.");
+        body.addProperty("prompt",evidence.toString());
+        body.getAsJsonObject("options").addProperty("temperature",0.25);
         return send(body);
     }
 

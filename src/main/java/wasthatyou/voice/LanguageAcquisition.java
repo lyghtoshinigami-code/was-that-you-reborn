@@ -49,7 +49,7 @@ public final class LanguageAcquisition {
     private static VoiceMind.Session dialogueSession;
     private static int dialogueTurns;
     private LanguageAcquisition() {}
-    @FunctionalInterface interface ClipTag { void accept(LanguageLexicon.Purpose purpose,String expression,List<GameVoiceWords.Span> spans); }
+    @FunctionalInterface interface ClipTag { void accept(LanguageLexicon.Purpose purpose,String expression,List<GameVoiceWords.Span> spans,String dreadGameTag); }
 
     public static synchronized void initialize() {
         if (initialized) return; initialized = true;
@@ -479,13 +479,16 @@ public final class LanguageAcquisition {
                 var purpose = finish(server,id,generation,observed,result,replyToken,elapsed,authorizedSpans.size());
                 if(purpose!=null && p!=null && wholeForRam!=null && ramRevision==RamSpeechArchive.revision())
                     RamSpeechArchive.observe(p,result,wholeForRam);
+                // Parakeet remains whole-clip only. DREAD may receive a strictly allowlisted game tag, never its free transcript.
+                String dreadTag=p!=null&&VoiceConsent.dreadEchoAllowed(p)&&UnfinishedEchoRules.allowedRecording(result)
+                    ?UnfinishedEchoRules.normalize(result):"";
                 if (purpose != null && !parakeet()) {
                     String expression = LanguageLexicon.normalize(result).replaceAll("[^\\p{L} ]"," ").replaceAll("\\s+"," ").strip();
-                    tag.accept(purpose, LanguageLexicon.eligible(expression) ? expression : "", authorizedSpans);
+                    tag.accept(purpose, LanguageLexicon.eligible(expression) ? expression : "", authorizedSpans,dreadTag);
                 } else if (purpose != null && parakeet()) {
                     // Mark a recognized whole clip for explicit self-echo diagnostics,
                     // without attaching a transcript or enabling semantic replay.
-                    tag.accept(LanguageLexicon.Purpose.OTHER,"",authorizedSpans);
+                    tag.accept(LanguageLexicon.Purpose.OTHER,"",authorizedSpans,dreadTag);
                 }
                 } finally {
                     synchronized(LanguageAcquisition.class){

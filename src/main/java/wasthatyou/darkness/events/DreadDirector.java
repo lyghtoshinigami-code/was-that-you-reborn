@@ -6,12 +6,15 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
 import wasthatyou.darkness.OmnipresenceSoundscape.Cue;
+import net.fabricmc.loader.api.FabricLoader;
+import wasthatyou.voice.UnfinishedEcho;
+import wasthatyou.voice.UnfinishedEchoRules;
 
 /** One permanent scheduler per overworld, not one timer per entity or player. */
-final class DreadDirector {
+public final class DreadDirector {
     private DreadDirector(){}
     private static final class Ledger extends SavedData {
-        long next, count;
+        long next, count,nextVoice;
         DreadRules.Event last, earlier;
         Cue lastCue, earlierCue;
         boolean calm;
@@ -19,7 +22,7 @@ final class DreadDirector {
             try{return Enum.valueOf(type,name);}catch(IllegalArgumentException e){return null;}
         }
         static Ledger load(CompoundTag t,HolderLookup.Provider lookup){
-            Ledger d=new Ledger();d.next=t.getLong("Next");d.count=t.getLong("Count");
+            Ledger d=new Ledger();d.next=t.getLong("Next");d.count=t.getLong("Count");d.nextVoice=t.getLong("NextVoice");
             d.last=parse(DreadRules.Event.class,t.getString("Last"));
             d.earlier=parse(DreadRules.Event.class,t.getString("Earlier"));
             d.lastCue=parse(Cue.class,t.getString("LastCue"));
@@ -28,7 +31,7 @@ final class DreadDirector {
             return d;
         }
         @Override public CompoundTag save(CompoundTag t,HolderLookup.Provider lookup){
-            t.putLong("Next",next);t.putLong("Count",count);t.putBoolean("Calm",calm);
+            t.putLong("Next",next);t.putLong("Count",count);t.putBoolean("Calm",calm);t.putLong("NextVoice",nextVoice);
             if(last!=null)t.putString("Last",last.name());
             if(earlier!=null)t.putString("Earlier",earlier.name());
             if(lastCue!=null)t.putString("LastCue",lastCue.name());
@@ -45,9 +48,12 @@ final class DreadDirector {
     private static Ledger ledger(ServerLevel l){
         return l.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Ledger::new,Ledger::load,null),"wty_dread");
     }
-    static boolean slotFree(){
+    private static boolean voiceInstalled(){return FabricLoader.getInstance().isModLoaded("voicechat");}
+    /** Physical priority is independent of the optional voice lock, so real encounters can preempt it. */
+    public static boolean voicePhysicalFree(){
         return ManifestationController.free()&&ManifestationController.ambientSlotFree()&&!BlackoutEvents.eventActive();
     }
+    static boolean slotFree(){return voicePhysicalFree()&&(!voiceInstalled()||!UnfinishedEcho.active());}
     static void occupied(ServerLevel l,long now){
         if(now%20!=0)return;
         Ledger d=ledger(l);
@@ -65,7 +71,13 @@ final class DreadDirector {
         if(now<d.next)return false;
         boolean night=NocturnalPresenceRules.night(l.getDayTime());
         boolean dim=light<=Math.min(7,PursuerAdaptation.repelThreshold()-1);
-        DreadRules.Event event=DreadRules.choose(PursuerAdaptation.day(l),night,dim,d.last,d.earlier,l.random::nextInt);
+        long day=PursuerAdaptation.day(l);
+        boolean voice=false;
+        if(day>=2&&voiceInstalled()&&(d.nextVoice==0||now>=d.nextVoice)&&UnfinishedEcho.available(p)){
+            if(d.nextVoice==0){d.nextVoice=now+UnfinishedEchoRules.initialDelay(l.random::nextInt);d.setDirty();}
+            else voice=true;
+        }
+        DreadRules.Event event=DreadRules.choose(day,night,dim,voice,d.last,d.earlier,l.random::nextInt);
         boolean success=false;
         if(event!=null)switch(event){
             case AUDIO -> success=audio(p,light,surface,d);
@@ -73,6 +85,11 @@ final class DreadDirector {
             case GLIMPSE -> success=OtherManifestations.tryGlimpse(p);
             case NIGHT_PATROL -> success=PursuerManifestations.spawnNight(p);
             case DIM_HUNT -> success=PursuerManifestations.spawn(p,!surface);
+            case VOICE -> {
+                // Even an unavailable clip/model consumes the rare voice opportunity.
+                d.nextVoice=now+UnfinishedEchoRules.afterAttempt(l.random::nextInt);d.setDirty();
+                success=UnfinishedEcho.tryAutomatic(p);
+            }
         }
         if(success){d.record(event,now,l);}
         else{
@@ -100,6 +117,10 @@ final class DreadDirector {
     }
     static void noteManual(ServerLevel l,DreadRules.Event event){
         Ledger d=ledger(l);d.record(event,l.getGameTime(),l);
+    }
+    public static void noteVoiceTest(ServerLevel l){
+        Ledger d=ledger(l);long now=l.getGameTime();
+        d.nextVoice=now+UnfinishedEchoRules.afterAttempt(l.random::nextInt);d.record(DreadRules.Event.VOICE,now,l);
     }
     static String status(ServerLevel l){
         Ledger d=ledger(l);

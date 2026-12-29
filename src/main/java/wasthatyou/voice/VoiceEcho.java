@@ -312,6 +312,8 @@ public final class VoiceEcho {
         private short[] previous;
         private final IdentityHashMap<short[], LanguageLexicon.Purpose> tags = new IdentityHashMap<>();
         private final IdentityHashMap<short[], String> expressions = new IdentityHashMap<>();
+        private final IdentityHashMap<short[],Long> capturedTicks=new IdentityHashMap<>();
+        private final IdentityHashMap<short[],String> dreadTags=new IdentityHashMap<>();
         // Recognition metadata for whole-clip diagnostics only; no transcript or new PCM.
         private final Set<short[]> recognizedClips = Collections.newSetFromMap(new IdentityHashMap<>());
         void markRecognized(short[] pcm) {
@@ -333,7 +335,7 @@ public final class VoiceEcho {
         private boolean retains(short[] pcm){return clips.contains(pcm)||important.contains(pcm);}
         private void forgetUnretained(short[] pcm){
             if(retains(pcm))return;
-            tags.remove(pcm);expressions.remove(pcm);fragments.remove(pcm);recognizedClips.remove(pcm);
+            tags.remove(pcm);expressions.remove(pcm);fragments.remove(pcm);recognizedClips.remove(pcm);capturedTicks.remove(pcm);dreadTags.remove(pcm);
             if(previous==pcm)previous=null;
         }
         void advance(long now){clock=now;important.expire(now).forEach(this::forgetUnretained);}
@@ -353,10 +355,10 @@ public final class VoiceEcho {
             while (samples + pcm.length > capacity && !clips.isEmpty()) {
                 var oldest = clips.removeFirst();
                 samples -= oldest.length;
-                recognizedClips.remove(oldest);
+                recognizedClips.remove(oldest);capturedTicks.remove(oldest);dreadTags.remove(oldest);
                 forgetUnretained(oldest);
             }
-            clips.addLast(pcm); samples += pcm.length;
+            clips.addLast(pcm); samples += pcm.length;capturedTicks.put(pcm,clock);
         }
         int size() { return clips.size(); }
         int samples() { return samples; }
@@ -410,8 +412,8 @@ public final class VoiceEcho {
         int tagFragments(short[] pcm,List<GameVoiceWords.Span> spans) {
             return clips.contains(pcm) ? fragments.add(pcm, spans) : 0;
         }
-        void clearTags() { clearImportant(); tags.clear(); expressions.clear(); fragments.clear(); recentExpressions.clear(); recognizedClips.clear(); }
-        void clear() { clips.clear(); clearTags(); previous = null; samples = 0; clock=0; }
+        void clearTags() { clearImportant(); tags.clear(); expressions.clear(); fragments.clear(); recentExpressions.clear(); recognizedClips.clear(); dreadTags.clear(); }
+        void clear() { clips.clear(); clearTags(); capturedTicks.clear(); previous = null; samples = 0; clock=0; }
     }
     private static synchronized void accept(MinecraftServer server, UUID id, long generation, short[] pcm,long capturedAt,int invalidCount) {
         if (generation != epoch || server != ownerWorld || !id.equals(owner)) return;
@@ -426,17 +428,22 @@ public final class VoiceEcho {
         captureMeterCount++;
         captureRmsSum+=lastCaptureLevel.rms();
         if(lastCaptureLevel.clipped()>0)captureClippedCount++;
+        repertoire.advance(server.overworld().getGameTime());
         repertoire.add(pcm);
-        LanguageAcquisition.offer(p, pcm, capturedAt, (purpose, expression, spans) -> tagClip(id, generation, pcm, purpose, expression, spans));
+        long dreadRevision=VoiceConsent.dreadRevision();boolean dreadAuthorized=VoiceConsent.dreadEchoAllowed(p);
+        LanguageAcquisition.offer(p, pcm, capturedAt, (purpose, expression, spans,dreadTag) -> tagClip(id, generation, pcm, purpose, expression, spans,
+                dreadAuthorized&&dreadRevision==VoiceConsent.dreadRevision()?dreadTag:""));
         accepted++;
         System.out.println("[WTY ECHO] SAMPLE_READY | count=" + repertoire.size()
                 + " | seconds=" + repertoire.samples() / STORED_RATE + " | accepted=" + accepted);
     }
-    private static synchronized void tagClip(UUID id,long generation,short[] pcm,LanguageLexicon.Purpose purpose,String expression,List<GameVoiceWords.Span> spans) {
+    private static synchronized void tagClip(UUID id,long generation,short[] pcm,LanguageLexicon.Purpose purpose,String expression,List<GameVoiceWords.Span> spans,String dreadTag) {
         if (generation != epoch || !id.equals(owner)) return;
         var currentPlayer=ownerWorld==null?null:ownerWorld.getPlayerList().getPlayer(id);
         if(currentPlayer==null||!allowed(currentPlayer)||suspended||!LanguageAcquisition.learningEnabled(currentPlayer))return;
         repertoire.markRecognized(pcm);
+        if(repertoire.clips.contains(pcm)&&VoiceConsent.dreadEchoAllowed(currentPlayer)&&UnfinishedEchoRules.allowedRecording(dreadTag))
+            repertoire.dreadTags.put(pcm,dreadTag);
         repertoire.tag(pcm, purpose);
         repertoire.tagExpression(pcm, expression);
         int indexed = repertoire.tagFragments(pcm, spans);
@@ -838,6 +845,66 @@ public final class VoiceEcho {
             end = begin;
         }
         return quietTail >= min ? Math.min(max,quietTail) : Math.min(max,5760);
+    }
+
+    /** DREAD reuses only a whole recognized gameplay recording from this private owner. */
+    static synchronized void clearDreadTags(){repertoire.dreadTags.clear();}
+    static synchronized boolean dreadQuiet(ServerPlayer p){
+        return !ownerMatches(p)||capture==null&&pending.isEmpty()&&!DECODING.get()
+                &&(lastPacket==0||System.nanoTime()-lastPacket>=12_000_000_000L);
+    }
+    static synchronized boolean dreadReady(ServerPlayer p,boolean manual){
+        return FirstWords.enabled()&&allowed(p)&&ownerMatches(p)&&!suspended&&VoiceConsent.dreadEchoAllowed(p)
+            &&!VoicePlayback.isPlaying(p.getUUID())&&(manual||dreadQuiet(p));
+    }
+    private static short[] dreadCandidate(long now,boolean old,boolean manual,List<String> excluded,int random){
+        var options=new ArrayList<short[]>();
+        for(short[] pcm:repertoire.clips){
+            String tag=repertoire.dreadTags.get(pcm);
+            long at=repertoire.capturedTicks.getOrDefault(pcm,-1L);
+            if(!repertoire.recognizedClips.contains(pcm)||tag==null||!UnfinishedEchoRules.allowedRecording(tag)
+                    ||pcm.length<DreadMemory.MIN||pcm.length>DreadMemory.MAX||excluded.contains(UnfinishedEchoRules.normalize(tag))
+                    ||pcm==repertoire.previous||old&&!UnfinishedEchoRules.oldEnough(now,at,manual))continue;
+            options.add(pcm);
+        }
+        return options.isEmpty()?null:options.get(Math.floorMod(random,options.size()));
+    }
+    static synchronized boolean dreadHasSample(ServerPlayer p,boolean manual){
+        if(!dreadReady(p,manual))return false;
+        long now=p.getServer().overworld().getGameTime();var memory=DreadMemory.get(p);
+        return memory.choose(now,manual,false,0)!=null||dreadCandidate(now,false,manual,memory.recent(),0)!=null;
+    }
+    static synchronized boolean pinDread(ServerPlayer p,int slot){
+        if(!dreadReady(p,true))return false;
+        var it=repertoire.clips.descendingIterator();
+        while(it.hasNext()){
+            short[] pcm=it.next();String tag=repertoire.dreadTags.get(pcm);
+            if(repertoire.recognizedClips.contains(pcm)&&UnfinishedEchoRules.allowedRecording(tag)
+                    &&pcm.length>=DreadMemory.MIN&&pcm.length<=DreadMemory.MAX){
+                long now=p.getServer().overworld().getGameTime();
+                return DreadMemory.get(p).pin(slot,tag,now,pcm);
+            }
+        }
+        return false;
+    }
+    static synchronized boolean playDread(ServerPlayer p,Vec3 origin,UnfinishedEchoRules.Kind kind,boolean manual){
+        if(!dreadReady(p,manual)||!p.serverLevel().hasChunkAt(BlockPos.containing(origin)))return false;
+        var memory=DreadMemory.get(p);long now=p.getServer().overworld().getGameTime();
+        boolean old=kind==UnfinishedEchoRules.Kind.MEMORY_ECHO;
+        int roll=p.getRandom().nextInt();
+        DreadMemory.Clip pinned=memory.choose(now,manual,old,roll);
+        short[] source=dreadCandidate(now,old,manual,memory.recent(),roll);
+        boolean archived=pinned!=null&&(source==null||old||Math.floorMod(roll,3)==0);
+        if(!archived&&source==null)return false;
+        String tag=archived?pinned.tag():repertoire.dreadTags.get(source);
+        short[] pcm=archived?pinned.pcm():source;
+        // No transcription to TTS, no voice cloning, no concatenation of independently spoken words.
+        short[] output=DreadAudioShape.render(preparePlayback(pcm),kind,roll);
+        if(output.length==0||!VoicePlayback.play(p,origin,output,VoicePlayback.Scope.DREAD_ECHO,null))return false;
+        if(capture!=null){capture.packets().clear();capture=null;}
+        if(!archived)recordUse(p,source);
+        memory.used(tag);played++;suppressUntil=System.nanoTime()+1_000_000_000L;
+        return true;
     }
 
     /** Called only from an already validated natural presence source. */

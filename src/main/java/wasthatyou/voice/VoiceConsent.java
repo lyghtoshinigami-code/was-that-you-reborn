@@ -16,13 +16,15 @@ final class VoiceConsent extends SavedData {
     private boolean echo, language, talk, decided, readOnly, fragments, fragmentsDecided;
     private boolean important, importantDecided, localArchive, ramArchive;
     private int ambientMode;
+    private boolean dreadOriginal,dreadEcho,dreadOllama;
     private static MinecraftServer promptedWorld;
     private static UUID promptedOwner;
     private static boolean restored, fragmentsPrompted, importantPrompted;
     private static boolean initialized;
     // Server-thread-only UI transaction; retain warnings in the screen, not chat.
     private static StringBuilder uiMessages;
-    private static long fragmentRevision;
+    private static long fragmentRevision,dreadRevision;
+    static long dreadRevision(){return dreadRevision;}
     static long fragmentRevision() { return fragmentRevision; }
     static VoiceConsent get(ServerPlayer p) {
         return p.getServer().overworld().getDataStorage().computeIfAbsent(
@@ -47,6 +49,9 @@ final class VoiceConsent extends SavedData {
         result.ramArchive=result.language && tag.getBoolean("ramWholeArchive");
         int savedMode = tag.getInt("ambientMode");
         result.ambientMode = result.talk && savedMode >= 1 && savedMode <= 2 ? savedMode : 0;
+        result.dreadOriginal=tag.getBoolean("dreadOriginal");
+        result.dreadEcho=result.language&&result.echo&&tag.getBoolean("dreadEcho");
+        result.dreadOllama=result.dreadOriginal&&tag.getBoolean("dreadOllama");
         return result;
     }
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
@@ -61,7 +66,25 @@ final class VoiceConsent extends SavedData {
         // Absence is the legacy/default OFF state; preserve old save round trips.
         if (ambientMode != 0) tag.putInt("ambientMode",ambientMode);
         else tag.remove("ambientMode");
+        if(dreadOriginal)tag.putBoolean("dreadOriginal",true);else tag.remove("dreadOriginal");
+        if(dreadEcho)tag.putBoolean("dreadEcho",true);else tag.remove("dreadEcho");
+        if(dreadOllama)tag.putBoolean("dreadOllama",true);else tag.remove("dreadOllama");
         return tag;
+    }
+    static boolean dreadOriginalAllowed(ServerPlayer p){return privateOwner(p)&&!get(p).readOnly&&get(p).dreadOriginal;}
+    static boolean dreadEchoAllowed(ServerPlayer p){return privateOwner(p)&&!get(p).readOnly&&get(p).echo&&get(p).language&&get(p).dreadEcho;}
+    static boolean dreadOllamaAllowed(ServerPlayer p){return dreadOriginalAllowed(p)&&get(p).dreadOllama;}
+    static boolean setDread(ServerPlayer p,String feature,boolean on){
+        if(!privateOwner(p))return false;var d=get(p);if(d.readOnly)return false;
+        switch(feature){
+            case "original" -> {d.dreadOriginal=on;if(!on)d.dreadOllama=false;}
+            case "echo" -> {if(on&&(!d.echo||!d.language))return false;if(d.dreadEcho!=on)dreadRevision++;d.dreadEcho=on;}
+            case "ollama" -> {if(on&&!d.dreadOriginal)return false;d.dreadOllama=on;}
+            default -> {return false;}
+        }
+        d.setDirty();
+        if(!on){UnfinishedEcho.stop(p);if(feature.equals("echo")){DreadMemory.get(p).erase();if(net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("voicechat"))VoiceEcho.clearDreadTags();}}
+        return true;
     }
     static int ambientMode(ServerPlayer p) {
         if (!privateOwner(p)) return 0;
@@ -200,11 +223,12 @@ final class VoiceConsent extends SavedData {
         if (!data.readOnly) {
             data.decided = true;
             data.echo = data.language = data.talk = allow;
-            if (!allow) {data.fragments = false;data.important=false;data.localArchive=false;data.ramArchive=false;data.ambientMode=0;}
+            if (!allow) {data.fragments = false;data.important=false;data.localArchive=false;data.ramArchive=false;data.ambientMode=0;data.dreadOriginal=false;data.dreadEcho=false;data.dreadOllama=false;}
             data.setDirty();
         }
         if (!allow) {
             fragmentRevision++;
+            dreadRevision++;UnfinishedEcho.stop(p);DreadMemory.get(p).erase();VoiceEcho.clearDreadTags();
             VoiceEcho.clear();
             FirstWords.clearLanguageContext();
             VoicePlayback.stopAll();
@@ -233,6 +257,7 @@ final class VoiceConsent extends SavedData {
         boolean changed = get(p).updatePreference(feature,on);
         if (!on && (feature==Feature.ECHO || feature==Feature.LANGUAGE)) {
             fragmentRevision++;
+            dreadRevision++;UnfinishedEcho.stop(p);DreadMemory.get(p).erase();VoiceEcho.clearDreadTags();
             VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.WHOLE_ARCHIVE);
             VoicePlayback.stopScope(p.getUUID(),VoicePlayback.Scope.RAM_ARCHIVE);
             if(hadRamArchive&&!RamSpeechArchive.clear(p))
@@ -260,6 +285,7 @@ final class VoiceConsent extends SavedData {
             case TALK -> talk = on;
         }
         if (!language || !talk) ambientMode = 0;
+        if (!echo || !language) dreadEcho=false;
         setDirty();
         return true;
     }
@@ -347,5 +373,5 @@ final class VoiceConsent extends SavedData {
             return message.length()>1024?message.substring(0,1024):message;
         } finally {uiMessages=null;}
     }
-    static void reset() { promptedWorld = null; promptedOwner = null; restored = false; fragmentsPrompted = false; importantPrompted=false; fragmentRevision++; }
+    static void reset() { promptedWorld = null; promptedOwner = null; restored = false; fragmentsPrompted = false; importantPrompted=false; fragmentRevision++;dreadRevision++; }
 }

@@ -19,10 +19,12 @@ public final class VoiceRuntime {
         if (initialized) return;
         initialized=true;
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            UnfinishedEcho.reset();
             FirstWords.reset();
             FirstWords.setEnabled(true);
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> { FirstWords.reset(); AmbientExpression.reset(); });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> { UnfinishedEcho.reset(); FirstWords.reset(); AmbientExpression.reset(); });
+        ServerTickEvents.END_SERVER_TICK.register(UnfinishedEcho::tick);
         ServerTickEvents.END_SERVER_TICK.register(AmbientExpression::tick);
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) ->
             dispatcher.register(Commands.literal("wty")
@@ -71,6 +73,7 @@ public final class VoiceRuntime {
                 .then(Commands.literal("cancel").executes(ctx -> {
                     var p=ctx.getSource().getPlayerOrException();
                     composeGeneration.incrementAndGet();
+                    UnfinishedEcho.stop(p);
                     LanguageAcquisition.cancelDialogueTest(p);
                     VoicePlayback.stopAll();
                     FirstWords.clearLanguageContext();
@@ -98,6 +101,7 @@ public final class VoiceRuntime {
                     .then(Commands.literal("text").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),1)))
                     .then(Commands.literal("original").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),2)))
                     .then(Commands.literal("off").executes(ctx -> AmbientExpression.configure(ctx.getSource().getPlayerOrException(),0))))
+                .then(UnfinishedEcho.commands())
                 .then(VoiceConsent.commands())));
     }
 
@@ -132,7 +136,7 @@ public final class VoiceRuntime {
 
     private static int help(ServerPlayer p) {
         p.sendSystemMessage(Component.literal("[WTY] /wty status | /wty test [copy/confront/echo/roles/signal/dialogue/preview/original/meaning/generate/compose] | /wty cancel"));
-        p.sendSystemMessage(Component.literal("[WTY] /wty test dizer <frase> | /wty test falas [1-7] | /wty palavras [salvar/apagar] | /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty consent"));
+        p.sendSystemMessage(Component.literal("[WTY] /wty test dizer <frase> | /wty test falas [1-7] | /wty palavras [salvar/apagar] | /wty memory [words/concept/forget/archive/ram] | /wty ambient [text/original/off] | /wty dread | /wty consent"));
         return 1;
     }
 
