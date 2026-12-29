@@ -28,10 +28,16 @@ public final class OtherManifestations {
         EXPLORER(2,220,Items.TORCH,true),
         WATCHER(2,150,null,false),
         INTRUDER(5,160,null,false),
-        DOOR(3,0,null,true);
+        DOOR(3,0,null,true),
+        REPLANTED_TREE(2,0,null,true), FRESH_STUMP(3,0,null,true),
+        ORE_WORK(3,0,null,true), CROPS(3,0,null,true), BRIDGE(3,0,null,true),
+        STAIRS(3,0,null,true), SHELTER(3,0,null,true), TUNNEL(4,0,null,true),
+        PILLAR(2,0,null,true), WARM_FURNACE(3,0,null,true),
+        DROPPED_ITEMS(2,0,null,true), UNFINISHED(3,0,null,true);
         final int day,duration; final Item tool; final boolean trace;
         Profile(int day,int duration,Item tool,boolean trace){this.day=day;this.duration=duration;this.tool=tool;this.trace=trace;}
         boolean leavesTrace(){return trace;}
+        boolean traceOnly(){return trace&&duration==0;}
         int duration(){return duration;}
         Item tool(){return tool;}
     }
@@ -70,20 +76,18 @@ public final class OtherManifestations {
         Ledger d=ledger(l);var mob=ManifestationController.ambientBody();
         return "Other | physical="+(mob==null?"none":mob.manifestationProfile())+" | traces="+d.traceCount+
             " | scenes="+d.actorCount+" | last trace="+d.lastTrace+" | last actor="+d.lastActor+
-            " | "+DreadDirector.status(l);
+            " | "+AlmostHuman.status(l)+" | "+DreadDirector.status(l);
     }
-    /** Hidden, sparse traces; only DREAD calls these automatic entry points. */
+    /** DREAD selects context-sensitive human evidence; no background actor. */
     static boolean tryTrace(ServerPlayer p){
         if(!eligible(p)||!DreadDirector.slotFree())return false;
-        Ledger d=ledger(p.serverLevel());
-        List<Profile> options=new ArrayList<>(List.of(Profile.BUILDER,Profile.EXPLORER,Profile.LOGGER));
-        if(PursuerAdaptation.day(p.serverLevel())>=Profile.DOOR.day)options.add(Profile.DOOR);
-        options.removeIf(profile->profile.name().equals(d.lastTrace));
-        // No automatic stone removal; natural-looking player walls cannot be identified reliably.
-        while(!options.isEmpty()){
-            Profile profile=options.remove(p.serverLevel().random.nextInt(options.size()));
-            if(test(p,profile,false))return true;
-        }
+        ServerLevel l=p.serverLevel();Ledger d=ledger(l);
+        long day=PursuerAdaptation.day(l);
+        // Preserve the older rare door anomaly without allowing it to dominate the trace pool.
+        if(day>=Profile.DOOR.day&&!Profile.DOOR.name().equals(d.lastTrace)&&l.random.nextInt(12)==0
+                &&test(p,Profile.DOOR,false))return true;
+        var options=AlmostHumanRules.options(day,AlmostHuman.underground(l,p.blockPosition()),d.lastTrace,l.random::nextInt);
+        for(var kind:options)if(test(p,Profile.valueOf(kind.name()),false))return true;
         return false;
     }
     /** No automatic work scene: a quiet silhouette only, gone before it can be examined. */
@@ -95,14 +99,18 @@ public final class OtherManifestations {
         if(!DreadDirector.slotFree()||!actor&&!profile.leavesTrace())return false;
         ServerLevel l=p.serverLevel();
         if(profile==Profile.DOOR)return !actor&&quietDoor(p);
-        Scene scene=find(p,profile,actor);
-        if(scene==null)return false;
         if(!actor){
-            if(!apply(l,scene,true,p))return false;
-            ledger(l).record(scene,false);
-            OtherPresenceConfig.log("TRACE "+profile+" @ "+scene.target());
+            // Legacy miner command now uses the safe exposed common-ore variant.
+            AlmostHumanRules.Kind kind=AlmostHumanRules.Kind.valueOf(profile==Profile.MINER?"ORE_WORK":profile.name());
+            BlockPos site=AlmostHuman.tryPlace(p,kind);
+            if(site==null)return false;
+            ledger(l).record(new Scene(Profile.valueOf(kind.name()),Vec3.atBottomCenterOf(site),site,List.of()),false);
+            OtherPresenceConfig.log("ALMOST HUMAN "+kind+" @ "+site.toShortString());
             return true;
         }
+        if(profile.traceOnly())return false;
+        Scene scene=find(p,profile,actor);
+        if(scene==null)return false;
         OtherPresenceEntity mob=EncounterEntities.OTHER.create(l);
         if(mob==null)return false;
         Vec3 at=scene.stand();
