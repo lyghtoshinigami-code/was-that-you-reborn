@@ -31,7 +31,7 @@ class OmnipresenceSoundscapeTest {
             all.addAll(heard);
         }
         var expected=EnumSet.allOf(Cue.class);
-        expected.removeAll(EnumSet.of(Cue.GRAVEL_STEP,Cue.SAND_STEP,Cue.SNOW_STEP));
+        expected.removeAll(EnumSet.of(Cue.GRAVEL_STEP,Cue.SAND_STEP,Cue.SNOW_STEP,Cue.BLOCK_PLACE));
         assertEquals(expected,all);
         for(var step:EnumSet.of(Cue.GRAVEL_STEP,Cue.SAND_STEP,Cue.SNOW_STEP)){
             boolean found=false;
@@ -44,14 +44,28 @@ class OmnipresenceSoundscapeTest {
         assertNull(Cue.fromId(-1));assertNull(Cue.fromId(1000));
         assertEquals(Cue.CHAIN,Cue.fromId(0));assertEquals(Cue.RUSTLE,Cue.fromId(3));
     }
+    @Test void uncertainCuesNeverRepeatEitherRecentCue(){
+        var r=new Random(93);
+        for(var context:Context.values()){
+            Cue last=null,earlier=null;
+            var heard=EnumSet.noneOf(Cue.class);
+            for(int i=0;i<1000;i++){
+                Cue cue=uncertainCue(context,last,earlier,defaultStep(context),r::nextInt);
+                assertNotEquals(last,cue);assertNotEquals(earlier,cue);
+                assertNotEquals(Cue.HOOF,cue);assertNotEquals(Cue.JAW,cue);
+                heard.add(cue);earlier=last;last=cue;
+            }
+            assertTrue(heard.size()>=7);
+        }
+    }
     @Test void delaysIncludeLongSilencesAndKeepBrightAreasQuieter(){
         var r=new Random(99);
         for(boolean dim:new boolean[]{true,false}){
             boolean longSilence=false,normal=false;
             for(int i=0;i<1000;i++){
                 int d=delay(dim,r::nextInt);
-                if(d>=1200){longSilence=true;assertTrue(d<=2400);}
-                else{normal=true;assertTrue(d>=(dim?200:400)&&d<=(dim?500:1000));}
+                if(d>=2400){longSilence=true;assertTrue(d<=6000);}
+                else{normal=true;assertTrue(d>=(dim?700:1200)&&d<=(dim?1800:2400));}
                 int gap=sequenceGap(r::nextInt);assertTrue(gap>=14&&gap<=34);
                 int walkGap=stepGap(r::nextInt);assertTrue(walkGap>=9&&walkGap<=14);
             }

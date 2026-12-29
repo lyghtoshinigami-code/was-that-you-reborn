@@ -1,11 +1,5 @@
 package wasthatyou.darkness.events;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
-import java.util.Set;
-import java.util.HashSet;
-import java.util.List;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.block.Blocks;
@@ -19,69 +13,21 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.core.BlockPos;
 import wasthatyou.darkness.PresencePulsePayload;
 
-/** One abstract identity with local per-player encounter context, not a second entity.
- * Position follows only within the game; no chunks are loaded and nothing is persisted externally. */
+/** The abstract identity delegates all optional events to the shared DREAD director. */
 public final class Omnipresence {
-    private static final class Nearby {
-        Vec3 anchor;
-        long nextPulse,nextAttempt,nextNightAttempt;
-        boolean physical;
-        Cue lastCue;
-        List<Cue> scene=List.of();
-        int cueIndex;
-        double direction;
-        void cancelScene(){scene=List.of();cueIndex=0;anchor=null;}
-    }
-    private static final Map<UUID,Nearby> states=new HashMap<>();
     private static long pauseUntil;
     private Omnipresence(){}
-    static void pauseForPreview(MinecraftServer server){
-        pauseUntil=server.overworld().getGameTime()+200;
-    }
-    public static void clear(){states.clear();pauseUntil=0;}
-    public static void retain(MinecraftServer server){
-        Set<UUID> online=new HashSet<>();
-        for(var p:server.getPlayerList().getPlayers())online.add(p.getUUID());
-        states.keySet().retainAll(online);
-    }
-    public static void reset(ServerPlayer p){states.remove(p.getUUID());}
-    /** Update every eligible tick. Existing True Darkness/surface thresholds take priority.
-     * Returns true only for a new hunt that takes over the exposure timer. */
+    static void pauseForPreview(MinecraftServer server){pauseUntil=server.overworld().getGameTime()+200;}
+    public static void clear(){pauseUntil=0;}
+    // Kept for existing DarknessRuntime lifecycle callers; no per-player timers remain.
+    public static void retain(MinecraftServer server){}
+    public static void reset(ServerPlayer p){}
     public static boolean tick(ServerPlayer p,int light,int exposure,boolean surface,boolean physical){
         var level=p.serverLevel();long now=level.getGameTime();
-        Nearby n=states.computeIfAbsent(p.getUUID(),id->{
-            var state=new Nearby();state.nextPulse=now+160+level.random.nextInt(201);
-            state.nextAttempt=now+240+level.random.nextInt(161);return state;
-        });
-        boolean occupied=!ManifestationController.free()||BlackoutEvents.eventActive();
-        if(physical||occupied){
-            n.physical=true;n.cancelScene();
-            n.nextPulse=Math.max(n.nextPulse,now+160);
-            n.nextAttempt=Math.max(n.nextAttempt,now+240);
-            return false;
+        if(physical||!DreadDirector.slotFree()||now<pauseUntil){
+            DreadDirector.occupied(level,now);return false;
         }
-        if(n.physical){n.physical=false;n.nextPulse=now+100+level.random.nextInt(121);n.nextAttempt=now+240+level.random.nextInt(161);}
-        if(now<pauseUntil){n.cancelScene();n.nextPulse=Math.max(n.nextPulse,pauseUntil+100);return false;}
-        // Night patrol is independent of the light and exposure timer. A single
-        // physical identity still owns the slot; retry only once per second.
-        if(exposure<wasthatyou.darkness.DarknessRules.FATAL_TICKS&&NocturnalPresenceRules.night(level.getDayTime())&&now>=n.nextNightAttempt){
-            n.nextNightAttempt=now+NocturnalPresenceRules.RETRY_TICKS;
-            if(PursuerManifestations.spawnNight(p)){
-                n.physical=true;n.cancelScene();
-                return false; // Ambient patrol never takes ownership of exposure.
-            }
-        }
-        // Daytime retains the authored exposure escalation.
-        if(exposure>0||light==0){
-            if(!n.scene.isEmpty()){n.cancelScene();n.nextPulse=now+OmnipresenceSoundscape.delay(light<=7,level.random::nextInt);}
-            return false;
-        }
-        if(now>=n.nextPulse)playPulse(p,n,now,light,surface);
-        if(now<n.nextAttempt)return false;
-        n.nextAttempt=now+240+level.random.nextInt(161);
-        // A dim environment may offer a body without forcing the player into True Darkness.
-        // The normal spawn routine still validates darkness, room, route, and single ownership.
-        return !NocturnalPresenceRules.night(level.getDayTime())&&light<=Math.min(7,PursuerAdaptation.repelThreshold()-1)&&PursuerManifestations.spawn(p,!surface);
+        return DreadDirector.tick(p,light,exposure,surface);
     }
     /** Called only when a new scene starts, never scans beyond loaded nearby blocks. */
     private static Context context(ServerPlayer p,boolean surface){
@@ -120,43 +66,32 @@ public final class Omnipresence {
         if(block.is(Blocks.STONE)||block.is(Blocks.DEEPSLATE)||block.is(Blocks.COBBLESTONE)||block.is(Blocks.STONE_BRICKS))return Cue.HUMAN_STEP;
         return OmnipresenceSoundscape.defaultStep(context);
     }
-    private static void playPulse(ServerPlayer p,Nearby n,long now,int light,boolean surface){
-        var level=p.serverLevel();boolean dim=light<=7;
-        if(n.scene.isEmpty()){
-            Context ctx=context(p,surface);
-            n.cueIndex=0;
-            double angle=level.random.nextDouble()*Math.PI*2;
-            double radius=6+level.random.nextDouble()*5;
-            n.anchor=p.position().add(Math.cos(angle)*radius,0,Math.sin(angle)*radius);
-            n.direction=angle+(level.random.nextBoolean()?1:-1)*Math.PI/2;
-            n.scene=OmnipresenceSoundscape.plan(ctx,n.lastCue,stepAt(p,n.anchor,ctx),level.random::nextInt);
+
+    /** One subtle positional cue, with a real loaded floor and no entity or world mutation. */
+    static Cue playUncertainPulse(ServerPlayer p,int light,boolean surface,Cue last,Cue earlier){
+        if(!ServerPlayNetworking.canSend(p,PresencePulsePayload.TYPE))return null;
+        var l=p.serverLevel();Vec3 look=p.getLookAngle();
+        double heading=Math.atan2(look.z,look.x);
+        for(int i=0;i<12;i++){
+            double angle=heading+(i%2==0?1:-1)*Math.toRadians(90+l.random.nextDouble()*85);
+            double radius=5+l.random.nextDouble()*6;
+            BlockPos base=BlockPos.containing(p.position().add(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
+            for(int dy:new int[]{0,1,-1,2,-2}){
+                BlockPos at=base.above(dy);
+                if(!l.getWorldBorder().isWithinBounds(at)||!OtherPresenceEvents.validGround(l,at))continue;
+                Vec3 origin=Vec3.atBottomCenterOf(at);
+                Context ctx=context(p,surface);
+                Cue cue=OmnipresenceSoundscape.uncertainCue(ctx,last,earlier,stepAt(p,origin,ctx),l.random::nextInt);
+                float gain=(light<=7?.28f:.23f)*(.85f+l.random.nextFloat()*.15f);
+                if(cue==Cue.BREATH||cue==Cue.WHISPER)gain*=.75f;
+                ServerPlayNetworking.send(p,new PresencePulsePayload(origin.x,origin.y+(cue.footstep()?.1:.9),origin.z,cue.ordinal(),gain));
+                return cue;
+            }
         }
-        // Never move a half-finished scene to a different location if the player runs away.
-        if(n.anchor==null||n.anchor.distanceToSqr(p.position())>14*14||
-                !level.hasChunkAt(BlockPos.containing(n.anchor))||!ServerPlayNetworking.canSend(p,PresencePulsePayload.TYPE)){
-            n.cancelScene();n.nextPulse=now+OmnipresenceSoundscape.delay(dim,level.random::nextInt);return;
-        }
-        Cue cue=n.scene.get(n.cueIndex++);
-        float gain=(dim?.29f:.18f)*(.85f+level.random.nextFloat()*.15f);
-        if(cue.animal())gain*=.90f;
-        if(cue==Cue.WHISPER||cue==Cue.LOW)gain*=.72f;
-        ServerPlayNetworking.send(p,new PresencePulsePayload(n.anchor.x,n.anchor.y+(cue.footstep()?.1:.9),n.anchor.z,cue.ordinal(),gain));
-        n.lastCue=cue;
-        if(n.cueIndex>=n.scene.size()){
-            n.cancelScene();n.nextPulse=now+OmnipresenceSoundscape.delay(dim,level.random::nextInt);
-        }else{
-            // One plausible direction, not three unrelated points around the listener.
-            boolean walking=cue.footstep()&&n.scene.get(n.cueIndex).footstep();
-            double distance=walking?.55+level.random.nextDouble()*.45:1.3+level.random.nextDouble()*1.2;
-            if(cue==Cue.KNOCK||cue==Cue.TOOL||cue==Cue.DIG)distance*=.25;
-            n.anchor=n.anchor.add(Math.cos(n.direction)*distance,0,Math.sin(n.direction)*distance);
-            n.nextPulse=now+(walking?OmnipresenceSoundscape.stepGap(level.random::nextInt):OmnipresenceSoundscape.sequenceGap(level.random::nextInt));
-        }
+        return null;
     }
     public static String status(ServerPlayer p){
-        var n=states.get(p.getUUID());
-        if(PursuerManifestations.ambient(p))return "NIGHT STALKER";
-        if(!ManifestationController.free()||BlackoutEvents.eventActive())return "PHYSICAL / OCCUPIED";
-        return (n==null?"INACTIVE":"ABSTRACT")+(NocturnalPresenceRules.night(p.serverLevel().getDayTime())?" | NIGHT: "+PursuerManifestations.nightStatus(p):"");
+        String state=PursuerManifestations.ambient(p)?"NIGHT STALKER":DreadDirector.slotFree()?"ABSTRACT":"OCCUPIED";
+        return state+" | "+DreadDirector.status(p.serverLevel());
     }
 }

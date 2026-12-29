@@ -6,7 +6,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
@@ -28,7 +27,8 @@ public final class OtherManifestations {
         BUILDER(2,180,Items.CRAFTING_TABLE,true),
         EXPLORER(2,220,Items.TORCH,true),
         WATCHER(2,150,null,false),
-        INTRUDER(5,160,null,false);
+        INTRUDER(5,160,null,false),
+        DOOR(3,0,null,true);
         final int day,duration; final Item tool; final boolean trace;
         Profile(int day,int duration,Item tool,boolean trace){this.day=day;this.duration=duration;this.tool=tool;this.trace=trace;}
         boolean leavesTrace(){return trace;}
@@ -38,18 +38,17 @@ public final class OtherManifestations {
     record Change(BlockPos pos,BlockState before,BlockState after){}
     record Scene(Profile profile,Vec3 stand,BlockPos target,List<Change> changes){}
     private static final class Ledger extends SavedData {
-        long nextTrace,nextActor,traceCount,actorCount;
+        long traceCount,actorCount;
         String lastTrace="",lastActor="";
         BlockPos lastSite;
         static Ledger load(CompoundTag t,HolderLookup.Provider r){
-            Ledger l=new Ledger();l.nextTrace=t.getLong("NextTrace");l.nextActor=t.getLong("NextActor");
+            Ledger l=new Ledger();
             l.traceCount=t.getLong("TraceCount");l.actorCount=t.getLong("ActorCount");
             l.lastTrace=t.getString("LastTrace");l.lastActor=t.getString("LastActor");
             if(t.contains("LastSite"))l.lastSite=BlockPos.of(t.getLong("LastSite"));
             return l;
         }
         @Override public CompoundTag save(CompoundTag t,HolderLookup.Provider r){
-            t.putLong("NextTrace",nextTrace);t.putLong("NextActor",nextActor);
             t.putLong("TraceCount",traceCount);t.putLong("ActorCount",actorCount);
             t.putString("LastTrace",lastTrace);t.putString("LastActor",lastActor);
             if(lastSite!=null)t.putLong("LastSite",lastSite.asLong());
@@ -71,53 +70,31 @@ public final class OtherManifestations {
         Ledger d=ledger(l);var mob=ManifestationController.ambientBody();
         return "Other | physical="+(mob==null?"none":mob.manifestationProfile())+" | traces="+d.traceCount+
             " | scenes="+d.actorCount+" | last trace="+d.lastTrace+" | last actor="+d.lastActor+
-            " | next trace="+Math.max(0,(d.nextTrace-l.getGameTime())/20)+"s | next scene="+Math.max(0,(d.nextActor-l.getGameTime())/20)+"s";
+            " | "+DreadDirector.status(l);
     }
-    static void tick(MinecraftServer server){
-        ServerLevel l=server.overworld();long now=l.getGameTime(),day=PursuerAdaptation.day(l);
-        if(now%100!=0||day<2||BlackoutEvents.eventActive())return;
-        Ledger d=ledger(l);
-        if(d.nextTrace==0||d.nextActor==0){d.nextTrace=now+200;d.nextActor=now+900;d.setDirty();}
-        if(now<d.nextTrace&&now<d.nextActor)return;
-        var players=l.players().stream().filter(OtherManifestations::eligible).toList();
-        if(players.isEmpty())return;
-        var p=players.get(l.random.nextInt(players.size()));
-        // One physical scene at a time; no invisible background work while one is active.
-        if(!ManifestationController.ambientSlotFree())return;
-        if(now>=d.nextTrace){
-            boolean ok=attempt(p,d,false,day);
-            d.nextTrace=now+(ok?1800+l.random.nextInt(1801):200);d.setDirty();
-            if(ok)return;
-        }
-        if(now>=d.nextActor){
-            boolean ok=attempt(p,d,true,day);
-            d.nextActor=now+(ok?2600+l.random.nextInt(2201):200);d.setDirty();
-        }
-    }
-    private static boolean attempt(ServerPlayer p,Ledger d,boolean actor,long day){
-        ServerLevel l=p.serverLevel();
-        List<Profile> options=new ArrayList<>();
-        for(Profile profile:Profile.values()){
-            if(profile.day>day||!actor&&!profile.leavesTrace())continue;
-            if(profile.name().equals(actor?d.lastActor:d.lastTrace))continue;
-            options.add(profile);
-        }
-        // Prefer the same kind of work seen in recent nearby evidence, without repeating every scene.
-        if(actor&&d.lastSite!=null&&Vec3.atCenterOf(d.lastSite).distanceToSqr(p.position())<60*60&&l.random.nextInt(3)==0){
-            try{
-                Profile recent=Profile.valueOf(d.lastTrace);
-                if(options.contains(recent)&&test(p,recent,true))return true;
-            }catch(IllegalArgumentException ignored){}
-        }
-        for(int i=0;i<3&&!options.isEmpty();i++){
-            Profile profile=options.remove(l.random.nextInt(options.size()));
-            if(test(p,profile,actor))return true;
+    /** Hidden, sparse traces; only DREAD calls these automatic entry points. */
+    static boolean tryTrace(ServerPlayer p){
+        if(!eligible(p)||!DreadDirector.slotFree())return false;
+        Ledger d=ledger(p.serverLevel());
+        List<Profile> options=new ArrayList<>(List.of(Profile.BUILDER,Profile.EXPLORER,Profile.LOGGER));
+        if(PursuerAdaptation.day(p.serverLevel())>=Profile.DOOR.day)options.add(Profile.DOOR);
+        options.removeIf(profile->profile.name().equals(d.lastTrace));
+        // No automatic stone removal; natural-looking player walls cannot be identified reliably.
+        while(!options.isEmpty()){
+            Profile profile=options.remove(p.serverLevel().random.nextInt(options.size()));
+            if(test(p,profile,false))return true;
         }
         return false;
     }
+    /** No automatic work scene: a quiet silhouette only, gone before it can be examined. */
+    static boolean tryGlimpse(ServerPlayer p){
+        if(!eligible(p)||!DreadDirector.slotFree())return false;
+        return test(p,Profile.WATCHER,true);
+    }
     static boolean test(ServerPlayer p,Profile profile,boolean actor){
-        if(BlackoutEvents.eventActive()||!ManifestationController.ambientSlotFree()||!actor&&!profile.leavesTrace())return false;
+        if(!DreadDirector.slotFree()||!actor&&!profile.leavesTrace())return false;
         ServerLevel l=p.serverLevel();
+        if(profile==Profile.DOOR)return !actor&&quietDoor(p);
         Scene scene=find(p,profile,actor);
         if(scene==null)return false;
         if(!actor){
@@ -138,6 +115,38 @@ public final class OtherManifestations {
         ledger(l).record(scene,true);
         OtherPresenceConfig.log("MANIFESTATION "+profile+" @ "+scene.target());
         return true;
+    }
+    /** Close an existing unpowered wooden door near the respawn point.
+     * Never open an entrance to threats, touch redstone or move a door in anyone's view. */
+    private static boolean quietDoor(ServerPlayer p){
+        ServerLevel l=p.serverLevel();
+        BlockPos bed=p.getRespawnPosition();
+        if(bed==null||!p.getRespawnDimension().equals(l.dimension())||!l.hasChunkAt(bed)
+                ||p.distanceToSqr(Vec3.atCenterOf(bed))>36*36)return false;
+        var door=net.minecraft.world.level.block.DoorBlock.OPEN;
+        var powered=net.minecraft.world.level.block.DoorBlock.POWERED;
+        var half=net.minecraft.world.level.block.DoorBlock.HALF;
+        for(BlockPos sample:BlockPos.betweenClosed(bed.offset(-6,-2,-6),bed.offset(6,3,6))){
+            BlockPos q=sample.immutable(),upper=q.above();
+            if(!l.hasChunkAt(q)||!l.hasChunkAt(upper)||!l.getWorldBorder().isWithinBounds(q)||!l.getWorldBorder().isWithinBounds(upper))continue;
+            BlockState state=l.getBlockState(q),top=l.getBlockState(upper);
+            if(!state.is(BlockTags.WOODEN_DOORS)||!state.hasProperty(half)||!state.hasProperty(door)||!state.hasProperty(powered)
+                    ||state.getValue(half)!=net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER
+                    ||!state.getValue(door)||state.getValue(powered)||!top.is(state.getBlock())||!top.getValue(door)
+                    ||top.getValue(powered)||top.getValue(half)!=net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER
+                    ||l.hasNeighborSignal(q)||l.hasNeighborSignal(upper))continue;
+            Vec3 at=Vec3.atBottomCenterOf(q);
+            if(!OtherPresenceEvents.outsideView(l,at,p)||!OtherPresenceEvents.outsideView(l,Vec3.atBottomCenterOf(upper),p))continue;
+            if(!l.getEntitiesOfClass(net.minecraft.world.entity.Entity.class,new AABB(q).expandTowards(0,1,0).inflate(1)).isEmpty())continue;
+            if(!l.setBlockAndUpdate(q,state.setValue(door,false)))continue;
+            // Vanilla neighbor updates synchronize the other half; also check for a stale half.
+            var after=l.getBlockState(upper);
+            if(after.is(state.getBlock())&&after.getValue(door))l.setBlockAndUpdate(upper,after.setValue(door,false));
+            ledger(l).record(new Scene(Profile.DOOR,at,q,List.of()),false);
+            OtherPresenceConfig.log("TRACE DOOR @ "+q);
+            return true;
+        }
+        return false;
     }
     private static boolean visibleSample(ServerLevel level,ServerPlayer p,Vec3 point){
         return level.clip(new net.minecraft.world.level.ClipContext(p.getEyePosition(),point,
@@ -190,6 +199,8 @@ public final class OtherManifestations {
                 if(l.getBlockState(q.below()).is(Blocks.MAGMA_BLOCK))continue;
                 if(!profile.leavesTrace())return new Scene(profile,at,q,List.of());
                 if(!naturalArea(l,q))continue;
+                // Do not cluster traces at a single familiar site.
+                if(!actor&&ledger(l).lastSite!=null&&q.distSqr(ledger(l).lastSite)<18*18)continue;
                 Scene scene=worksite(l,profile,q,at);
                 if(scene==null||!safeChanges(l,scene)||!actor&&!hiddenChanges(l,scene,p))continue;
                 return scene;
@@ -206,7 +217,7 @@ public final class OtherManifestations {
         if(!l.hasChunkAt(center.below())||!naturalGround(l.getBlockState(center.below())))return false;
         // Conservative heuristic: reject nearby furniture, glass, placed flooring and shelters.
         // There is no perfect provenance marker for vanilla blocks in old worlds.
-        for(int x=-3;x<=3;x++)for(int z=-3;z<=3;z++)for(int y=-1;y<=2;y++){
+        for(int x=-4;x<=4;x++)for(int z=-4;z<=4;z++)for(int y=-1;y<=2;y++){
             BlockPos pos=center.offset(x,y,z);
             if(!l.hasChunkAt(pos))return false;
             BlockState s=l.getBlockState(pos);
@@ -227,9 +238,9 @@ public final class OtherManifestations {
                 boolean leaves=false;
                 for(int dx=-2;dx<=2&&!leaves;dx++)for(int dz=-2;dz<=2&&!leaves;dz++)for(int dy=2;dy<=6;dy++){
                     BlockPos test=target.offset(dx,dy,dz);
-                    if(l.hasChunkAt(test)&&l.getBlockState(test).is(BlockTags.LEAVES)){leaves=true;break;}
+                    if(l.hasChunkAt(test)){var leaf=l.getBlockState(test);if(leaf.is(BlockTags.LEAVES)&&leaf.hasProperty(net.minecraft.world.level.block.LeavesBlock.PERSISTENT)&&!leaf.getValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT)){leaves=true;break;}}
                 }
-                if(leaves)return new Scene(profile,at,log,List.of(new Change(log,l.getBlockState(log),Blocks.AIR.defaultBlockState())));
+                if(leaves&&l.canSeeSky(log.above(7)))return new Scene(profile,at,log,List.of(new Change(log,l.getBlockState(log),Blocks.AIR.defaultBlockState())));
             }else if(profile==Profile.MINER){
                 BlockState stone=l.getBlockState(target);
                 if(!stone.is(Blocks.STONE)&&!stone.is(Blocks.DEEPSLATE))continue;
@@ -269,7 +280,7 @@ public final class OtherManifestations {
             for(ServerPlayer p:l.players()){
                 if(p.isAlive()&&!p.isSpectator()&&p.distanceToSqr(Vec3.atCenterOf(c.pos()))<16)return false;
                 BlockPos bed=p.getRespawnPosition();
-                if(bed!=null&&p.getRespawnDimension().equals(l.dimension())&&bed.distSqr(c.pos())<12*12)return false;
+                if(bed!=null&&p.getRespawnDimension().equals(l.dimension())&&bed.distSqr(c.pos())<32*32)return false;
             }
         }
         return true;

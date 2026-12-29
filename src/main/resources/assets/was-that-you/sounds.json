@@ -536,5 +536,6 @@
         "type": "event"
       }
     ]
-  }
+  },
+  "darkness.omnipresence.block_place": {"sounds":[{"name":"minecraft:block.wood.place","type":"event"},{"name":"minecraft:block.stone.place","type":"event"}]}
 }

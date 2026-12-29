@@ -99,15 +99,17 @@ public final class OtherPresenceEvents {
             var trace=Commands.literal("trace");
             for(var profile:OtherManifestations.Profile.values()){
                 String name=profile.name().toLowerCase(java.util.Locale.ROOT);
-                manifestation.then(Commands.literal(name).executes(c->{
+                if(profile!=OtherManifestations.Profile.DOOR)manifestation.then(Commands.literal(name).executes(c->{
                     var p=c.getSource().getPlayerOrException();
                     boolean ok=OtherManifestations.test(p,profile,true);
+                    if(ok)DreadDirector.noteManual(p.serverLevel(),DreadRules.Event.GLIMPSE);
                     c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: "+name+" active":"WTY: no safe hidden site or another Other is active"),false);
                     return ok?1:0;
                 }));
                 if(profile.leavesTrace())trace.then(Commands.literal(name).executes(c->{
                     var p=c.getSource().getPlayerOrException();
                     boolean ok=OtherManifestations.test(p,profile,false);
+                    if(ok)DreadDirector.noteManual(p.serverLevel(),DreadRules.Event.TRACE);
                     c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: "+name+" trace placed":"WTY: no safe hidden site"),false);
                     return ok?1:0;
                 }));
@@ -117,6 +119,11 @@ public final class OtherPresenceEvents {
                 c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(OtherManifestations.status(p.serverLevel())),false);
                 return 1;
             }));
+            root.then(Commands.literal("dread").then(Commands.literal("audio").executes(c->{
+                var p=c.getSource().getPlayerOrException();boolean ok=DreadDirector.testAudio(p);
+                c.getSource().sendSuccess(()->net.minecraft.network.chat.Component.literal(ok?"WTY: DREAD audio test":"WTY: occupied, unsupported client or no safe origin"),false);
+                return ok?1:0;
+            })));
             d.register(root);
             d.register(Commands.literal("olha")
                 .executes(c->{
@@ -217,7 +224,7 @@ public final class OtherPresenceEvents {
     private static void tick(MinecraftServer s){
         // Legacy training remains explicitly accessible, never runs as background AI.
         PresenceSoloChunks.tick();
-        OtherManifestations.tick(s);
+        // DREAD owns the optional psychological event clock through Omnipresence.
     }
     /** Conservative visibility: no spawn or reposition in the normal view cone, including body edges. */
     static boolean outsideView(ServerLevel l,Vec3 pos,Entity context){

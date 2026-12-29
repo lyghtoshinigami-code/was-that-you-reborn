@@ -1,0 +1,108 @@
+package wasthatyou.darkness.events;
+
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.saveddata.SavedData;
+import wasthatyou.darkness.OmnipresenceSoundscape.Cue;
+
+/** One permanent scheduler per overworld, not one timer per entity or player. */
+final class DreadDirector {
+    private DreadDirector(){}
+    private static final class Ledger extends SavedData {
+        long next, count;
+        DreadRules.Event last, earlier;
+        Cue lastCue, earlierCue;
+        boolean calm;
+        private static <E extends Enum<E>> E parse(Class<E> type,String name){
+            try{return Enum.valueOf(type,name);}catch(IllegalArgumentException e){return null;}
+        }
+        static Ledger load(CompoundTag t,HolderLookup.Provider lookup){
+            Ledger d=new Ledger();d.next=t.getLong("Next");d.count=t.getLong("Count");
+            d.last=parse(DreadRules.Event.class,t.getString("Last"));
+            d.earlier=parse(DreadRules.Event.class,t.getString("Earlier"));
+            d.lastCue=parse(Cue.class,t.getString("LastCue"));
+            d.earlierCue=parse(Cue.class,t.getString("EarlierCue"));
+            d.calm=t.getBoolean("Calm");
+            return d;
+        }
+        @Override public CompoundTag save(CompoundTag t,HolderLookup.Provider lookup){
+            t.putLong("Next",next);t.putLong("Count",count);t.putBoolean("Calm",calm);
+            if(last!=null)t.putString("Last",last.name());
+            if(earlier!=null)t.putString("Earlier",earlier.name());
+            if(lastCue!=null)t.putString("LastCue",lastCue.name());
+            if(earlierCue!=null)t.putString("EarlierCue",earlierCue.name());
+            return t;
+        }
+        void record(DreadRules.Event event,long now,ServerLevel l){
+            earlier=last;last=event;count++;
+            int delay=DreadRules.afterEvent(event,l.random::nextInt);
+            next=now+delay;calm=delay>=DreadRules.DAY;
+            setDirty();
+        }
+    }
+    private static Ledger ledger(ServerLevel l){
+        return l.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Ledger::new,Ledger::load,null),"wty_dread");
+    }
+    static boolean slotFree(){
+        return ManifestationController.free()&&ManifestationController.ambientSlotFree()&&!BlackoutEvents.eventActive();
+    }
+    static void occupied(ServerLevel l,long now){
+        if(now%20!=0)return;
+        Ledger d=ledger(l);
+        long recovery=now+DreadRules.recoveryDelay();
+        if(d.next<recovery){d.next=recovery;d.setDirty();}
+    }
+    /** Called from Omnipresence only for a valid survival player. True means a real dim hunt started. */
+    static boolean tick(ServerPlayer p,int light,int exposure,boolean surface){
+        ServerLevel l=p.serverLevel();long now=l.getGameTime();
+        if(now%20!=0||exposure>0||light<=0||!slotFree())return false;
+        var candidates=l.players().stream().filter(q->q.isAlive()&&!q.isCreative()&&!q.isSpectator()&&!q.isSleeping()).toList();
+        if(candidates.isEmpty()||candidates.get((int)Math.floorMod(now/20,candidates.size()))!=p)return false;
+        Ledger d=ledger(l);
+        if(d.next==0){d.next=now+DreadRules.initialDelay(l.random::nextInt);d.setDirty();return false;}
+        if(now<d.next)return false;
+        boolean night=NocturnalPresenceRules.night(l.getDayTime());
+        boolean dim=light<=Math.min(7,PursuerAdaptation.repelThreshold()-1);
+        DreadRules.Event event=DreadRules.choose(PursuerAdaptation.day(l),night,dim,d.last,d.earlier,l.random::nextInt);
+        boolean success=false;
+        if(event!=null)switch(event){
+            case AUDIO -> success=audio(p,light,surface,d);
+            case TRACE -> success=OtherManifestations.tryTrace(p);
+            case GLIMPSE -> success=OtherManifestations.tryGlimpse(p);
+            case NIGHT_PATROL -> success=PursuerManifestations.spawnNight(p);
+            case DIM_HUNT -> success=PursuerManifestations.spawn(p,!surface);
+        }
+        if(success){d.record(event,now,l);}
+        else{
+            // Failed placement or intentionally silent opportunity: no fallback cascade.
+            d.next=now+(event==null?DreadRules.initialDelay(l.random::nextInt):DreadRules.retryDelay(l.random::nextInt));d.calm=false;d.setDirty();
+            // Allow the sole day-one event after an intentionally silent interval.
+            if(event==null){d.earlier=d.last;d.last=null;}
+        }
+        return success&&event==DreadRules.Event.DIM_HUNT;
+    }
+    private static boolean audio(ServerPlayer p,int light,boolean surface,Ledger d){
+        Cue cue=Omnipresence.playUncertainPulse(p,light,surface,d.lastCue,d.earlierCue);
+        if(cue==null)return false;
+        d.earlierCue=d.lastCue;d.lastCue=cue;d.setDirty();return true;
+    }
+    static boolean testAudio(ServerPlayer p){
+        if(!slotFree()||!p.isAlive()||p.isSpectator())return false;
+        var l=p.serverLevel();
+        if(!l.dimension().equals(net.minecraft.world.level.Level.OVERWORLD))return false;
+        Ledger d=ledger(l);
+        if(!audio(p,12,l.canSeeSky(p.blockPosition().above()),d))return false;
+        // A manual test shares the cooldown; it cannot stack with a queued event.
+        d.record(DreadRules.Event.AUDIO,l.getGameTime(),l);
+        return true;
+    }
+    static void noteManual(ServerLevel l,DreadRules.Event event){
+        Ledger d=ledger(l);d.record(event,l.getGameTime(),l);
+    }
+    static String status(ServerLevel l){
+        Ledger d=ledger(l);
+        return "DREAD | "+(d.calm&&d.next>l.getGameTime()?"CALM":"WAITING")+" | next="+Math.max(0,(d.next-l.getGameTime()+19)/20)+"s | events="+d.count+" | last="+d.last+" | cue="+d.lastCue;
+    }
+}

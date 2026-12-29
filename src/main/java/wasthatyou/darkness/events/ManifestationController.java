@@ -26,22 +26,24 @@ public final class ManifestationController {
             if(!(entity instanceof ListeningEntity)&&!(entity instanceof OtherPresenceEntity))return;
             if(entity instanceof ListeningEntity mob&&mob.comparisonPreview()){
                 if(form()!=Form.NONE||BlackoutEvents.eventActive()||comparisons.size()>=2){mob.discard();return;}
+                stopAmbient();
                 comparisons.add(mob);return;
             }
             if(entity instanceof OtherPresenceEntity other&&other.ambientPresence()){
-                if(ambientOther!=other&&!ambientSlotFree()){other.discard();return;}
+                if(ambientOther!=other&&(!ambientSlotFree()||!free()||BlackoutEvents.eventActive())){other.discard();return;}
                 ambientOther=other;return;
             }
             if(entity instanceof OtherPresenceEntity&&ambientBody()!=null){stopAmbient();}
             if(Boolean.getBoolean("wty.otherSurvivalPlaytest") && entity instanceof OtherPresenceEntity other && other.soloActive()){
                 if(playtestOther!=null && playtestOther!=other && playtestOther.isAlive()){other.discard();return;}
-                playtestOther=other;return;
+                stopAmbient();playtestOther=other;return;
             }
             if(entity instanceof OtherPresenceEntity && playtestOther!=null && playtestOther.isAlive()){entity.discard();return;}
             if(!comparisons.isEmpty()){entity.discard();return;}
             if(BlackoutEvents.eventActive()&&body!=entity){entity.discard();return;}
             if(body!=null&&body.isAlive()&&body!=entity){entity.discard();return;}
-            body=entity;
+            // Real encounters retain priority: retire the noncombat apparition first.
+            stopAmbient();body=entity;
         });
         ServerEntityEvents.ENTITY_UNLOAD.register((entity,world)->{if(ambientOther==entity){ambientOther.flushCarried();ambientOther=null;}if(playtestOther==entity)playtestOther=null;if(body==entity)body=null;comparisons.remove(entity);});
     }

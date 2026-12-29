@@ -2498,11 +2498,12 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         ambientPresence=true;getEntityData().set(PLAYER_TURN,true);alignPlayerYaw();
     }
     private OtherManifestations.Scene manifestationScene;
-    private int sceneAge,sceneOutsideTicks;
+    private int sceneAge,sceneOutsideTicks,glimpseLifetime;
     private boolean sceneActionDone;
     void configureManifestation(ServerPlayer player,OtherManifestations.Scene scene){
         configure(player,PresenceRules.Mode.WATCHER,600,null);
         ambientPresence=true;manifestationScene=scene;getEntityData().set(PERIPHERAL_SCENE,true);
+        glimpseLifetime=scene.profile()==OtherManifestations.Profile.WATCHER?DreadRules.glimpseDuration(random::nextInt):scene.profile().duration();
         var tool=scene.profile().tool();
         if(tool!=null){
             var slot=net.minecraft.world.entity.EquipmentSlot.MAINHAND;
@@ -2514,7 +2515,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     String manifestationProfile(){return manifestationScene==null?"legacy":manifestationScene.profile().name();}
     boolean specializedManifestation(){return manifestationScene!=null;}
     private void manifestationTick(ServerLevel level,ServerPlayer player){
-        if(player==null||player.distanceToSqr(this)>80*80){discard();return;}
+        if(player==null||player.isCreative()||player.isSleeping()||player.distanceToSqr(this)>80*80||BlackoutEvents.eventActive()||!ManifestationController.free()){discard();return;}
         // The very first tick of a direct glance ends the scene, before work or movement.
         for(var viewer:level.players()){
             if(!viewer.isAlive()||viewer.isSpectator())continue;
@@ -2549,7 +2550,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         }else if(hasLineOfSight(player)&&getNavigation().isDone()){
             rotatePlayer(player.getEyePosition());
         }
-        if(sceneAge>=scene.profile().duration()||player.distanceToSqr(this)<16||isInLava()||isInWater()){
+        if(sceneAge>=glimpseLifetime||player.distanceToSqr(this)<16||isInLava()||isInWater()){
             discard();
         }
     }

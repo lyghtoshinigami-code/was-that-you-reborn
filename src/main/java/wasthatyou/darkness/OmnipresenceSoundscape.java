@@ -17,7 +17,8 @@ public final class OmnipresenceSoundscape {
         WOOD_STEP("wood_step",.83f,1.10f), GRASS_STEP("grass_step",.82f,1.10f),
         COW("cow",.87f,1.09f), PIG("pig",.88f,1.12f), SHEEP("sheep",.88f,1.12f), CHICKEN("chicken",.90f,1.15f),
         WOLF("wolf",.87f,1.10f), FOX("fox",.87f,1.10f), HORSE("horse",.85f,1.08f), CAT("cat",.90f,1.12f), BAT("bat",.91f,1.15f),
-        GRAVEL_STEP("gravel_step",.88f,1.10f), SAND_STEP("sand_step",.88f,1.10f), SNOW_STEP("snow_step",.88f,1.10f);
+        GRAVEL_STEP("gravel_step",.88f,1.10f), SAND_STEP("sand_step",.88f,1.10f), SNOW_STEP("snow_step",.88f,1.10f),
+        BLOCK_PLACE("block_place",.94f,1.05f);
         public final String key;
         public final float minPitch,maxPitch;
         Cue(String key,float minPitch,float maxPitch){this.key=key;this.minPitch=minPitch;this.maxPitch=maxPitch;}
@@ -95,6 +96,22 @@ public final class OmnipresenceSoundscape {
         var plan=new ArrayList<Cue>();plan.add(first);
         for(int i=1;i<length;i++)plan.add(pick(companions(context,first),plan.getLast(),rng));
         return List.copyOf(plan);
+    }
+    /** DREAD: everyday sounds dominate. No identifying creature cue, music or footstep chain. */
+    public static Cue uncertainCue(Context context,Cue last,Cue earlier,Cue step,IntUnaryOperator rng){
+        if(step==null||!step.footstep()||step==Cue.HOOF)step=defaultStep(context);
+        Cue[] ordinary=switch(context){
+            case HOUSE -> new Cue[]{step,step,Cue.CREAK,Cue.KNOCK,Cue.BLOCK_PLACE,Cue.TOOL,Cue.CAT};
+            case CAVE -> new Cue[]{step,step,Cue.DIG,Cue.TOOL,Cue.STONE_ROLL,Cue.BLOCK_PLACE,Cue.BAT};
+            case FOREST -> new Cue[]{step,step,Cue.TWIG,Cue.RUSTLE,Cue.CREAK,Cue.FOX,Cue.WOLF};
+            case OPEN -> new Cue[]{step,step,Cue.RUSTLE,Cue.TWIG,Cue.STONE,Cue.COW,Cue.SHEEP};
+        };
+        var choices=new ArrayList<Cue>();
+        if(rng.applyAsInt(100)<12){
+            for(Cue c:new Cue[]{Cue.BREATH,Cue.WHISPER,Cue.CHAIN})if(c!=last&&c!=earlier)choices.add(c);
+        }
+        if(choices.isEmpty())for(Cue c:ordinary)if(c!=last&&c!=earlier)choices.add(c);
+        return choices.get(rng.applyAsInt(choices.size()));
     }
     public static int stepGap(IntUnaryOperator rng){return 9+rng.applyAsInt(6);} // 0.45–0.70 s
     /** Bright places keep more silence. Rare long pauses prevent a predictable rhythm. */
