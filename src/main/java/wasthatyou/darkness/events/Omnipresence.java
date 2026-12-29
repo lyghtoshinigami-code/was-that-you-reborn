@@ -84,8 +84,8 @@ public final class Omnipresence {
                 if(!l.getWorldBorder().isWithinBounds(at)||!OtherPresenceEvents.validGround(l,at))continue;
                 Vec3 origin=Vec3.atBottomCenterOf(at);
                 Context ctx=context(p,surface);
-                Cue cue=OmnipresenceSoundscape.uncertainCue(ctx,last,earlier,stepAt(p,origin,ctx),l.random::nextInt);
-                float gain=(light<=7?.28f:.23f)*(.85f+l.random.nextFloat()*.15f);
+                Cue cue=OmnipresenceSoundscape.uncertainCue(ctx,last,earlier,stepAt(p,origin,ctx),k->DreadDirector.detailWeight(l,"cue:"+k.name(),12),4,l.random::nextInt);
+                float gain=(light<=7?.24f:.20f)*(.8f+l.random.nextFloat()*.20f);
                 if(cue==Cue.BREATH||cue==Cue.WHISPER)gain*=.75f;
                 ServerPlayNetworking.send(p,new PresencePulsePayload(origin.x,origin.y+(cue.footstep()?.1:.9),origin.z,cue.ordinal(),gain));
                 return cue;
@@ -118,8 +118,35 @@ public final class Omnipresence {
                 }
                 pool.removeIf(c->c==last||c==earlier);
                 if(pool.isEmpty())continue;
-                Cue cue=pool.get(l.random.nextInt(pool.size()));
+                Cue cue=pool.get(DreadRefinementRules.weightedIndex(pool,k->DreadDirector.detailWeight(l,"cue:"+k.name(),12),l.random::nextInt));
                 ServerPlayNetworking.send(p,new PresencePulsePayload(origin.x,origin.y+(cue.footstep()?.1:.9),origin.z,cue.ordinal(),.20f+l.random.nextFloat()*.05f));
+                return cue;
+            }
+        }
+        return null;
+    }
+    /** A short ordinary cue in the neighborhood of an older real trace, never a forced sequel. */
+    static Cue playThreadPulse(ServerPlayer p,DreadContinuity.Thread thread,Cue last,Cue earlier){
+        if(!ServerPlayNetworking.canSend(p,PresencePulsePayload.TYPE))return null;
+        var l=p.serverLevel();Vec3 center=Vec3.atBottomCenterOf(thread.pos());
+        var palette=switch(thread.theme()){
+            case WOOD->java.util.List.of(Cue.TWIG,Cue.RUSTLE,Cue.WOOD_STEP);
+            case MINING->java.util.List.of(Cue.DIG,Cue.TOOL,Cue.STONE_ROLL);
+            case CAMP->java.util.List.of(Cue.CREAK,Cue.BLOCK_PLACE,Cue.TOOL);
+            case TRAVEL->java.util.List.of(Cue.HUMAN_STEP,Cue.GRASS_STEP,Cue.RUSTLE);
+        };
+        var choices=new java.util.ArrayList<>(palette);choices.removeIf(c->c==last||c==earlier);
+        if(choices.isEmpty())return null;
+        for(int i=0;i<18;i++){
+            BlockPos q=BlockPos.containing(center.add(l.random.nextInt(13)-6,0,l.random.nextInt(13)-6));
+            for(int dy:new int[]{0,1,-1,2,-2}){
+                BlockPos at=q.above(dy);Vec3 pos=Vec3.atBottomCenterOf(at),delta=pos.add(0,1,0).subtract(p.getEyePosition());
+                if(delta.lengthSqr()<6*6||delta.lengthSqr()>15*15||delta.normalize().dot(p.getLookAngle())>-.12
+                    ||!l.getWorldBorder().isWithinBounds(at)||!OtherPresenceEvents.validGround(l,at)||!l.getFluidState(at).isEmpty())continue;
+                Cue cue=choices.get(DreadRefinementRules.weightedIndex(choices,k->DreadDirector.detailWeight(l,"cue:"+k.name(),12),l.random::nextInt));
+                if(cue.footstep())cue=stepAt(p,pos,context(p,l.canSeeSky(p.blockPosition().above())));
+                if(cue==last||cue==earlier)continue;
+                ServerPlayNetworking.send(p,new PresencePulsePayload(pos.x,pos.y+(cue.footstep()?.1:.9),pos.z,cue.ordinal(),.19f+l.random.nextFloat()*.05f));
                 return cue;
             }
         }

@@ -31,6 +31,7 @@ public final class DarknessClient implements ClientModInitializer {
     private static String visualMode = "full";
     private static boolean terrorSounds = true;
     private static boolean terrorTremor = true;
+    private static boolean psychologicalMode = true;
     private static double nightOpen=wasthatyou.darkness.NightVisibility.DEFAULT_OPEN, nightCave=wasthatyou.darkness.NightVisibility.DEFAULT_CAVE, nightBlackout=wasthatyou.darkness.NightVisibility.DEFAULT_BLACKOUT, nightSilence=wasthatyou.darkness.NightVisibility.DEFAULT_SILENCE;
 
     @Override public void onInitializeClient() {
@@ -39,7 +40,7 @@ public final class DarknessClient implements ClientModInitializer {
         System.out.println("[WTY DARKNESS] ENCOUNTERS-1 enabled | visualMode="+visualMode);
         debugKey=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.was-that-you.darkness_debug",GLFW.GLFW_KEY_F8,"category.was-that-you"));
         ClientPlayNetworking.registerGlobalReceiver(DarknessPayload.TYPE, (payload, context) -> {
-            if(!visualMode.equals("off"))PresenceVisuals.onLightChange(latest,payload,visualMode.equals("reduced"));
+            if(!visualMode.equals("off")&&!psychologicalMode)PresenceVisuals.onLightChange(latest,payload,visualMode.equals("reduced"));
             latest=payload;
             active = payload.active();
             exposure = Math.max(0, Math.min(DarknessRules.FATAL_TICKS, payload.exposure()));
@@ -55,7 +56,7 @@ public final class DarknessClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(wasthatyou.darkness.NearMissVisualPayload.TYPE,(payload,context)->context.client().execute(()->
             NearMissVisuals.accept(context.client(),!visualMode.equals("off")&&inActiveWorld()&&latest!=null&&!latest.physical()&&!EncounterClient.silence()?payload:wasthatyou.darkness.NearMissVisualPayload.stop(),!visualMode.equals("off"))));
         ClientPlayNetworking.registerGlobalReceiver(DarknessIntroPayload.TYPE,(payload,context)->{
-            if(terrorSounds&&inActiveWorld()&&exposure>0&&(latest==null||!latest.physical()))TerrorFeedback.introduce();
+            if(terrorSounds&&!psychologicalMode&&inActiveWorld()&&exposure>0&&(latest==null||!latest.physical()))TerrorFeedback.introduce();
         });
         ClientPlayNetworking.registerGlobalReceiver(LightRepelledPayload.TYPE, (payload, context) -> {
             if (terrorSounds && inActiveWorld()
@@ -107,7 +108,7 @@ public final class DarknessClient implements ClientModInitializer {
         try {
             Files.createDirectories(file.getParent());
             if (!Files.exists(file)) Files.writeString(file,
-                    "# Visual accessibility: full, reduced or off\nvisualMode=full\nterrorSounds=true\nterrorTremor=true\nnightOpen=0.075\nnightCave=0.008\nnightBlackout=0.012\ndeadSilenceVisibility=0.14\n");
+                    "# Visual accessibility: full, reduced or off\nvisualMode=full\nterrorSounds=true\npsychologicalMode=true\nterrorTremor=true\nnightOpen=0.075\nnightCave=0.008\nnightBlackout=0.012\ndeadSilenceVisibility=0.14\n");
             var properties = new Properties();
             try (var reader = Files.newBufferedReader(file)) { properties.load(reader); }
             nightOpen=readVisual(properties,"nightOpen",0.075);
@@ -118,6 +119,7 @@ public final class DarknessClient implements ClientModInitializer {
             if(Math.abs(nightSilence-0.045)<0.000001)nightSilence=wasthatyou.darkness.NightVisibility.DEFAULT_SILENCE;
             String mode = properties.getProperty("visualMode", "full").strip();
             terrorSounds = Boolean.parseBoolean(properties.getProperty("terrorSounds","true"));
+            psychologicalMode = Boolean.parseBoolean(properties.getProperty("psychologicalMode","true"));
             terrorTremor = Boolean.parseBoolean(properties.getProperty("terrorTremor","true"));
             if (mode.equals("full") || mode.equals("reduced") || mode.equals("off")) visualMode = mode;
         } catch (Exception ex) {
@@ -147,23 +149,28 @@ public final class DarknessClient implements ClientModInitializer {
 
     static boolean grabVisuals(){return !visualMode.equals("off");}
     public static boolean terrorSoundsEnabled(){return terrorSounds;}
+    static boolean psychologicalMode(){return psychologicalMode;}
     public static float worldSoundGain(){return baseWorldSoundGain()*(terrorSounds?PostGrabEffects.gain():1f);}
     private static float baseWorldSoundGain() {
         if(terrorSounds&&inActiveWorld()&&EncounterClient.silence())return 1.55f;
-        return terrorSounds && inActiveWorld() ? Math.min((float)TerrorCues.worldGain(shownExposure),TerrorFeedback.roarBackgroundGain()) : 1;
+        if(!terrorSounds||!inActiveWorld())return 1;
+        float ordinary=(float)TerrorCues.worldGain(shownExposure);
+        if(psychologicalMode)ordinary=.80f+.20f*ordinary;
+        return Math.min(ordinary,TerrorFeedback.roarBackgroundGain());
     }
     public static float challengeSoundGain(){
         return terrorSounds&&inActiveWorld()?TerrorFeedback.challengeGain():1.0f;
     }
     public static float tremorStrength() {
         if(terrorTremor&&visualMode.equals("full")&&PostGrabEffects.active())return PostGrabEffects.shake();
-        return terrorTremor && visualMode.equals("full") && inActiveWorld()
+        return terrorTremor && !psychologicalMode && visualMode.equals("full") && inActiveWorld()
                 ? (float)TerrorCues.tremor(shownExposure) : 0;
     }
 
     private static void renderWarning(GuiGraphics g) {
         if (!inActiveWorld() || visualMode.equals("off") || Minecraft.getInstance().options.hideGui) return;
         double severity = PresenceVisuals.current()*(visualMode.equals("reduced")?0.40:1.0);
+        if(psychologicalMode)severity*=.35;
         if(EncounterClient.silence())severity*=0.35;
         if(severity<0.003)return;
         int w = g.guiWidth(), h = g.guiHeight();

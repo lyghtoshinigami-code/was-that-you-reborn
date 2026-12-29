@@ -23,14 +23,17 @@ public final class PursuerRepulsion {
                     p.sendSystemMessage(Component.literal("[WTY] Repulsion preview unavailable during an active blackout."));
                     return 0;
                 }
-                boolean visible=present(p,DarknessRules.FATAL_TICKS-1);
+                boolean visible=present(p,DarknessRules.FATAL_TICKS-1,true);
                 p.sendSystemMessage(Component.literal(visible?"[WTY] Pursuer light repulsion preview.":"[WTY] No clear space in front: audio fallback only."));
                 return visible?1:0;
             }))));
     }
-    public static boolean present(ServerPlayer p,int previousExposure){
+    public static boolean present(ServerPlayer p,int previousExposure){return present(p,previousExposure,false);}
+    private static boolean present(ServerPlayer p,int previousExposure,boolean manual){
+        boolean reveal=manual||DreadDirector.repelRevealAllowed(p);
         var level=p.serverLevel();
         if(!BlackoutEvents.eventActive())PursuerManifestations.releaseNightPatrol();
+        if(!reveal)return false;
         if(BlackoutEvents.eventActive()||PursuerManifestations.active(p)||BlackoutEvents.physicalFor(p))return false;
         // A busy manifestation controller forbids a second body, but not the audio fallback.
         ListeningEntity entity=ManifestationController.free()?spawnInFront(p):null;

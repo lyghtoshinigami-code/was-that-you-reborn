@@ -7,7 +7,8 @@ public final class WhereLightEnds {
     public static boolean takesExposure(boolean body,boolean ambient,boolean special){
         return special||(body&&!ambient);
     }
-    public static int surfaceExposure(int old,int light,boolean suppressed){return suppressed||light>0?0:Math.min(SURFACE_TICKS,Math.max(0,old)+1);}
+    public static int surfaceExposure(int old,int light,boolean suppressed){return surfaceExposure(old,light,suppressed,SURFACE_TICKS);}
+    public static int surfaceExposure(int old,int light,boolean suppressed,int threshold){return suppressed||light>0?0:Math.min(Math.max(1,threshold),Math.max(0,old)+1);}
     public static boolean surface(int feetY,int terrainY,int sky){
         return feetY>=terrainY-1||sky>=8;
     }

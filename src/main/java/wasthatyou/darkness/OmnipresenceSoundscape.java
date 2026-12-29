@@ -101,6 +101,9 @@ public final class OmnipresenceSoundscape {
     }
     /** DREAD: everyday sounds dominate. No identifying creature cue, music or footstep chain. */
     public static Cue uncertainCue(Context context,Cue last,Cue earlier,Cue step,IntUnaryOperator rng){
+        return uncertainCue(context,last,earlier,step,c->1,12,rng);
+    }
+    public static Cue uncertainCue(Context context,Cue last,Cue earlier,Cue step,java.util.function.ToIntFunction<Cue> weight,int rareChance,IntUnaryOperator rng){
         if(step==null||!step.footstep()||step==Cue.HOOF)step=defaultStep(context);
         Cue[] ordinary=switch(context){
             case HOUSE -> new Cue[]{step,step,Cue.CREAK,Cue.KNOCK,Cue.BLOCK_PLACE,Cue.TOOL,Cue.CAT};
@@ -109,11 +112,13 @@ public final class OmnipresenceSoundscape {
             case OPEN -> new Cue[]{step,step,Cue.RUSTLE,Cue.TWIG,Cue.STONE,Cue.COW,Cue.SHEEP};
         };
         var choices=new ArrayList<Cue>();
-        if(rng.applyAsInt(100)<12){
+        if(rng.applyAsInt(100)<rareChance){
             for(Cue c:new Cue[]{Cue.BREATH,Cue.WHISPER,Cue.CHAIN})if(c!=last&&c!=earlier)choices.add(c);
         }
         if(choices.isEmpty())for(Cue c:ordinary)if(c!=last&&c!=earlier)choices.add(c);
-        return choices.get(rng.applyAsInt(choices.size()));
+        int total=0;for(Cue c:choices)total+=Math.max(1,Math.min(1000,weight.applyAsInt(c)));
+        int roll=rng.applyAsInt(total);for(Cue c:choices){roll-=Math.max(1,Math.min(1000,weight.applyAsInt(c)));if(roll<0)return c;}
+        return choices.getLast();
     }
     public static int stepGap(IntUnaryOperator rng){return 9+rng.applyAsInt(6);} // 0.45–0.70 s
     /** Bright places keep more silence. Rare long pauses prevent a predictable rhythm. */

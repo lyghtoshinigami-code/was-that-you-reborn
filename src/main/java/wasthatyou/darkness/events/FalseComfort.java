@@ -71,7 +71,9 @@ final class FalseComfort {
     }
     static Outcome automatic(ServerPlayer p,Anomaly last,Cue lastCue,Cue earlier){
         if(!eligible(p)||!SafeHaven.near(p)||!DreadDirector.slotFree())return null;
-        for(Anomaly k:anomalies(last,p.serverLevel().random::nextInt)){
+        var candidates=new java.util.ArrayList<>(anomalies(last,p.serverLevel().random::nextInt));
+        while(!candidates.isEmpty()){
+            Anomaly k=candidates.remove(DreadRefinementRules.weightedIndex(candidates,a->DreadDirector.detailWeight(p.serverLevel(),"familiar:"+a.name(),12),p.serverLevel().random::nextInt));
             Outcome outcome=play(p,k,lastCue,earlier);if(outcome!=null)return outcome;
         }
         return null;

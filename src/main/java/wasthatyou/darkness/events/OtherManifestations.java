@@ -27,6 +27,7 @@ public final class OtherManifestations {
         BUILDER(2,180,Items.CRAFTING_TABLE,true),
         EXPLORER(2,220,Items.TORCH,true),
         WATCHER(2,150,null,false),
+        PASSIVE_STILL(2,100,null,false), PASSIVE_WALK(2,100,null,false),
         INTRUDER(5,160,null,false),
         NEAR_DOOR(3,24,null,false), NEAR_TREE(3,20,null,false), NEAR_TUNNEL(3,26,null,false),
         DOOR(3,0,null,true),
@@ -39,6 +40,7 @@ public final class OtherManifestations {
         Profile(int day,int duration,Item tool,boolean trace){this.day=day;this.duration=duration;this.tool=tool;this.trace=trace;}
         boolean leavesTrace(){return trace;}
         boolean traceOnly(){return trace&&duration==0;}
+        boolean passive(){return this==PASSIVE_STILL||this==PASSIVE_WALK;}
         boolean nearMiss(){return this==NEAR_DOOR||this==NEAR_TREE||this==NEAR_TUNNEL;}
         int duration(){return duration;}
         Item tool(){return tool;}
@@ -81,22 +83,33 @@ public final class OtherManifestations {
             " | "+AlmostHuman.status(l)+" | "+DreadDirector.status(l);
     }
     /** DREAD selects context-sensitive human evidence; no background actor. */
-    static boolean tryTrace(ServerPlayer p){
+    static boolean tryTrace(ServerPlayer p){return tryTrace(p,null);}
+    static boolean tryTrace(ServerPlayer p,DreadContinuity.Thread thread){
         if(!eligible(p)||!DreadDirector.slotFree())return false;
         ServerLevel l=p.serverLevel();Ledger d=ledger(l);
         long day=PursuerAdaptation.day(l);
         // Familiar door anomalies now belong to False Comfort (client-only, no real door edits).
         // The explicit legacy trace-door command remains available for testing.
-        var options=AlmostHumanRules.options(day,AlmostHuman.underground(l,p.blockPosition()),d.lastTrace,l.random::nextInt);
-        for(var kind:options)if(test(p,Profile.valueOf(kind.name()),false))return true;
+        var options=AlmostHumanRules.options(day,AlmostHuman.underground(l,p.blockPosition()),d.lastTrace,k->DreadDirector.detailWeight(l,"trace:"+k.name(),12)*(thread!=null&&DreadRefinementRules.theme(k)==thread.theme()?2:1),l.random::nextInt);
+        for(var kind:options)if(test(p,Profile.valueOf(kind.name()),false)){
+            if(thread!=null&&DreadRefinementRules.theme(kind)==thread.theme()&&d.lastSite!=null&&d.lastSite.distSqr(thread.pos())<=64*64)DreadContinuity.used(l,thread);
+            return true;
+        }
         return false;
     }
     /** No automatic work scene: a quiet silhouette only, gone before it can be examined. */
-    static boolean tryGlimpse(ServerPlayer p){
+    static boolean tryGlimpse(ServerPlayer p){return tryGlimpse(p,null);}
+    static boolean tryGlimpse(ServerPlayer p,DreadContinuity.Thread thread){
         if(!eligible(p)||!DreadDirector.slotFree())return false;
-        return test(p,Profile.WATCHER,true);
+        ServerLevel l=p.serverLevel();var styles=List.of(Profile.PASSIVE_STILL,Profile.PASSIVE_WALK);
+        Profile kind=styles.get(DreadRefinementRules.weightedIndex(styles,k->DreadDirector.detailWeight(l,"glimpse:"+k.name(),12),l.random::nextInt));
+        boolean ok=test(p,kind,true,thread==null?null:thread.pos());
+        if(!ok&&thread!=null)return test(p,kind,true,null);
+        if(ok&&thread!=null)DreadContinuity.used(l,thread);
+        return ok;
     }
-    static boolean test(ServerPlayer p,Profile profile,boolean actor){
+    static boolean test(ServerPlayer p,Profile profile,boolean actor){return test(p,profile,actor,null);}
+    private static boolean test(ServerPlayer p,Profile profile,boolean actor,BlockPos hint){
         if(!DreadDirector.slotFree()||!actor&&!profile.leavesTrace())return false;
         ServerLevel l=p.serverLevel();
         if(profile==Profile.DOOR)return !actor&&quietDoor(p);
@@ -110,7 +123,7 @@ public final class OtherManifestations {
             return true;
         }
         if(profile.traceOnly())return false;
-        Scene scene=profile.nearMiss()?nearScene(p,profile):find(p,profile,actor);
+        Scene scene=profile.passive()?passiveScene(p,profile,hint):profile.nearMiss()?nearScene(p,profile):find(p,profile,actor);
         if(scene==null)return false;
         OtherPresenceEntity mob=EncounterEntities.OTHER.create(l);
         if(mob==null)return false;
@@ -121,7 +134,7 @@ public final class OtherManifestations {
         }
         mob.configureManifestation(p,scene);
         if(!l.addFreshEntity(mob)||!ManifestationController.owns(mob)){mob.discard();return false;}
-        ledger(l).record(scene,true);
+        ledger(l).record(scene,true);if(profile.passive())DreadDirector.recordDetail(l,"glimpse:"+profile.name());
         OtherPresenceConfig.log("MANIFESTATION "+profile+" @ "+scene.target());
         return true;
     }
@@ -178,6 +191,38 @@ public final class OtherManifestations {
                     &&visibleSample(level,viewer,point))return false;
         }
         return true;
+    }
+    /** Far-away ordinary posture or a short sideways walk. Never follows or faces the player. */
+    private static Scene passiveScene(ServerPlayer p,Profile profile,BlockPos hint){
+        if(!eligible(p))return null;
+        ServerLevel l=p.serverLevel();Vec3 f=p.getLookAngle();
+        double heading=Math.atan2(f.z,f.x);
+        for(int i=0;i<28;i++){
+            double a=heading+(i%2==0?1:-1)*Math.toRadians(36+l.random.nextDouble()*13);
+            double radius=28+l.random.nextInt(19);
+            BlockPos base=BlockPos.containing(p.position().add(Math.cos(a)*radius,0,Math.sin(a)*radius));
+            for(int dy:new int[]{0,1,-1,2,-2,4,-4,7,-7}){
+                BlockPos q=base.above(dy);Vec3 at=Vec3.atBottomCenterOf(q);
+                if(hint!=null&&hint.distSqr(q)>28*28||!l.getWorldBorder().isWithinBounds(q)||!OtherPresenceEvents.validGround(l,q)
+                    ||!l.getFluidState(q).isEmpty()||!peripheralSpawn(l,p,at))continue;
+                if(profile==Profile.PASSIVE_STILL){
+                    // The target determines facing, not gaze at the subject.
+                    Direction side=new Direction[]{Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST}[l.random.nextInt(4)];
+                    BlockPos facing=q.relative(side,3);
+                    if(p.distanceToSqr(Vec3.atCenterOf(facing))<p.distanceToSqr(at))continue;
+                    return new Scene(profile,at,facing,List.of());
+                }
+                for(Direction side:Direction.Plane.HORIZONTAL){
+                    BlockPos end=q.relative(side,3);boolean safe=true;
+                    for(int step=1;step<=3;step++){
+                        BlockPos cell=q.relative(side,step);
+                        if(!OtherPresenceEvents.validGround(l,cell)||!l.getWorldBorder().isWithinBounds(cell)||!l.getFluidState(cell).isEmpty()){safe=false;break;}
+                    }
+                    if(safe&&p.distanceToSqr(Vec3.atCenterOf(end))>=p.distanceToSqr(at))return new Scene(profile,at,end,List.of());
+                }
+            }
+        }
+        return null;
     }
     /** A peripheral silhouette takes one short route behind an actual occluder. */
     private static Scene nearScene(ServerPlayer p,Profile profile){

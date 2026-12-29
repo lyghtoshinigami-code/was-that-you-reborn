@@ -129,7 +129,7 @@ final class NearMiss {
     }
     static Kind automatic(ServerPlayer p,Kind last,Kind earlier,boolean allowVoice){
         if(!eligible(p)||!DreadDirector.slotFree())return null;
-        for(Kind k:options(PursuerAdaptation.day(p.serverLevel()),recent(p,knocks)!=null,recent(p,mining)!=null,allowVoice&&voiceReady(p),last,earlier,p.getRandom()::nextInt))
+        for(Kind k:options(PursuerAdaptation.day(p.serverLevel()),recent(p,knocks)!=null,recent(p,mining)!=null,allowVoice&&voiceReady(p),last,earlier,k->DreadDirector.detailWeight(p.serverLevel(),"near:"+k.name(),12),p.getRandom()::nextInt))
             if(play(p,k,false))return k;
         return null;
     }

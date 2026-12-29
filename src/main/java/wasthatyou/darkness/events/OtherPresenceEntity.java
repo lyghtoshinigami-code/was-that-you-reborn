@@ -2503,7 +2503,7 @@ public final class OtherPresenceEntity extends PathfinderMob implements
     void configureManifestation(ServerPlayer player,OtherManifestations.Scene scene){
         configure(player,PresenceRules.Mode.WATCHER,600,null);
         ambientPresence=true;manifestationScene=scene;getEntityData().set(PERIPHERAL_SCENE,true);
-        glimpseLifetime=scene.profile()==OtherManifestations.Profile.WATCHER?DreadRules.glimpseDuration(random::nextInt):scene.profile().duration();
+        glimpseLifetime=scene.profile().passive()?40+random.nextInt(61):scene.profile()==OtherManifestations.Profile.WATCHER?DreadRules.glimpseDuration(random::nextInt):scene.profile().duration();
         var tool=scene.profile().tool();
         if(tool!=null){
             var slot=net.minecraft.world.entity.EquipmentSlot.MAINHAND;
@@ -2530,11 +2530,16 @@ public final class OtherPresenceEntity extends PathfinderMob implements
         sceneAge++;age++;
         if(OtherManifestations.peripheralView(level,player,position()))sceneOutsideTicks=0;
         else if(++sceneOutsideTicks>=8){discard();return;}
-        if(sceneAge%20==0&&hasLineOfSight(player))
+        if(!manifestationScene.profile().passive()&&sceneAge%20==0&&hasLineOfSight(player))
             PresenceMemory.get(level).observe(this,player,PresenceRules.mayLearn(PursuerAdaptation.day(level)));
         var scene=manifestationScene;
         boolean work=scene.profile().leavesTrace();
-        if(scene.profile().nearMiss()){
+        if(scene.profile().passive()){
+            Vec3 end=Vec3.atBottomCenterOf(scene.target());
+            if(sceneAge==1){rotatePlayer(end);if(scene.profile()==OtherManifestations.Profile.PASSIVE_WALK&&!getNavigation().moveTo(end.x,end.y,end.z,.75)){discard();return;}}
+            if(scene.profile()==OtherManifestations.Profile.PASSIVE_STILL)getNavigation().stop();
+            else if(distanceToSqr(end)<.65||sceneAge>=8&&getNavigation().isDone()){discard();return;}
+        }else if(scene.profile().nearMiss()){
             Vec3 end=Vec3.atBottomCenterOf(scene.target());
             if(sceneAge==1){rotatePlayer(end);if(!getNavigation().moveTo(end.x,end.y,end.z,1.15)){discard();return;}}
             if(distanceToSqr(end)<.65||sceneAge>=4&&getNavigation().isDone()){discard();return;}

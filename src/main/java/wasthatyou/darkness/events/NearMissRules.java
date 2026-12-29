@@ -24,6 +24,9 @@ final class NearMissRules {
         return stage<2&&visitedAt>=0&&now>=visitedAt&&now-visitedAt>=20*MINUTE;
     }
     static List<Kind> options(long day,boolean knock,boolean mine,boolean voice,Kind last,Kind earlier,IntUnaryOperator rng){
+        return options(day,knock,mine,voice,last,earlier,k->1,rng);
+    }
+    static List<Kind> options(long day,boolean knock,boolean mine,boolean voice,Kind last,Kind earlier,java.util.function.ToIntFunction<Kind> weight,IntUnaryOperator rng){
         var pool=new ArrayList<Kind>();
         for(Kind k:Kind.values()){
             if(day<k.day||k==last||k==earlier)continue;
@@ -34,9 +37,9 @@ final class NearMissRules {
         var result=new ArrayList<Kind>();
         var reactive=pool.stream().filter(Kind::reactive).toList();
         if(!reactive.isEmpty()&&rng.applyAsInt(100)<55){
-            Kind k=reactive.get(rng.applyAsInt(reactive.size()));result.add(k);pool.remove(k);
+            Kind k=reactive.get(DreadRefinementRules.weightedIndex(reactive,weight,rng));result.add(k);pool.remove(k);
         }
-        while(!pool.isEmpty()&&result.size()<4)result.add(pool.remove(rng.applyAsInt(pool.size())));
+        while(!pool.isEmpty()&&result.size()<4)result.add(pool.remove(DreadRefinementRules.weightedIndex(pool,weight,rng)));
         return List.copyOf(result);
     }
     static int pulseGap(IntUnaryOperator rng){return 8+rng.applyAsInt(13);}

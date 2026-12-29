@@ -128,6 +128,11 @@ final class TerrorFeedback {
         double y=cue.kind()==ScatteredSounds.Kind.HEAVY_STEP?p.getY():p.getEyeY()+cue.height();
         double z=p.getZ()+Math.sin(cue.angle())*cue.distance();
         if(localLight()!=0 || !originAllowed(x,y,z))return;
+        if(DarknessClient.psychologicalMode()){
+            var sound=new SimpleSoundInstance(cueId(cue.kind().id),SoundSource.AMBIENT,cue.volume(),cue.pitch(),RandomSource.create(),false,0,SoundInstance.Attenuation.LINEAR,x,y,z,false);
+            while(scattered.size()>=2)scattered.removeFirst().forEach(TerrorFeedback::stop);
+            scattered.addLast(List.of(sound));client.getSoundManager().play(sound);return;
+        }
         if(cue.kind().foreground())foregroundTicks=22;
         var group=new java.util.ArrayList<SimpleSoundInstance>();
         group.add(spatial(cue.kind().id,TerrorCues.foregroundGain(cue.volume(),exposure),cue.pitch(),x,y,z));
@@ -280,7 +285,7 @@ final class TerrorFeedback {
             clearScattered();clearMovement();stop(beat);stop(finale);stop(repelled);stopTension();
             beat=finale=repelled=null;repelFading=false;repelDelay=0;
             long seed=RANDOM.nextLong();
-            schedule=ScatteredSounds.plan(seed);manifestationTick=TerrorCues.manifestationTick(seed);
+            schedule=DarknessClient.psychologicalMode()?ScatteredSounds.naturalPlan(seed):ScatteredSounds.plan(seed);manifestationTick=TerrorCues.manifestationTick(seed);
             nextCue=beatDelay=foregroundTicks=0;
             while(nextCue<schedule.size()&&schedule.get(nextCue).tick()<Math.max(manifestationTick,exposure-10))nextCue++;
             String ns=customNamespace();
@@ -290,7 +295,7 @@ final class TerrorFeedback {
         if(band==DarknessDomain.DARK&&exposure>=DarknessRules.FATAL_TICKS){
             stopIntro();
             clearScattered();clearMovement();stop(beat);stopTension();beat=null;
-            if(previous<DarknessRules.FATAL_TICKS){stop(repelled);repelled=null;finale=playFinalImpact();}
+            if(previous<DarknessRules.FATAL_TICKS&&!DarknessClient.psychologicalMode()){stop(repelled);repelled=null;finale=playFinalImpact();}
         }else if(band==DarknessDomain.DARK&&TerrorCues.finalHush(exposure)){
             clearScattered();clearMovement();stop(beat);stopTension();beat=null;
         }else if(introTicks==0&&repelDelay==0&&band==DarknessDomain.DARK&&TerrorCues.presenceAllowed(exposure,manifestationTick)
@@ -311,6 +316,14 @@ final class TerrorFeedback {
             stopTension();repelFading=false;
         }
         int light=localLight();
+        if(DarknessClient.psychologicalMode()){
+            // No mirror-footsteps, heartbeat, score or timed synthetic pursuit in routine darkness.
+            if(positionKnown||!movement.isEmpty())clearMovement();
+            if(tension!=null||overtone!=null)stopTension();
+            if(beat!=null){stop(beat);beat=null;}
+            if(exposure<=0||light>=safeMin||band==DarknessDomain.SAFE||TerrorCues.finalHush(exposure))clearScattered();
+            return;
+        }
         if(introTicks>0||repelDelay>0||light>=safeMin||band==DarknessDomain.SAFE){
             clearMovement();clearScattered();
         }else if(band==DarknessDomain.DARK&&light==0){
@@ -356,6 +369,7 @@ final class TerrorFeedback {
     }
     static void lightRepelled(net.minecraft.world.phys.Vec3 origin){
         stopIntro();
+        if(DarknessClient.psychologicalMode()&&origin==null){stopIntro();clearScattered();clearMovement();return;}
         repelFading=true;repelDelay=TerrorCues.REPEL_FADE_TICKS;
         clearScattered();clearMovement();stop(beat);beat=null;stopLowTension();
         if(overtone!=null)overtone.fadeOut(TerrorCues.REPEL_FADE_TICKS,0.28f);
@@ -367,7 +381,7 @@ final class TerrorFeedback {
             return;
         }
         var event=ResourceLocation.fromNamespaceAndPath(ns,"darkness.repel");
-        if(origin==null)repelled=play(SoundEvent.createVariableRangeEvent(event),1.0f,0.98f);
+        if(origin==null){if(!DarknessClient.psychologicalMode())repelled=play(SoundEvent.createVariableRangeEvent(event),1.0f,0.98f);}
         else {
             repelled=new SimpleSoundInstance(event,SoundSource.MASTER,0.98f,1.0f,RandomSource.create(),false,0,
                     SoundInstance.Attenuation.NONE,origin.x,origin.y,origin.z,false);

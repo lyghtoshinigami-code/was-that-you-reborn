@@ -21,13 +21,16 @@ final class AlmostHumanRules {
     static final int MAX_EDITS=48, MAX_RECENT_SITES=24, MAX_TOUCHED_CHUNKS=65536;
     static final int SITE_SPACING=24;
     static List<Kind> options(long day,boolean underground,String last,IntUnaryOperator rng){
+        return options(day,underground,last,k->1,rng);
+    }
+    static List<Kind> options(long day,boolean underground,String last,java.util.function.ToIntFunction<Kind> weight,IntUnaryOperator rng){
         var pool=new ArrayList<Kind>();
         for(Kind k:Kind.values())if(day>=k.day&&k.underground==underground&&!k.name().equals(last))pool.add(k);
         // A dropped item, abandoned workbench and isolated torch are ordinary in either context.
         for(Kind k:List.of(Kind.DROPPED_ITEMS,Kind.BUILDER,Kind.EXPLORER))
             if(day>=k.day&&!k.name().equals(last)&&!pool.contains(k))pool.add(k);
         var result=new ArrayList<Kind>();
-        while(!pool.isEmpty()&&result.size()<3)result.add(pool.remove(rng.applyAsInt(pool.size())));
+        while(!pool.isEmpty()&&result.size()<3)result.add(pool.remove(DreadRefinementRules.weightedIndex(pool,weight,rng)));
         return List.copyOf(result);
     }
     /** A cheap 4x3 enclosure with an honest doorway, roof supported by walls. */

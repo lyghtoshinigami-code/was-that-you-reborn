@@ -14,7 +14,7 @@ import wasthatyou.darkness.DarknessRules;
 
 /** Owns the physical handoff, not the abstract exposure timer. Server-thread only. */
 public final class PursuerManifestations {
-    private record Encounter(ServerPlayer owner,ListeningEntity entity){}
+    private record Encounter(ServerPlayer owner,ListeningEntity entity,long patrolUntil){}
     private static final Map<UUID,Encounter> active=new HashMap<>();
     private static final Map<UUID,String> nightStatus=new HashMap<>();
     private PursuerManifestations(){}
@@ -29,8 +29,9 @@ public final class PursuerManifestations {
             boolean end=server.getPlayerList().getPlayer(entry.getKey())!=p||!p.isAlive()||p.isCreative()||p.isSpectator()
                     ||p.isSleeping()||p.hasDisconnected()||p.level()!=e.entity().level()
                     ||p.distanceToSqr(e.entity())>(e.entity().repelling()?32*32:PursuerHuntRules.ROAM_RADIUS*PursuerHuntRules.ROAM_RADIUS)||!e.entity().isAlive()||BlackoutEvents.suppresses(p)
-                    ||e.entity().nightEncounter()&&!NocturnalPresenceRules.night(p.serverLevel().getDayTime());
-            if(end)e.entity().discard();
+                    ||e.entity().nightEncounter()&&!NocturnalPresenceRules.night(p.serverLevel().getDayTime())
+                    ||e.entity().nightPatrol()&&p.serverLevel().getGameTime()>=e.patrolUntil();
+            if(end){if(e.entity().level() instanceof net.minecraft.server.level.ServerLevel l)DreadDirector.finishPhysical(p,l);e.entity().discard();}
             else if(!e.entity().repelling())e.entity().followRegion(p);
             return end;
         });
@@ -50,7 +51,8 @@ public final class PursuerManifestations {
     }
     static void track(ServerPlayer p,ListeningEntity entity){
         if(active(p))return;
-        entity.markTemporary();active.put(p.getUUID(),new Encounter(p,entity));
+        entity.markTemporary();long until=entity.nightPatrol()?p.serverLevel().getGameTime()+DreadRefinementRules.patrolDuration(p.getRandom()::nextInt):Long.MAX_VALUE;
+        active.put(p.getUUID(),new Encounter(p,entity,until));DreadDirector.notePhysical(p);
     }
     public static boolean near(ServerPlayer p,double radius){
         return active.values().stream().anyMatch(e->e.entity().isAlive()&&e.entity().level()==p.level()&&e.entity().distanceToSqr(p)<=radius*radius);
@@ -75,6 +77,7 @@ public final class PursuerManifestations {
         active.entrySet().removeIf(entry->{
             var mob=entry.getValue().entity();
             if(!mob.nightPatrol())return false;
+            if(mob.level() instanceof net.minecraft.server.level.ServerLevel l)DreadDirector.finishPhysical(entry.getValue().owner(),l);
             mob.discard();return true;
         });
     }

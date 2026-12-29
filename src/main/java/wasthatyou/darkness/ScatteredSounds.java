@@ -61,6 +61,22 @@ public final class ScatteredSounds {
                 0.18+r.nextDouble()*0.12,0,0.80f,0.57f));
         return List.copyOf(result);
     }
+    /** Default psychological soundscape: a dark visit can be completely uneventful.
+     * At most two unidentifiable environmental sounds, never a countdown or creature motif. */
+    public static List<Cue> naturalPlan(long seed){
+        Random r=new Random(seed);int roll=r.nextInt(100);
+        if(roll<45)return List.of();
+        int count=roll<85?1:2;
+        var palette=new ArrayList<>(List.of(Kind.STONE,Kind.CAVE,Kind.CREAK,Kind.CLICK,Kind.RUSTLE,Kind.HOLLOW,Kind.SCRAPE,Kind.DISTANT,Kind.CRACK));
+        Collections.shuffle(palette,r);
+        var out=new ArrayList<Cue>();int tick=145+r.nextInt(145);
+        for(int i=0;i<count&&tick<TerrorCues.HUSH_TICK-40;i++){
+            out.add(new Cue(tick,palette.get(i),r.nextDouble()*Math.PI*2,3.5+r.nextDouble()*4.5,
+                -.5+r.nextDouble(),.85f+r.nextFloat()*.23f,.13f+r.nextFloat()*.11f));
+            tick+=110+r.nextInt(95);
+        }
+        return List.copyOf(out);
+    }
     public static boolean chainPair(Cue cue){return cue.kind()==Kind.HEAVY_STEP;}
     public static float chainVolume(Cue cue){return cue.volume()*0.50f;}
 }

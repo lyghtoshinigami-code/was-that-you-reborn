@@ -83,6 +83,7 @@ public final class AlmostHuman {
             d.setDirty();
         }
     }
+    static boolean continuityAllowed(ServerLevel l,BlockPos q){return loaded(l,q)&&!ledger(l).protectedAt(q);}
     static String status(ServerLevel l){
         Ledger d=ledger(l);
         return "Almost Human | traces="+d.traces+" | protected chunks="+d.touched.size()+(d.saturated?" (world edits suspended)":"");
@@ -218,7 +219,8 @@ public final class AlmostHuman {
                     }else if(kind==Kind.WARM_FURNACE)plan.drop=new ItemStack(Items.STICK,1+l.random.nextInt(2));
                 }
                 if(plan!=null&&safe(l,d,plan)&&apply(l,plan)){
-                    d.recordSite(plan.anchor);return plan;
+                    d.recordSite(plan.anchor);DreadDirector.recordDetail(l,"trace:"+kind.name());
+                    DreadContinuity.evidence(l,plan.anchor,DreadRefinementRules.theme(kind));return plan;
                 }
             }
         }
@@ -244,7 +246,7 @@ public final class AlmostHuman {
                 Plan plan=new Plan(bench);
                 if(!plan.place(l,a,Blocks.OAK_PLANKS.defaultBlockState())||!plan.place(l,b,Blocks.OAK_PLANKS.defaultBlockState())
                     ||!safe(l,d,plan,owned)||!apply(l,plan))continue;
-                d.traces++;d.setDirty();return List.of(a,b);
+                d.traces++;d.setDirty();DreadContinuity.evidence(l,bench,DreadRefinementRules.Theme.CAMP);return List.of(a,b);
             }
         }
         return List.of();
